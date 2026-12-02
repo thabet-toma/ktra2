@@ -30,11 +30,12 @@ from tenants.services import create_company
 
 
 class _Line:
-    """بند خفيف — الدالّة تقرأ حقلين اثنين فلا تلزمها قاعدة بيانات."""
+    """بند خفيف — الدالّة تقرأ ثلاثة حقول فلا تلزمها قاعدة بيانات."""
 
-    def __init__(self, quantity, received, product_id=1):
+    def __init__(self, quantity, received, product_id=1, returned=Decimal("0")):
         self.quantity = quantity
         self.received_quantity = received
+        self.returned_quantity = returned
         self.product_id = product_id
 
 

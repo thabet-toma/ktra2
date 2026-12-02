@@ -1471,6 +1471,7 @@ _REFERENCE_LABELS = {
     "WAREHOUSE_TRANSFER": "تحويل مستودعي",
     "STOCKTAKE": "جرد",
     "GOODS_RECEIPT": "سند استلام",
+    "GOODS_RETURN": "مرتجع إرسالية",
     "DELIVERY_NOTE": "سند تسليم",
     "SERVICE_ISSUE": "أمر صيانة (قطع كفالة)",
     "SERVICE_RESTOCK": "أمر صيانة (عودة وحدة معطوبة)",

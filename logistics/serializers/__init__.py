@@ -68,6 +68,11 @@ from .goods_receipts import (
     GoodsReceiptListSerializer,
     GoodsReceiptSerializer,
 )
+from .goods_returns import (
+    GoodsReturnLineSerializer,
+    GoodsReturnListSerializer,
+    GoodsReturnSerializer,
+)
 from .payments import (
     SupplierPaymentAllocationSerializer,
     _SupplierChequeInputSerializer,
@@ -123,6 +128,9 @@ __all__ = [
     "GoodsReceiptLineSerializer",
     "GoodsReceiptListSerializer",
     "GoodsReceiptSerializer",
+    "GoodsReturnLineSerializer",
+    "GoodsReturnListSerializer",
+    "GoodsReturnSerializer",
     "SupplierPaymentAllocationSerializer",
     "_SupplierChequeInputSerializer",
     "SupplierPaymentSerializer",

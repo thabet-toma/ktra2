@@ -138,7 +138,7 @@ def generate_serial_range(start: str, count) -> list[str]:
     return serials
 
 
-def _whole_units(quantity, *, label: str) -> int:
+def whole_units(quantity, *, label: str) -> int:
     """الوحدة المُرقَّمة لا تُجزَّأ — كمية كسرية على منتج تسلسلي خطأ إدخال."""
     qty = Decimal(str(quantity or 0))
     if qty != qty.to_integral_value():
@@ -252,7 +252,7 @@ def assert_purchase_serials_declared(invoice) -> None:
         if mode != SERIAL_MODE_REQUIRED:
             continue
         label = _product_label(product)
-        ordered = _whole_units(item.quantity, label=label)
+        ordered = whole_units(item.quantity, label=label)
         if ordered <= 0:
             continue
         declared = normalize_serials(item.serials, label=label)
@@ -342,26 +342,38 @@ def register_existing_serials(*, tenant_id, product, serials) -> int:
     return len(clean)
 
 
-def apply_purchase_serials(*, tenant, rows) -> int:
+def apply_purchase_serials(*, tenant, rows, reactivate_returned: bool = False) -> int:
     """يُنشئ وحدات `in_stock` لحصّة البضاعة المستلَمة من بنود فاتورة شراء.
 
-    rows: [(PurchaseInvoiceItem, quantity)] — الحصّة المستلَمة في هذا النداء.
+    rows: [(PurchaseInvoiceItem, quantity)] أو [(PurchaseInvoiceItem, quantity, warehouse)] أو
+    [(PurchaseInvoiceItem, quantity, warehouse, GoodsReceiptLine)] — الحصّة المستلَمة في هذا النداء.
+    العنصر الرابع (اختياري) سطر الإرسالية الذي أدخل الوحدات: يُكتب على الجديدة والمُعاد
+    تفعيلها في `received_by_receipt_line` كي يحرّر إلغاء الإرسالية وحداتها هي بالضبط.
 
     الإلزام:
     - `off`      ⇒ لا شيء (حتى لو حملت البنود أرقاماً — لا تُخزَّن وحدات).
     - `required` ⇒ كل بند لمنتج تسلسلي يجب أن يحمل أرقاماً بعدد كميته المفوترة.
     - `optional` ⇒ ما وُجد يُتحقَّق ويُخزَّن، وما نقص يُترك بلا تتبّع.
 
-    الاستلام الجزئي يأخذ الأرقام بالترتيب المُدخَل: ما استُلم سابقاً موجود أصلاً
-    كصفوف، فتبدأ الحصّة الجديدة من حيث انتهت. كل التحقق يسبق أي كتابة.
+    الاستلام الجزئي يأخذ الأرقام بالترتيب المُدخَل: المتبقّي = الأرقام المُعلَنة للبند
+    ناقص ما هو مربوطٌ به بحالةٍ فعّالة (كل حالة عدا `returned_supplier`)، وتُؤخذ أوائله
+    بعدد المستلَم الآن. فرقمٌ أرجعه مرتجع إرسالية يعود للمتبقّي، واستلامه من جديد
+    (بديلاً على الفاتورة نفسها أو على أخرى) يمرّ بقاعدة إعادة التفعيل الصريحة في
+    `_assert_serials_free`. كل التحقق يسبق أي كتابة.
 
     #233: النمط الفعّال **لكل بند** عبر `effective_serial_mode` — بند لمنتجٍ
     مفروضٍ عبر `serial_requirements` لا يتخطّاه `off` الشركة، ونداءٌ واحد لكل الدفعة لا لكل بند.
+    `reactivate_returned`: افتراضياً `False` فيُرفض إعادة استلام رقم بحالة `returned_supplier`؛
+    تمريرها `True` صراحةً يعيد تفعيل ذلك الصفّ كـ`in_stock`.
     """
     tenant_id = getattr(tenant, 'TenantID', tenant)
-    rows = list(rows)
+    raw_rows = list(rows)
+    norm_rows = [
+        (r[0], r[1], r[2] if len(r) > 2 else None, r[3] if len(r) > 3 else None)
+        for r in raw_rows
+    ]
     tracked_products = {
-        item.product_id: item.product for item, _ in rows
+        item.product_id: item.product for item, _, _, _ in norm_rows
         if product_tracks_serials(item.product)
     }
     if not tracked_products:
@@ -370,7 +382,7 @@ def apply_purchase_serials(*, tenant, rows) -> int:
     requirement_map = serial_requirements(tenant_id, list(tracked_products))
 
     planned: list[tuple] = []
-    for item, quantity in rows:
+    for item, quantity, warehouse, receipt_line in norm_rows:
         product = item.product
         if not product_tracks_serials(product):
             continue
@@ -380,11 +392,11 @@ def apply_purchase_serials(*, tenant, rows) -> int:
         if mode == SERIAL_MODE_OFF:
             continue
         label = _product_label(product)
-        received_now = _whole_units(quantity, label=label)
+        received_now = whole_units(quantity, label=label)
         if received_now <= 0:
             continue
         declared = normalize_serials(item.serials, label=label)
-        ordered = _whole_units(item.quantity, label=label)
+        ordered = whole_units(item.quantity, label=label)
 
         if mode == SERIAL_MODE_REQUIRED and len(declared) != ordered:
             raise ValidationError(
@@ -392,28 +404,60 @@ def apply_purchase_serials(*, tenant, rows) -> int:
                 f"المطلوب {ordered} رقماً والمُدخَل {len(declared)}."
             )
 
-        already = ProductSerial.objects.filter(purchase_item=item).count()
-        take = declared[already:already + received_now]
-        if not take:
-            continue
+        active = set(
+            ProductSerial.objects.filter(purchase_item=item)
+            .exclude(status=ProductSerial.STATUS_RETURNED_SUPPLIER)
+            .values_list('serial', flat=True)
+        )
+        take = [s for s in declared if s not in active][:received_now]
+        # قبل تخطّي البند الفارغ: الإلزامي لا يستلم وحدةً بلا رقم أبداً.
         if mode == SERIAL_MODE_REQUIRED and len(take) < received_now:
             raise ValidationError(
                 f"البند «{label}»: الأرقام التسلسلية المُدخَلة لا تكفي الكمية المستلَمة "
                 f"({len(take)} من {received_now})."
             )
-        _assert_serials_free(tenant_id, product, take)
-        planned.append((item, product, take))
+        if not take:
+            continue
+        _assert_serials_free(tenant_id, product, take, reactivate_returned=reactivate_returned)
+        planned.append((item, product, take, warehouse, receipt_line))
 
     created = 0
-    for item, product, take in planned:
+    for item, product, take, warehouse, receipt_line in planned:
+        existing_by_serial = (
+            {
+                s.serial: s
+                for s in ProductSerial.objects.filter(
+                    tenant_id=tenant_id,
+                    product=product,
+                    serial__in=take,
+                    status=ProductSerial.STATUS_RETURNED_SUPPLIER,
+                )
+            }
+            if reactivate_returned else {}
+        )
         for serial in take:
-            ProductSerial.objects.create(
-                tenant_id=tenant_id,
-                product=product,
-                serial=serial,
-                status=ProductSerial.STATUS_IN_STOCK,
-                purchase_item=item,
-            )
+            existing = existing_by_serial.get(serial)
+            if existing is not None:
+                existing.status = ProductSerial.STATUS_IN_STOCK
+                existing.purchase_item = item
+                existing.warehouse = warehouse
+                existing.received_by_receipt_line = receipt_line
+                # `returned_by_grr_line` يُبقى عمداً: «مُعاد حالياً» تُحدَّده `status`
+                # وحدها، والرابط يدلّ إلى أي مرتجع أخرج الوحدة (إلغاء الاستلام
+                # الذي أعاد تفعيلها يعيدها `returned_supplier` بالرابط نفسه).
+                existing.save(update_fields=[
+                    'status', 'purchase_item', 'warehouse', 'received_by_receipt_line',
+                ])
+            else:
+                ProductSerial.objects.create(
+                    tenant_id=tenant_id,
+                    product=product,
+                    warehouse=warehouse,
+                    serial=serial,
+                    status=ProductSerial.STATUS_IN_STOCK,
+                    purchase_item=item,
+                    received_by_receipt_line=receipt_line,
+                )
             created += 1
 
     if created:
@@ -462,29 +506,52 @@ def unnumbered_serial_balance(tenant_id, product) -> int:
     return int(balance) if balance > 0 else 0
 
 
-def _assert_serials_free(tenant_id, product, serials) -> None:
-    """الرقم التسلسلي فريد لكل (شركة، منتج) — التصادم يُسمّى لا يُبتَلع."""
-    taken = sorted(
+def _assert_serials_free(tenant_id, product, serials, *, reactivate_returned: bool = False) -> None:
+    """الرقم التسلسلي فريد لكل (شركة، منتج) — التصادم يُسمّى لا يُبتَلع.
+
+    المصدر الوحيد لقاعدة إعادة التفعيل: رقمٌ بحالة `returned_supplier` لا يُستلَم من
+    جديد إلا بـ`reactivate_returned=True` صراحةً، وإلا يُرفض برسالةٍ تسمّيه."""
+    rows = list(
         ProductSerial.objects.filter(
             tenant_id=tenant_id, product=product, serial__in=list(serials),
-        ).values_list('serial', flat=True)
+        ).values_list('serial', 'status')
     )
+    taken = sorted(s for s, st in rows if st != ProductSerial.STATUS_RETURNED_SUPPLIER)
     if taken:
         raise ValidationError(
             f"المنتج «{_product_label(product)}»: الأرقام التسلسلية التالية مستخدمة "
             f"مسبقاً — {'، '.join(taken)}."
         )
+    returned = sorted(s for s, st in rows if st == ProductSerial.STATUS_RETURNED_SUPPLIER)
+    if returned and not reactivate_returned:
+        raise ValidationError(
+            f"المنتج «{_product_label(product)}»: الأرقام التسلسلية التالية أُعيدت إلى "
+            f"المورّد — {'، '.join(returned)}؛ استلامها من جديد يتطلّب إعادة تفعيل صريحة."
+        )
 
 
 def release_purchase_serials(
     *, tenant_id, quantities_by_item, document_label='', action_label='التراجع عن',
+    restore_reactivated: bool = True, receipt_line_ids=None,
 ) -> int:
     """يحذف وحدات مستند شراء عند التراجع عنه — ويمنع التراجع إن غادرت أيٌّ منها المخزن.
+
+    الوحدة التي أعاد هذا المستند تفعيلها بعد مرتجع إرسالية مرحّل (`in_stock` وما
+    زال `returned_by_grr_line` عليها، مرتجعُها `posted`) لا تُحذف: تعود
+    `returned_supplier` ببند الاستلام الأصلي ومستودع سطر المرتجع، فيبقى المرتجع
+    القديم متّسقاً مع أرقامه (`restore_reactivated=False` يُبقي الحذف القديم).
 
     quantities_by_item: {item_id: عدد الوحدات المراد تحريرها} — و`None` تعني
     «كل وحدات هذا البند». التحرير الجزئي (إلغاء إرسالية واحدة من عدّة إرساليات)
     يأخذ الأحدث أولاً: الاستلام يُنشئ بالترتيب والبيع يستهلك بـFIFO من الأقدم،
     فأحدث الوحدات هي بالضبط ما جاءت به الإرسالية الملغاة.
+
+    receipt_line_ids: أسطر الإرسالية الملغاة — تُحرَّر أولاً الوحدات التي أدخلتها هي
+    (`received_by_receipt_line`)، ولا يُرجع إلى «الأحدث أولاً» إلا للباقي من العدد بين
+    وحداتٍ قديمة بلا رابط ما زالت `in_stock`. فإرسالية لاحقة لا تخسر وحدتها حين تُلغى
+    سابقتها، ولا تُختار وحدةٌ قديمة أعيدت للمورّد أو بيعت بدل وحدةٍ في المخزن. فإن بقي
+    نقص: وحداتٌ بلا رابط بأي حالةٍ أخرى عدا ما يحبسه مرتجع إرسالية (`returned_by_grr_line`)،
+    فيسمّيها الحارس أدناه ويرفض؛ وما بقي بعدها نقصٌ مشروع (رقمٌ اختياري) يُسجَّل تحذيراً ولا يمنع.
 
     وحدةٌ بحالةٍ غير `in_stock` (مُباعة بفاتورة بيع، أو مصروفةٌ خارج البيع
     `issued`، #223) تعني أثراً بُني على هذا المستند: تُسمّى الوحدات وحالتها
@@ -503,6 +570,49 @@ def release_purchase_serials(
             continue
         units = int(Decimal(str(limit or 0)))
         if units <= 0:
+            continue
+        if receipt_line_ids is not None:
+            linked = [u.pk for u in qs.filter(
+                received_by_receipt_line_id__in=list(receipt_line_ids),
+            )[:units]]
+            doomed.extend(linked)
+            rest = units - len(linked)
+            if rest > 0:
+                unlinked = [u.pk for u in qs.filter(
+                    received_by_receipt_line__isnull=True,
+                    status=ProductSerial.STATUS_IN_STOCK,
+                )[:rest]]
+                doomed.extend(unlinked)
+                rest -= len(unlinked)
+            if rest > 0:
+                # ما زال العدد ناقصاً: وحداتٌ قديمة بلا رابط غادرت المخزن (مُباعة أو مصروفة)
+                # تُختار ليسمّيها الحارس أدناه ويرفض — عدا ما يحبسه مرتجع إرسالية.
+                left = [u.pk for u in qs.filter(
+                    received_by_receipt_line__isnull=True,
+                    returned_by_grr_line__isnull=True,
+                ).exclude(status=ProductSerial.STATUS_IN_STOCK)[:rest]]
+                doomed.extend(left)
+                rest -= len(left)
+            if rest > 0:
+                # الأرقام اختيارية فلا يحمل كل وحدةٍ رقماً: نقصٌ مشروع، يُسجَّل ولا يمنع.
+                # صنفٌ بلا أي وحدةٍ مرقّمة لا نقص فيه: لا تحذير ولا استعلام.
+                if not qs.exists():
+                    continue
+                from logistics.models import GoodsReceiptLine, PurchaseInvoiceItem
+                receipt_ids = sorted(set(
+                    GoodsReceiptLine.objects
+                    .filter(tenant_id=tenant_id, pk__in=list(receipt_line_ids))
+                    .values_list('receipt_id', flat=True)
+                ))
+                product_id = (
+                    PurchaseInvoiceItem.objects
+                    .filter(pk=item_id, invoice__tenant_id=tenant_id)
+                    .values_list('product_id', flat=True).first()
+                )
+                logger.warning(
+                    'release_purchase_serials shortfall: product=%s receipts=%s expected=%d found=%d',
+                    product_id, receipt_ids, units, units - rest,
+                )
             continue
         doomed.extend(u.pk for u in qs[:units])
 
@@ -536,9 +646,36 @@ def release_purchase_serials(
             f"تسلسلية من هذه البضاعة ليست في المخزن — {listing}"
         )
 
-    deleted = ProductSerial.objects.filter(pk__in=doomed).delete()[0]
+    restored = 0
+    if restore_reactivated:
+        reactivated = list(
+            ProductSerial.objects.filter(
+                tenant_id=tenant_id, pk__in=doomed,
+                status=ProductSerial.STATUS_IN_STOCK, returned_by_grr_line__isnull=False,
+                returned_by_grr_line__goods_return__status='posted',
+            ).select_related('returned_by_grr_line__receipt_line')
+        )
+        for s in reactivated:
+            line = s.returned_by_grr_line
+            s.status = ProductSerial.STATUS_RETURNED_SUPPLIER
+            s.purchase_item_id = (
+                line.receipt_line.item_id if line.receipt_line_id else None
+            ) or line.item_id
+            s.warehouse_id = line.warehouse_id
+            # الرابط يعود لسطر الإرسالية الذي أدخلها أصلاً (ما أرجعه المرتجع).
+            s.received_by_receipt_line_id = line.receipt_line_id
+            s.save(update_fields=[
+                'status', 'purchase_item', 'warehouse', 'received_by_receipt_line',
+            ])
+        restored = len(reactivated)
+        if reactivated:
+            keep = {s.pk for s in reactivated}
+            doomed = [pk for pk in doomed if pk not in keep]
+
+    deleted = ProductSerial.objects.filter(pk__in=doomed).delete()[0] if doomed else 0
     logger.info(
-        'product serials released: %s units=%d', document_label or 'purchase document', deleted,
+        'product serials released: %s units=%d restored_to_returned=%d',
+        document_label or 'purchase document', deleted, restored,
     )
     return deleted
 
@@ -562,7 +699,7 @@ def release_returned_purchase_serials(return_invoice) -> int:
         if not product_tracks_serials(product):
             continue
         label = _product_label(product)
-        qty = _whole_units(line.quantity, label=label)
+        qty = whole_units(line.quantity, label=label)
         if qty <= 0:
             continue
         # بلا فلترة حالة: أي وحدةٍ غادرت `in_stock` يجب أن تدخل الاختيار كي يوقفها الحارس.
@@ -579,6 +716,7 @@ def release_returned_purchase_serials(return_invoice) -> int:
         quantities_by_item=wanted,
         document_label=f"مرتجع الشراء {return_invoice.invoice_number}",
         action_label='ترحيل',
+        restore_reactivated=False,
     )
 
 
@@ -600,7 +738,7 @@ def restock_returned_purchase_serials(return_invoice) -> int:
         product = line.product
         if not product_tracks_serials(product):
             continue
-        qty = _whole_units(line.quantity, label=_product_label(product))
+        qty = whole_units(line.quantity, label=_product_label(product))
         if qty > 0:
             returned[product.pk] = returned.get(product.pk, 0) + qty
     if not returned:
@@ -624,6 +762,184 @@ def restock_returned_purchase_serials(return_invoice) -> int:
     if not rows:
         return 0
     return apply_purchase_serials(tenant=return_invoice.tenant, rows=rows)
+
+
+def _format_non_in_stock_serials(units) -> str:
+    return '؛ '.join(
+        f"{s.serial} ({s.get_status_display()})"
+        + (
+            f" — فاتورة {s.sales_line.invoice.invoice_number}"
+            if s.status == ProductSerial.STATUS_SOLD and s.sales_line_id
+            and s.sales_line.invoice_id else ''
+        )
+        for s in units
+    )
+
+
+def return_goods_serials(*, tenant_id, lines) -> int:
+    """ترحيل مرتجع إرسالية لوحدات تسلسلية: لا تُحذف صفوفها بل تنتقل لحالة `returned_supplier`.
+
+    - إن حمل السطر قائمة `serials` صريحة: يُتحقَّق من وجودها ولنفس الشركة والمنتج وأنها `in_stock`
+      (دون اشتراط تطابق مستودع السجلّ لأن التحويلات المخزنية كميةٌ لا تحدّثه).
+    - وإلا: يُختار من وحدات الاستلام/الفاتورة الأصلية `in_stock` في أيّ مستودع أو بلا مستودع،
+      مرتَّباً: وحدات إرسالية السطر أولاً (إن حمل سطر إرسالية) ← ثم بلا رابط ← ثم إرسالياتٍ
+      أخرى؛ وداخلها مستودع السطر أولاً ← ثم `NULL` ← ثم الباقي، والأحدث أولاً داخل كل مجموعة.
+    وعند الترحيل يُضبط `warehouse` دائماً على مستودع سطر المرتجع (آخر مستودع معروف).
+    أي وحدة ليست `in_stock` تمنع الترحيل برسالة عربية تسمّي الرقم التسلسلي وحالته.
+    """
+    lines = [ln for ln in lines if product_tracks_serials(ln.product)]
+    if not lines:
+        return 0
+
+    from core.hooks import serial_requirements
+    requirement_map = serial_requirements(tenant_id, list({ln.product_id for ln in lines}))
+
+    planned: list[tuple] = []
+    seen_ids: set[int] = set()
+    for line in lines:
+        product = line.product
+        label = _product_label(product)
+        qty_units = whole_units(line.quantity, label=label)
+        if qty_units <= 0:
+            continue
+
+        explicit = normalize_serials(line.serials, label=label)
+        if explicit:
+            if len(explicit) != qty_units:
+                raise ValidationError(
+                    f"البند «{label}»: عدد الأرقام التسلسلية المحددة ({len(explicit)}) "
+                    f"لا يطابق الكمية المرتجعة ({qty_units})."
+                )
+            found = {
+                s.serial: s
+                for s in ProductSerial.objects.filter(
+                    tenant_id=tenant_id, product=product, serial__in=explicit,
+                ).select_related('sales_line__invoice', 'warehouse', 'purchase_item')
+            }
+            missing = [sn for sn in explicit if sn not in found]
+            if missing:
+                raise ValidationError(
+                    f"البند «{label}»: الأرقام التسلسلية التالية غير مسجّلة — {'، '.join(missing)}."
+                )
+            chosen = [found[sn] for sn in explicit]
+            # الملكية: الرقم يخصّ بند السطر نفسه، أو (لمرتجع فاتورة) بنداً من الفاتورة
+            # نفسها — لا يُرجَع للمورد رقمٌ استُلم في فاتورةٍ أخرى.
+            gr_invoice_id = getattr(line.goods_return, 'invoice_id', None)
+            for s in chosen:
+                same_item = bool(line.item_id) and s.purchase_item_id == line.item_id
+                same_invoice = bool(
+                    gr_invoice_id and s.purchase_item_id
+                    and s.purchase_item.invoice_id == gr_invoice_id
+                )
+                if not (same_item or same_invoice):
+                    raise ValidationError(
+                        f"الرقم التسلسلي {s.serial} لم يُستلم في هذه الفاتورة."
+                    )
+            bad = [s for s in chosen if s.status != ProductSerial.STATUS_IN_STOCK]
+            if bad:
+                raise ValidationError(
+                    f"تعذّر ترحيل مرتجع الإرسالية: وحدات بأرقام تسلسلية ليست في المخزن — "
+                    f"{_format_non_in_stock_serials(bad)}"
+                )
+        else:
+            if line.item_id:
+                source_qs = ProductSerial.objects.filter(
+                    tenant_id=tenant_id, product=product, purchase_item_id=line.item_id,
+                )
+            elif getattr(line.goods_return, 'invoice_id', None):
+                source_qs = ProductSerial.objects.filter(
+                    tenant_id=tenant_id, product=product,
+                    purchase_item__invoice_id=line.goods_return.invoice_id,
+                )
+            else:
+                source_qs = ProductSerial.objects.none()
+
+            source_all = list(
+                source_qs.select_related('sales_line__invoice').order_by('-id')
+            )
+            wh_id = line.warehouse_id
+            candidates = [
+                s for s in source_all
+                if s.status == ProductSerial.STATUS_IN_STOCK
+                and s.pk not in seen_ids
+            ]
+            rl_id = line.receipt_line_id
+            candidates.sort(
+                key=lambda s: (
+                    0 if not rl_id or s.received_by_receipt_line_id == rl_id
+                    else (1 if s.received_by_receipt_line_id is None else 2),
+                    0 if s.warehouse_id == wh_id else (1 if s.warehouse_id is None else 2),
+                    -s.id,
+                )
+            )
+            chosen = candidates[:qty_units]
+            if len(chosen) < qty_units:
+                not_in_stock = [s for s in source_all if s.status != ProductSerial.STATUS_IN_STOCK]
+                if not_in_stock and len(source_all) >= qty_units:
+                    raise ValidationError(
+                        f"تعذّر ترحيل مرتجع الإرسالية: وحدات بأرقام تسلسلية من هذه البضاعة ليست في المخزن — "
+                        f"{_format_non_in_stock_serials(not_in_stock[:qty_units - len(chosen)])}"
+                    )
+                mode = effective_serial_mode(
+                    tenant_id, product, 'purchase', requirement_map=requirement_map,
+                )
+                if mode == SERIAL_MODE_REQUIRED:
+                    raise ValidationError(
+                        f"البند «{label}»: الأرقام التسلسلية المتاحة لا تكفي الكمية المرتجعة ({len(chosen)} من {qty_units})."
+                    )
+
+        for s in chosen:
+            if s.pk in seen_ids:
+                raise ValidationError(
+                    f"الرقم التسلسلي «{s.serial}» مكرّر في أكثر من سطر ضمن المرتجع."
+                )
+            seen_ids.add(s.pk)
+        planned.append((line, chosen))
+
+    updated = 0
+    for line, chosen in planned:
+        for s in chosen:
+            s.status = ProductSerial.STATUS_RETURNED_SUPPLIER
+            if line.warehouse_id is not None:
+                s.warehouse_id = line.warehouse_id
+            s.returned_by_grr_line = line
+            s.save(update_fields=['status', 'warehouse', 'returned_by_grr_line'])
+            updated += 1
+        if not line.serials and chosen:
+            line.serials = [s.serial for s in chosen]
+            line.save(update_fields=['serials'])
+
+    if updated:
+        logger.info('goods return serials marked returned_supplier: tenant=%s units=%d', tenant_id, updated)
+    return updated
+
+
+def restock_goods_return_serials(*, tenant_id, lines) -> int:
+    """إلغاء مرتجع الإرسالية يعيد وحداته التسلسلية المرتبطة بسطوره من `returned_supplier` إلى `in_stock`."""
+    lines = [ln for ln in lines if product_tracks_serials(ln.product)]
+    if not lines:
+        return 0
+
+    line_ids = [ln.id for ln in lines]
+    # «مُعادة حالياً بهذا السطر» = مرتبطة به **وبحالة** `returned_supplier`؛ الرابط
+    # وحده يبقى بعد إعادة التفعيل (G2) فلا يصلح دليلاً. اتّساق ما أُعيد استلامه
+    # يحرسه `void_goods_return` قبل الوصول إلى هنا.
+    units = list(
+        ProductSerial.objects.filter(
+            tenant_id=tenant_id, returned_by_grr_line_id__in=line_ids,
+            status=ProductSerial.STATUS_RETURNED_SUPPLIER,
+        )
+    )
+    if not units:
+        return 0
+
+    for s in units:
+        s.status = ProductSerial.STATUS_IN_STOCK
+        s.returned_by_grr_line = None
+        s.save(update_fields=['status', 'returned_by_grr_line'])
+
+    logger.info('goods return serials restored to in_stock: tenant=%s units=%d', tenant_id, len(units))
+    return len(units)
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -661,7 +977,7 @@ def assert_sales_serials_declared(invoice, lines) -> None:
         if mode != SERIAL_MODE_REQUIRED:
             continue
         label = _product_label(product)
-        needed = _whole_units(line.quantity, label=label)
+        needed = whole_units(line.quantity, label=label)
         if needed <= 0:
             continue
         if ProductSerial.objects.filter(
@@ -716,7 +1032,7 @@ def assert_sales_return_serials_declared(return_invoice, lines) -> None:
         if mode != SERIAL_MODE_REQUIRED:
             continue
         label = _product_label(product)
-        needed = _whole_units(line.quantity, label=label)
+        needed = whole_units(line.quantity, label=label)
         if needed <= 0:
             continue
         if ProductSerial.objects.filter(return_line=line).exists():
@@ -773,7 +1089,7 @@ def consume_sales_serials(invoice, lines) -> int:
     for line in lines:
         product = line.product
         label = _product_label(product)
-        needed = _whole_units(line.quantity, label=label)
+        needed = whole_units(line.quantity, label=label)
         if needed <= 0:
             continue
         # ذرّية إعادة الترحيل: بند استُهلكت وحداته فعلاً لا يُستهلَك ثانيةً
@@ -1006,7 +1322,7 @@ def restore_returned_sales_serials(return_invoice, lines) -> int:
         if not product_tracks_serials(product):
             continue
         label = _product_label(product)
-        qty = _whole_units(line.quantity, label=label)
+        qty = whole_units(line.quantity, label=label)
         if qty <= 0:
             continue
         sold_on_original = ProductSerial.objects.filter(
@@ -1134,7 +1450,7 @@ def assert_issue_serials_declared(tenant_id, parts) -> None:
         if mode != SERIAL_MODE_REQUIRED:
             continue
         label = _product_label(product)
-        needed = _whole_units(part.quantity, label=label)
+        needed = whole_units(part.quantity, label=label)
         if needed <= 0:
             continue
         declared = normalize_serials(part.serials, label=label)
@@ -1176,7 +1492,7 @@ def issue_serials(tenant_id, parts) -> int:
         if mode == SERIAL_MODE_OFF:
             continue
         label = _product_label(product)
-        needed = _whole_units(part.quantity, label=label)
+        needed = whole_units(part.quantity, label=label)
         if needed <= 0:
             continue
 

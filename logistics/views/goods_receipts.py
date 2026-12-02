@@ -89,6 +89,7 @@ from logistics.services import (
     convert_local_quotation_to_order,
     convert_purchase_order_to_invoice,
 )
+from .invoices import parse_strict_bool
 
 logger = logging.getLogger("logistics.views")
 
@@ -145,7 +146,8 @@ class GoodsReceiptViewSet(BaseTenantViewSet):
         Body: { "invoice": int|null, "partner": int, "supplier_ref": str,
                 "receipt_date": "YYYY-MM-DD", "notes": str,
                 "lines": [ { "item_id"?, "product_id"?, "quantity", "unit_price"?,
-                             "warehouse_id" } ] }
+                             "warehouse_id" } ],
+                "reactivate_returned_serials": bool (اختياري، افتراضياً false) }
         بلا `invoice` ⇒ «سند استلام» مستقل (يتطلب `partner` وسعر وحدة لكل بند).
         """
         from core.tenant_utils import get_branch
@@ -191,6 +193,11 @@ class GoodsReceiptViewSet(BaseTenantViewSet):
         receipt_date = request.data.get('receipt_date') or None
         notes = str(request.data.get('notes') or '')[:500]
         supplier_ref = str(request.data.get('supplier_ref') or '')[:100]
+        reactivate, flag_error = parse_strict_bool(
+            request.data.get('reactivate_returned_serials'), 'reactivate_returned_serials',
+        )
+        if flag_error:
+            return Response({'error': flag_error}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             with transaction.atomic():
@@ -202,6 +209,7 @@ class GoodsReceiptViewSet(BaseTenantViewSet):
                     result = receive_purchase_invoice(
                         invoice, lines=lines, branch=branch, user=request.user,
                         receipt_date=receipt_date, notes=notes, supplier_ref=supplier_ref,
+                        reactivate_returned_serials=reactivate,
                     )
                     receipt = result.get('receipt')
                 else:

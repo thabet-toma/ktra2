@@ -8,7 +8,7 @@ from .views import (
     LogisticsPaymentViewSet, PurchaseInvoiceViewSet,
     SupplierPaymentViewSet,
     LandedCostReportViewSet, LocalShipmentViewSet,
-    PurchaseSettingsViewSet, GoodsReceiptViewSet,
+    PurchaseSettingsViewSet, GoodsReceiptViewSet, GoodsReturnViewSet,
     ImportJourneyViewSet,
 )
 
@@ -34,6 +34,7 @@ router.register(r'import-journey', ImportJourneyViewSet, basename='import-journe
 router.register(r'reports/landed-cost', LandedCostReportViewSet, basename='landed-cost-report')
 router.register(r'purchase-settings', PurchaseSettingsViewSet, basename='purchase-settings')
 router.register(r'goods-receipts', GoodsReceiptViewSet, basename='goods-receipts')
+router.register(r'goods-returns', GoodsReturnViewSet, basename='goods-returns')
 
 urlpatterns = [
     path('', include(router.urls)),

@@ -148,6 +148,7 @@ _GOODS_MOVEMENT_HIDDEN_PATHS = (
     '/api/logistics/reports/landed-cost/',
     '/api/logistics/purchase-settings/',
     '/api/logistics/goods-receipts/',
+    '/api/logistics/goods-returns/',
     '/api/import-file/',
     '/api/devices/',
     '/api/after-sales/',

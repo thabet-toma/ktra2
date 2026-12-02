@@ -4,7 +4,7 @@
 > `python manage.py sync_docs`
 
 <!-- AUTO:api_index:START -->
-عدد النقاط: **1101**
+عدد النقاط: **1105**
 
 | المسار | الـView | الملف |
 |---|---|---|
@@ -588,6 +588,10 @@
 | `/api/logistics/goods-receipts/` | `GoodsReceiptViewSet` | `logistics/views/goods_receipts.py` |
 | `/api/logistics/goods-receipts/outstanding/` | `GoodsReceiptViewSet` | `logistics/views/goods_receipts.py` |
 | `/api/logistics/goods-receipts/{pk}/` | `GoodsReceiptViewSet` | `logistics/views/goods_receipts.py` |
+| `/api/logistics/goods-returns/` | `GoodsReturnViewSet` | `logistics/views/goods_returns.py` |
+| `/api/logistics/goods-returns/{pk}/` | `GoodsReturnViewSet` | `logistics/views/goods_returns.py` |
+| `/api/logistics/goods-returns/{pk}/post/` | `GoodsReturnViewSet` | `logistics/views/goods_returns.py` |
+| `/api/logistics/goods-returns/{pk}/void/` | `GoodsReturnViewSet` | `logistics/views/goods_returns.py` |
 | `/api/logistics/import-journey/` | `ImportJourneyViewSet` | `logistics/views/reports.py` |
 | `/api/logistics/local-shipments/` | `LocalShipmentViewSet` | `logistics/views/transport.py` |
 | `/api/logistics/local-shipments/{pk}/` | `LocalShipmentViewSet` | `logistics/views/transport.py` |

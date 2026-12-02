@@ -26,6 +26,7 @@ from .reports import (
     _build_landed_cost_summary,
 )
 from .goods_receipts import GoodsReceiptViewSet
+from .goods_returns import GoodsReturnViewSet
 from .purchase_settings import PurchaseSettingsViewSet
 
 __all__ = [
@@ -36,7 +37,7 @@ __all__ = [
     "AccrualSnapshotViewSet",
     "PurchaseInvoiceViewSet", "SupplierPaymentViewSet",
     "LocalShipmentViewSet", "ImportJourneyViewSet",
-    "LandedCostReportViewSet", "GoodsReceiptViewSet",
+    "LandedCostReportViewSet", "GoodsReceiptViewSet", "GoodsReturnViewSet",
     "PurchaseSettingsViewSet",
     "_purchase_item_snapshot", "_build_landed_cost_summary",
     "PURCHASE_ACTIVITY_FIELD_LABELS", "PURCHASE_ACTIVITY_ITEM_LABELS",

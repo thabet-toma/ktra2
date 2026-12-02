@@ -186,6 +186,9 @@ def build_journal_reference_summary(obj, pay_map=None, sales_map=None, cust_map=
         # الإنجليزيُّ خاماً: «PURCHASE_RETURN · #12».
         return f"مرتجع شراء · #{rid}"
 
+    if rt == "GOODS_RETURN" and rid:
+        return f"مرتجع إرسالية · #{rid}"
+
     if rt == "SALES_DELIVERY_COGS" and rid:
         return f"تكلفة بضاعة مباعة عند التسليم · فاتورة #{rid}"
 
@@ -239,6 +242,7 @@ SOURCE_LABEL_MAP = {
     # مرتجعُ الشراء نوعُ مرجعٍ مستقلٌّ (`post_purchase_return`) لكنّه لم يُسجَّل
     # هنا، فكان `_get_source_label` يعيد المعرِّفَ الإنجليزيَّ نفسَه.
     "PURCHASE_RETURN": "مرتجع شراء",
+    "GOODS_RETURN": "مرتجع إرسالية",
     "PURCHASE_RECEIPT": "استلام مخزون",
     "LOGISTICS_PAYMENT": "دفعة لوجستية",
     "LOGISTICS_EXPENSE": "مصروف لوجستي",

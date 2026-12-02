@@ -2583,6 +2583,14 @@ class GoodsReceiptLine(models.Model):
         max_digits=18, decimal_places=4, default=0, db_column='UnitPrice',
         help_text='تكلفة الوحدة — تُدخَل في السند المستقل، وتُشتق من الفاتورة عند ربطها',
     )
+    replacement_quantity = models.DecimalField(
+        max_digits=18, decimal_places=4, default=0, db_column='ReplacementQuantity',
+        help_text='الجزء من كمية السطر الذي صفّى 2110 كبديل لمرتجع إرسالية مرحّل (المسار الآلي للفواتير بلا مدين 2110)',
+    )
+    replacement_value = models.DecimalField(
+        max_digits=18, decimal_places=4, default=0, db_column='ReplacementValue',
+        help_text='المبلغ الذي دائن به هذا السطر 2110 فعلاً بديلاً لمرتجع إرسالية',
+    )
     # الحركة التي ولّدها هذا السطر — يجعل تعديل/إلغاء الإرسالية عكساً دقيقاً
     # لأثرها وحدها دون المساس بإرساليات أخرى لنفس الفاتورة.
     movement = models.ForeignKey(
@@ -3155,6 +3163,10 @@ class GoodsReturnLine(models.Model):
     clearing_unit_cost = models.DecimalField(
         max_digits=18, decimal_places=4, null=True, blank=True,
         db_column='ClearingUnitCost',
+    )
+    serials = models.JSONField(
+        default=list, blank=True, db_column='Serials',
+        help_text='الأرقام التسلسلية المحددة للوحدات المرتجعة في هذا السطر',
     )
     movement = models.ForeignKey(
         'inventory.StockMovement', on_delete=models.SET_NULL, null=True, blank=True,

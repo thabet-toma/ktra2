@@ -487,6 +487,8 @@ class StockMovement(models.Model):
         # وحدةٌ معطوبة استُبدلت ثم عادت إلى المخزن — وارد بلا فاتورة شراء، نوعه
         # مستقل فلا يختلط بالمشتريات ولا بمرتجع البيع.
         ('SERVICE_RESTOCK', 'عودة وحدة معطوبة للمخزن'),
+        # PRET-M2: مرتجع إرسالية شراء (GRR) — إخراج بضاعة مُستلَمة للمورد دون المساس بالفاتورة.
+        ('GOODS_RETURN', 'مرتجع إرسالية'),
     ]
 
     id = models.AutoField(primary_key=True, db_column='MovementID')
@@ -535,7 +537,7 @@ class StockMovement(models.Model):
 
     # تقسيم المخزن: مصدر البضاعة محلي (فاتورة شراء عادية) أو دولي (مسار الاستيراد).
     IMPORT_REFERENCE_TYPES = ('SHIPMENT', 'DEAL', 'CLEARANCE')
-    LOCAL_REFERENCE_TYPES = ('PURCHASE_INVOICE', 'GOODS_RECEIPT')
+    LOCAL_REFERENCE_TYPES = ('PURCHASE_INVOICE', 'GOODS_RECEIPT', 'GOODS_RETURN')
     # نقطة الحركة اليدوية لا يجوز أن تزوّر مراجع المستندات المملوكة للنظام.
     MANUAL_REFERENCE_TYPES = ('MANUAL',)
 
@@ -773,11 +775,15 @@ class ProductSerial(models.Model):
     # وحدةٌ سلّمها الزبون وحلّت محلّها وحدة (#245): خرجت من عهدته وليست في مخزننا
     # السليم. تحتفظ بـ`sales_line` أثراً لبيعها — فلا يُلغى ترحيل الفاتورة عليها.
     STATUS_DEFECTIVE = 'defective'
+    # PRET-M2: وحدةٌ أُعيدت للمورد بمرتجع إرسالية (GRR) — لا تُحذف صفوفها بل تبقى
+    # بأثرها ومستودعها، ويُرفض استلام رقمها ثانيةً ما لم يُفعَّل صراحةً.
+    STATUS_RETURNED_SUPPLIER = 'returned_supplier'
     STATUS_CHOICES = [
         (STATUS_IN_STOCK, 'في المخزن'),
         (STATUS_SOLD, 'مُباع'),
         (STATUS_ISSUED, 'مصروفة خارج البيع'),
         (STATUS_DEFECTIVE, 'معطوبة لدينا'),
+        (STATUS_RETURNED_SUPPLIER, 'مُرجعة للمورد'),
     ]
 
     id = models.AutoField(primary_key=True, db_column='ProductSerialID')
@@ -785,6 +791,11 @@ class ProductSerial(models.Model):
     product = models.ForeignKey(
         Product, on_delete=models.CASCADE, db_column='ProductID',
         related_name='serials',
+    )
+    warehouse = models.ForeignKey(
+        Warehouse, on_delete=models.SET_NULL, null=True, blank=True,
+        db_column='WarehouseID', related_name='serials',
+        help_text='المستودع الذي استُلمت فيه الوحدة أو أُرجعت منه',
     )
     serial = models.CharField(max_length=100, db_column='Serial')
     status = models.CharField(
@@ -798,6 +809,18 @@ class ProductSerial(models.Model):
         # (نيّة)، وهذه هي الوحدات الفعلية (حالة) — الاسمان يجب أن يتفرّقا.
         related_name='serial_units',
         help_text='بند فاتورة الشراء الذي أدخل هذه الوحدة للمخزن',
+    )
+    returned_by_grr_line = models.ForeignKey(
+        'logistics.GoodsReturnLine', on_delete=models.SET_NULL,
+        null=True, blank=True, db_column='ReturnedByGRRLineID',
+        related_name='returned_serial_units',
+        help_text='سطر مرتجع الإرسالية الذي أرجع هذه الوحدة للمورد',
+    )
+    received_by_receipt_line = models.ForeignKey(
+        'logistics.GoodsReceiptLine', on_delete=models.SET_NULL,
+        null=True, blank=True, db_column='ReceivedByReceiptLineID',
+        related_name='received_serial_units',
+        help_text='سطر الإرسالية الذي أدخل هذه الوحدة للمخزن (أو أعاد تفعيلها)',
     )
     sales_line = models.ForeignKey(
         'sales.SalesInvoiceLine', on_delete=models.SET_NULL,

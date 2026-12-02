@@ -123,6 +123,22 @@ PURCHASE_ACTIVITY_ITEM_LABELS = {
 }
 
 
+def parse_strict_bool(val, field_name) -> tuple[bool, str | None]:
+    """علمٌ منطقيّ صارم في الطلب: (القيمة، رسالة الخطأ)؛ الغياب (`None`) = false.
+
+    قيمة ملتبسة لا تُفسَّر «لا» بصمت: `reactivate_returned_serials` معناه استلام رقمٍ
+    أُعيد للمورّد، و`post` لمرتجع الإرسالية معناه ترحيله.
+    """
+    if val is None:
+        return False, None
+    if isinstance(val, bool):
+        return val, None
+    text = str(val).strip().lower()
+    if text not in ('true', 'false'):
+        return False, f'{field_name} يجب أن تكون true أو false.'
+    return text == 'true', None
+
+
 def _purchase_item_snapshot(invoice):
     """لقطة بنود فاتورة الشراء من القاعدة — لا من ذاكرة prefetch (قديمة بعد الحفظ)."""
     items = PurchaseInvoiceItem.objects.filter(invoice=invoice).select_related('product')
@@ -509,8 +525,11 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
     def receive(self, request, pk=None):
         """استلام بضاعة فاتورة شراء إلى المخزن (انعكاس على المستودع + قيد).
 
-        Body: { "lines": [ { "item_id": int, "quantity": number, "warehouse_id": int }, ... ] }
+        Body: { "lines": [ { "item_id": int, "quantity": number, "warehouse_id": int }, ... ],
+                "reactivate_returned_serials": bool (اختياري، افتراضياً false) }
         المحلية والدولية سواء؛ الدولية بعد ترحيلها (انظر receive_purchase_invoice).
+        `reactivate_returned_serials`: إعادة تفعيل صريحة لأرقام تسلسلية أعادها مرتجع
+        إرسالية إلى المورّد (استلامها بديلاً) — بلا العلم يُرفض استلامها بالاسم.
         """
         from core.tenant_utils import get_branch
         from logistics.services import receive_purchase_invoice
@@ -521,10 +540,16 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
         lines = request.data.get('lines') or []
         if not isinstance(lines, list):
             return Response({'error': 'lines يجب أن تكون قائمة'}, status=status.HTTP_400_BAD_REQUEST)
+        reactivate, flag_error = parse_strict_bool(
+            request.data.get('reactivate_returned_serials'), 'reactivate_returned_serials',
+        )
+        if flag_error:
+            return Response({'error': flag_error}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             result = receive_purchase_invoice(
                 invoice, lines=lines, branch=branch, user=request.user,
+                reactivate_returned_serials=reactivate,
             )
         except DjangoValidationError as ve:
             msg = ve.message if hasattr(ve, 'message') else (ve.messages[0] if getattr(ve, 'messages', None) else str(ve))
@@ -2052,14 +2077,6 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
             it.save(update_fields=['received_quantity', 'warehouse'])
             movements += 1
 
-        # نفس قاعدة الاستلام المؤجَّل (`receive_purchase_invoice`): الوحدات
-        # المُرقَّمة تُنشأ حين تدخل البضاعة المخزن، من مصدر إلزامٍ واحد.
-        from inventory.serials import apply_purchase_serials
-        apply_purchase_serials(
-            tenant=tenant,
-            rows=[(it, Decimal(str(it.quantity or 0))) for it in goods_lines],
-        )
-
         # قيد الاستلام: مدين المخزون / دائن الوسيط (يُصفّر الوسيط مع قيد الفاتورة).
         receipt_journal = post_journal(
             tenant_id=tenant.TenantID,
@@ -2092,7 +2109,7 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
 
         # إرسالية تلقائية بكامل الكمية — الاستلام مع الترحيل مستند موثّق كغيره.
         from logistics.services import create_goods_receipt_document
-        create_goods_receipt_document(
+        receipt = create_goods_receipt_document(
             tenant,
             invoice=invoice,
             lines=[{
@@ -2106,6 +2123,25 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
             branch=branch, user=getattr(request, 'user', None),
             receipt_date=transaction_date, auto_created=True, journal=receipt_journal,
             notes='إرسالية تلقائية مع ترحيل الفاتورة',
+        )
+
+        # نفس قاعدة الاستلام المؤجَّل (`receive_purchase_invoice`): الوحدات
+        # المُرقَّمة تُنشأ حين تدخل البضاعة المخزن، من مصدر إلزامٍ واحد، وتُربط ببند
+        # إرساليتها كي يحرّر إلغاؤها وحداتها هي بالضبط.
+        from inventory.serials import apply_purchase_serials
+        line_by_movement = (
+            {ln.movement_id: ln for ln in receipt.lines.all() if ln.movement_id}
+            if receipt is not None else {}
+        )
+        apply_purchase_serials(
+            tenant=tenant,
+            rows=[
+                (
+                    it, Decimal(str(it.quantity or 0)), warehouse,
+                    line_by_movement.get(getattr(movements_by_item.get(it.id), 'pk', None)),
+                )
+                for it in goods_lines
+            ],
         )
 
         logger.info(
@@ -2257,12 +2293,23 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
             line_labels=PURCHASE_ACTIVITY_ITEM_LABELS,
             removed=True,
         )
-        # T-INTENT: شيكات النيّة تموت مع مستندها — الرابط `SET_NULL` فبدون هذا
-        # يترك حذفُ المسودة شيكاتٍ مسودةً يتيمة (مرآة حذف فاتورة البيع).
-        Cheque.objects.filter(
-            purchase_invoice=instance, status='Draft', supplier_payment__isnull=True,
-        ).delete()
-        response = super().destroy(request, *args, **kwargs)
+        from logistics.services import detach_void_goods_returns_from_invoice
+        try:
+            with transaction.atomic():
+                # مرتجع إرسالية ملغى (PROTECT على الفاتورة وبنودها) يُفكّ ربطه فيبقى
+                # سجلاً تاريخياً؛ وغير الملغى يرفض الحذف بالاسم بدل 500.
+                detach_void_goods_returns_from_invoice(
+                    tenant_id=instance.tenant_id, invoice_id=instance.id,
+                )
+                # T-INTENT: شيكات النيّة تموت مع مستندها — الرابط `SET_NULL` فبدون هذا
+                # يترك حذفُ المسودة شيكاتٍ مسودةً يتيمة (مرآة حذف فاتورة البيع).
+                Cheque.objects.filter(
+                    purchase_invoice=instance, status='Draft', supplier_payment__isnull=True,
+                ).delete()
+                response = super().destroy(request, *args, **kwargs)
+        except DjangoValidationError as ve:
+            msg = ve.messages[0] if getattr(ve, 'messages', None) else str(ve)
+            return Response({'detail': msg}, status=status.HTTP_400_BAD_REQUEST)
         deleted_details = describe_activity_changes(deleted_changes)
         deleted_base = 'حذف ' + ('مرجع شراء' if is_ret else 'فاتورة شراء')
         log_activity(
@@ -2327,6 +2374,40 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
             )
         try:
             with transaction.atomic():
+                from logistics.models import GoodsReceipt, GoodsReturn
+
+                # أقفال §10.1.3 بالترتيب الثابت: الفاتورة ← بنودها بالـid ← مرتجعات الإرسالية ← الإرساليات
+                invoice = PurchaseInvoice.objects.select_for_update().get(pk=invoice.pk)
+                locked_items = list(
+                    PurchaseInvoiceItem.objects.select_for_update()
+                    .filter(invoice=invoice)
+                    .order_by('id')
+                )
+                linked_grrs = list(
+                    GoodsReturn.objects.select_for_update()
+                    .filter(invoice=invoice)
+                    .order_by('id')
+                )
+                locked_receipts = list(
+                    GoodsReceipt.objects.select_for_update()
+                    .filter(invoice=invoice)
+                    .order_by('id')
+                )
+
+                active_grrs = [g for g in linked_grrs if g.status != GoodsReturn.STATUS_VOID]
+                if active_grrs:
+                    numbers = '، '.join(g.return_number for g in active_grrs)
+                    logger.warning(
+                        'purchase invoice unpost blocked: invoice=%s/%s goods returns %s',
+                        invoice.id, invoice.invoice_number,
+                        ', '.join(f'{g.return_number} ({g.status})' for g in active_grrs),
+                    )
+                    raise DjangoValidationError(
+                        f"تعذّر التراجع عن ترحيل الفاتورة {invoice.invoice_number}: "
+                        f"توجد مرتجعات إرسالية مرتبطة بها ({numbers}) — ألغِ المرحّل "
+                        f"منها واحذف المسودات أولاً."
+                    )
+
                 # T-APINT: سندات الصرف المرحّلة تمنع التراجع (قيدها يدين ذمم
                 # المورد، وحذف قيد الفاتورة وحده يتركه بلا مقابل)؛ وسندُ الشراء
                 # النقدي التلقائي يُحرَّر بالحذف لأن الترحيل نفسه أنشأه.
@@ -2342,7 +2423,7 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 release_purchase_serials(
                     tenant_id=invoice.tenant_id,
                     quantities_by_item={
-                        it.pk: None for it in invoice.items.all() if it.product_id
+                        it.pk: None for it in locked_items if it.product_id
                     },
                     document_label=f"ترحيل فاتورة الشراء {invoice.invoice_number}",
                 )
@@ -2364,12 +2445,19 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 invoice.save(update_fields=['is_posted', 'journal', 'receipt_status'])
                 # إعادة كميات الاستلام للصفر (عُكِست حركات المخزون أعلاه)
                 invoice.items.update(received_quantity=0)
+                # فكّ ربط مرتجعات الإرسالية الملغاة بالإرساليات المحذوفة كي لا يصطدم PROTECT
+                from logistics.services import (
+                    detach_void_goods_returns,
+                    sync_import_receipt_from_shipment_stock,
+                )
+                detach_void_goods_returns(
+                    [r.id for r in locked_receipts], tenant_id=invoice.tenant_id,
+                )
                 # إرساليات الفاتورة توثّق استلاماً عُكِس ⇒ تُحذف معه (تُنشأ من
                 # جديد عند إعادة الترحيل/الاستلام).
                 invoice.receipts.all().delete()
                 # الدولية التي دخلت بضاعتها من الشحنة (المسار القديم): تلك الحركات
                 # ليست من الفاتورة فلم تُعكَس — تبقى مستلَمة.
-                from logistics.services import sync_import_receipt_from_shipment_stock
                 sync_import_receipt_from_shipment_stock(invoice)
         except Exception as e:
             # ValidationError (حارس الاعتمادية مثلاً) يحمل رسالة نظيفة في .messages.

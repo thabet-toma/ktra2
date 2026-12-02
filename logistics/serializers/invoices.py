@@ -2,6 +2,7 @@ import logging
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
@@ -1143,6 +1144,19 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
 
         # المزامنة كلٌّ لا يتجزّأ: فشلٌ في المنتصف كان يترك فاتورةً نصف مُعدَّلة.
         with transaction.atomic():
+            # مرتجع إرسالية ملغى على بندٍ سيُحذف (PROTECT) يُفكّ ربطه فيبقى سجلاً تاريخياً؛
+            # وغير الملغى يرفض الحذف بالاسم بدل 500.
+            from logistics.services import detach_void_goods_returns_from_invoice
+            removed_ids = [i for i in existing if i not in kept_ids]
+            if removed_ids:
+                try:
+                    detach_void_goods_returns_from_invoice(
+                        tenant_id=instance.tenant_id, item_ids=removed_ids,
+                    )
+                except DjangoValidationError as ve:
+                    raise serializers.ValidationError(
+                        {'detail': ve.messages[0] if ve.messages else str(ve)},
+                    )
             # الحذف قبل الكتابة: «السطر N» في رسائل امتدادات السطر يُعدّ البنود الباقية.
             for item_id, item in existing.items():
                 if item_id not in kept_ids:

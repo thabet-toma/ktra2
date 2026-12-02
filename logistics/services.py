@@ -2407,11 +2407,13 @@ def open_goods_clearing(invoice):
     """وسيط الاستلام (GR/IR) لفاتورة مرحّلة: (الحساب، إجمالي المدين، الرصيد المفتوح).
 
     المفتوح = مدين الوسيط في قيد الفاتورة ناقص ما صُفِّي منه بقيود الاستلام
-    (PURCHASE_GRN). صفر = لا شيء ينتظر الاستلام محاسبياً (فاتورة بلا وسيط، أو
-    استُلمت بالكامل).
+    (PURCHASE_GRN) مضافاً إليه ما أعاده مرتجع الإرسالية (GOODS_RETURN) فتحاً
+    للوسيط كي يُغلقه استلامٌ بديل. صفر = لا شيء ينتظر الاستلام محاسبياً
+    (فاتورة بلا وسيط، أو استُلمت بالكامل).
     """
     from django.db.models import Sum
     from accounting.models import JournalLine
+    from .models import GoodsReturn
 
     acc = Account.objects.filter(
         tenant=invoice.tenant, code=GR_IR_ACCOUNT_CODE,
@@ -2433,28 +2435,46 @@ def open_goods_clearing(invoice):
     def _side(ref, key):
         return Decimal(str((rows.get(ref) or {}).get(key) or 0))
 
+    posted_grr_ids = list(
+        GoodsReturn.objects.filter(
+            tenant_id=invoice.tenant_id,
+            invoice_id=invoice.pk,
+            status=GoodsReturn.STATUS_POSTED,
+        ).values_list('id', flat=True)
+    )
+    grr_d = Decimal('0')
+    grr_c = Decimal('0')
+    if posted_grr_ids:
+        grr_agg = JournalLine.objects.filter(
+            tenant_id=invoice.tenant_id,
+            account=acc,
+            journal__reference_type='GOODS_RETURN',
+            journal__reference_id__in=posted_grr_ids,
+        ).aggregate(d=Sum('debit'), c=Sum('credit'))
+        grr_d = Decimal(str(grr_agg['d'] or 0))
+        grr_c = Decimal(str(grr_agg['c'] or 0))
+
     total = (
         _side('PURCHASE_INVOICE', 'd')
         + _side('PURCHASE_INVOICE_LANDED_ADJ', 'd') - _side('PURCHASE_INVOICE_LANDED_ADJ', 'c')
     ).quantize(DEC)
     open_amt = (total - _side('PURCHASE_INVOICE', 'c')
-                - _side('PURCHASE_GRN', 'c') + _side('PURCHASE_GRN', 'd')).quantize(DEC)
+                - _side('PURCHASE_GRN', 'c') + _side('PURCHASE_GRN', 'd')
+                + grr_d - grr_c).quantize(DEC)
     return acc, total, (open_amt if open_amt > 0 else Decimal('0'))
 
 
 def purchase_item_receipt_quantities(item):
     """(المطلوب، المستلَم، الباقي) لبند فاتورة شراء — القاعدة الوحيدة في النظام.
 
-    الباقي = المطلوب − المستلَم، **مقصوصاً عند الصفر**: استلامٌ زائد (تصحيح يدوي
-    أو إرسالية أُعيد تطبيقها) لا يصنع باقياً سالباً يُطرَح من بندٍ آخر.
-
-    كانت هذه السطور الثلاثة منسوخةً في ستّة مواضع (تقرير البواقي، بنود الاستلام،
-    بند الإرسالية، مجموع الإرسالية، حارس `receive_purchase_invoice`، وأخيراً
-    الواجهة) — ونسخةٌ سادسة كانت ستجعل «الباقي» رقمين مختلفين على شاشتين.
+    الباقي U = Q − C − R (المفوتر − المرتجع بالفاتورة − المستلَم الصافي)،
+    **مقصوصاً عند الصفر**: استلامٌ زائد (تصحيح يدوي أو إرسالية أُعيد تطبيقها)
+    لا يصنع باقياً سالباً يُطرَح من بندٍ آخر.
     """
     ordered = Decimal(str(item.quantity or 0)).quantize(QTY)
     received = Decimal(str(item.received_quantity or 0)).quantize(QTY)
-    remaining = ordered - received
+    returned = Decimal(str(item.returned_quantity or 0)).quantize(QTY)
+    remaining = ordered - returned - received
     return ordered, received, remaining if remaining > 0 else Decimal('0').quantize(QTY)
 
 
@@ -2491,12 +2511,19 @@ def purchase_invoice_receipt_summary(invoice, items=None):
 
 
 def refresh_purchase_receipt_status(invoice):
-    """يشتقّ `receipt_status` من الكميات المستلمة لبنود المنتجات ويحفظه."""
-    from .models import PurchaseInvoice
+    """يشتقّ `receipt_status` من الكميات المستلمة والمرتجعة (كامل حين R + C >= Q) ويحفظه."""
+    from .models import PurchaseInvoice, PurchaseInvoiceItem
 
-    product_items = [it for it in invoice.items.all() if it.product_id]
+    product_items = list(
+        PurchaseInvoiceItem.objects.filter(
+            invoice_id=invoice.pk,
+            invoice__tenant_id=invoice.tenant_id,
+            product_id__isnull=False,
+        )
+    )
     fully = bool(product_items) and all(
-        Decimal(str(it.received_quantity or 0)) >= Decimal(str(it.quantity or 0))
+        Decimal(str(it.received_quantity or 0)) + Decimal(str(it.returned_quantity or 0))
+        >= Decimal(str(it.quantity or 0))
         for it in product_items
     )
     any_received = any(Decimal(str(it.received_quantity or 0)) > 0 for it in product_items)
@@ -2624,7 +2651,9 @@ def create_goods_receipt_document(
     """يوثّق حدث الاستلام كمستند «إرسالية شراء» ببنوده.
 
     lines: [{'item': PurchaseInvoiceItem|None, 'product_id': int, 'quantity': Decimal,
-             'warehouse': Warehouse|None, 'unit_price': Decimal, 'movement': StockMovement|None}]
+             'warehouse': Warehouse|None, 'unit_price': Decimal, 'movement': StockMovement|None,
+             'replacement_quantity': Decimal (اختياري — الجزء البديل لمرتجع إرسالية),
+             'replacement_value': Decimal (اختياري — ما دائن به ذلك الجزء 2110 فعلاً)}]
 
     مصدر واحد يستدعيه: الاستلام اليدوي، والاستلام التلقائي مع الترحيل، وسند
     الاستلام المستقل — فلا يوجد استلام بلا مستند يوثّقه. `receipt` مُمرَّراً =
@@ -2672,6 +2701,8 @@ def create_goods_receipt_document(
             warehouse=row.get('warehouse'),
             quantity=row['quantity'],
             unit_price=row.get('unit_price') or Decimal('0'),
+            replacement_quantity=row.get('replacement_quantity') or Decimal('0'),
+            replacement_value=row.get('replacement_value') or Decimal('0'),
             movement=row.get('movement'),
         )
     return receipt
@@ -2679,7 +2710,7 @@ def create_goods_receipt_document(
 
 def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement_date=None,
                              receipt_date=None, notes='', supplier_ref='',
-                             existing_receipt=None):
+                             existing_receipt=None, reactivate_returned_serials: bool = False):
     """استلام بضاعة فاتورة شراء إلى المخزن (انعكاس على المستودع + قيد).
 
     المحلية والدولية سواء. الدولية تُستلَم **بعد ترحيلها** وحده: تكلفتها
@@ -2702,11 +2733,14 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
     """
     import datetime
     import logging
-    from inventory.models import Warehouse
+    from inventory.models import Product, Warehouse
     from inventory.serials import apply_purchase_serials
     from inventory.services import record_stock_movement
     from accounting.services import post_journal
-    from .models import PurchaseInvoice
+    from .models import (
+        GoodsReceipt, GoodsReceiptLine, GoodsReturn, GoodsReturnLine, PurchaseInvoice,
+        PurchaseInvoiceItem,
+    )
 
     logger = logging.getLogger(__name__)
 
@@ -2725,40 +2759,101 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
     if not lines:
         raise ValidationError("حدّد البنود والكميات المراد استلامها.")
 
-    # المسار القديم: استلامُ فاتورةٍ غير مرحّلة **هو** ترحيلها (قيدٌ + إثباتٌ لذمم
-    # المورد) — فيخضع لحارس «غير نشط» كترحيلها. أمّا استلامُ فاتورةٍ مرحّلة أصلاً
-    # فتسوية بضاعةٍ لا مستند جديد، ويبقى مسموحاً لمورّدٍ أو صنفٍ موقوف.
-    if not invoice.is_posted and not invoice.is_return:
-        assert_active_for_posting(
-            partner=invoice.partner,
-            products=[it.product for it in invoice.items.select_related('product')],
-            document_label='الفاتورة',
-        )
-
     if movement_date is None:
         movement_date = invoice.invoice_date or timezone.localdate()
 
-    base_factor = Decimal(str(invoice.exchange_rate or 1))
-    items_by_id = {it.id: it for it in invoice.items.select_related('product').all()}
-
-    # الفاتورة المرحّلة: التكلفة من توزيع مدين وسيط الاستلام (كي يتطابق المخزون
-    # الفعلي مع الدفتر ويُصفَّر الوسيط)، وقيدها يدائن الوسيط لا ذمم المورد.
-    gr_ir_account, gr_ir_total, gr_ir_open = (
-        open_goods_clearing(invoice) if invoice.is_posted else (None, Decimal('0'), Decimal('0'))
-    )
-    use_clearing = bool(invoice.is_posted and gr_ir_account and gr_ir_open > 0)
-    clearing_costs = (
-        goods_clearing_unit_costs(invoice, gr_ir_total) if use_clearing else {}
-    )
-
     inv_net = Decimal('0')   # صافي قيمة المخزون المستلمة (بالعملة الأساس)
     inv_vat = Decimal('0')   # ضريبة المدخلات على المستلَم (المسار غير المرحّل فقط)
+    rep_total = Decimal('0')  # الجزء الذي يصفّي 2110 بديلاً لمرتجع إرسالية (وضع المرتجع وحده)
     movements = []
 
     with transaction.atomic():
+        # أقفال §10.1.3 بالترتيب الثابت: الفاتورة ← بنودها بالـid ← الإرسالية القائمة
+        invoice = PurchaseInvoice.objects.select_for_update().select_related('partner', 'tenant').get(pk=invoice.pk)
+        items_by_id = {
+            it.id: it
+            for it in PurchaseInvoiceItem.objects.select_for_update()
+            .select_related('product')
+            .filter(invoice=invoice)
+            .order_by('id')
+        }
+        if existing_receipt is not None:
+            existing_receipt = GoodsReceipt.objects.select_for_update().filter(pk=existing_receipt.pk).first()
+
+        # المسار القديم: استلامُ فاتورةٍ غير مرحّلة **هو** ترحيلها (قيدٌ + إثباتٌ لذمم
+        # المورد) — فيخضع لحارس «غير نشط» كترحيلها. أمّا استلامُ فاتورةٍ مرحّلة أصلاً
+        # فتسوية بضاعةٍ لا مستند جديد، ويبقى مسموحاً لمورّدٍ أو صنفٍ موقوف.
+        if not invoice.is_posted and not invoice.is_return:
+            assert_active_for_posting(
+                partner=invoice.partner,
+                products=[it.product for it in items_by_id.values()],
+                document_label='الفاتورة',
+            )
+
+        base_factor = Decimal(str(invoice.exchange_rate or 1))
+
+        # الفاتورة المرحّلة: التكلفة من توزيع مدين وسيط الاستلام (كي يتطابق المخزون
+        # الفعلي مع الدفتر ويُصفَّر الوسيط)، وقيدها يدائن الوسيط لا ذمم المورد.
+        gr_ir_account, gr_ir_total, gr_ir_open = (
+            open_goods_clearing(invoice) if invoice.is_posted else (None, Decimal('0'), Decimal('0'))
+        )
+        use_clearing = bool(invoice.is_posted and gr_ir_account and gr_ir_open > 0)
+        grr_only_clearing = bool(use_clearing and gr_ir_total <= 0)
+        clearing_costs: dict[int, tuple[Decimal, Decimal]] = {}
+        # وضع «المرتجع وحده» (فاتورة مرحّلة بلا مدين 2110 في قيدها): الرصيد المفتوح مصدره
+        # مرتجعات الإرسالية المرحّلة، فيُقسَم كل استلام **بالبند** بين الجزء البديل
+        # (يصفّي 2110 بالمتوسط المرجّح لتكلفة مرتجعات البند) وما عداه (المسار العادي: مدين
+        # مخزون/ضريبة، دائن ذمم المورد). المتتبَّع: `GoodsReceiptLine.replacement_quantity`.
+        grr_qty: dict[int, Decimal] = {}          # كمية مرتجعات الإرسالية المرحّلة لكل بند
+        grr_debit: dict[int, Decimal] = {}        # مدين 2110 لمرتجعاتها (D_i) بتقريب القيد
+        outstanding_left: dict[int, Decimal] = {}  # البديل المعلّق لكل بند = مرتجَع − بديلٌ سبق
+        prev_credit: dict[int, Decimal] = {}      # ما دُوئن من 2110 ببدائل سابقة (Σ `replacement_value` المخزَّن)
+        if use_clearing:
+            if grr_only_clearing:
+                num_by_item: dict[int, Decimal] = {}
+                for row in GoodsReturnLine.objects.filter(
+                    tenant_id=invoice.tenant_id,
+                    goods_return__invoice_id=invoice.pk,
+                    goods_return__status=GoodsReturn.STATUS_POSTED,
+                    item_id__isnull=False,
+                ).values('item_id', 'quantity', 'clearing_unit_cost'):
+                    iid = row['item_id']
+                    q = Decimal(str(row['quantity'] or 0))
+                    c = Decimal(str(row['clearing_unit_cost'] or 0))
+                    if q > 0:
+                        num_by_item[iid] = num_by_item.get(iid, Decimal('0')) + (q * c)
+                        grr_qty[iid] = grr_qty.get(iid, Decimal('0')) + q
+                        grr_debit[iid] = grr_debit.get(iid, Decimal('0')) + (q * c).quantize(
+                            DEC, rounding=ROUND_HALF_UP)
+                for iid, q_sum in grr_qty.items():
+                    if q_sum > 0:
+                        clearing_costs[iid] = (num_by_item[iid] / q_sum, Decimal('0'))
+                prev_rep_qty: dict[int, Decimal] = {}
+                prev_rep_rows = GoodsReceiptLine.objects.filter(
+                    tenant_id=invoice.tenant_id,
+                    receipt__invoice_id=invoice.pk,
+                    item_id__isnull=False,
+                    replacement_quantity__gt=0,
+                )
+                if existing_receipt is not None:
+                    prev_rep_rows = prev_rep_rows.exclude(receipt_id=existing_receipt.pk)
+                for row in prev_rep_rows.values('item_id', 'replacement_quantity', 'replacement_value'):
+                    iid = row['item_id']
+                    rq = Decimal(str(row['replacement_quantity'] or 0))
+                    prev_rep_qty[iid] = prev_rep_qty.get(iid, Decimal('0')) + rq
+                    # المبلغ الذي دائن به السطر فعلاً لا إعادة حسابه بالمتوسط الحالي: المتوسط
+                    # يتغيّر بمرتجعٍ جديد، وتسوية الكسور السابقة لا تُستعاد من الكمية.
+                    prev_credit[iid] = prev_credit.get(iid, Decimal('0')) + Decimal(
+                        str(row['replacement_value'] or 0))
+                for iid, q_sum in grr_qty.items():
+                    outstanding_left[iid] = max(q_sum - prev_rep_qty.get(iid, Decimal('0')), Decimal('0'))
+            else:
+                clearing_costs = goods_clearing_unit_costs(invoice, gr_ir_total)
+
         # مرحلة أولى: تحقّق واحسب — كي تُعرف الكميات كلها قبل الترحيل، فيُصفَّى
         # الوسيط بالضبط عند الاستلام الأخير بلا كسور تقريب متروكة.
         planned = []
+        requested_by_item: dict[int, Decimal] = {}
         for raw in lines:
             item_id = raw.get('item_id')
             item = items_by_id.get(int(item_id)) if item_id is not None else None
@@ -2776,10 +2871,11 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
             if qty <= 0:
                 continue
 
+            requested_by_item[item.id] = requested_by_item.get(item.id, Decimal('0')) + qty
             ordered, _already, remaining = purchase_item_receipt_quantities(item)
-            if qty > remaining:
+            if requested_by_item[item.id] > remaining:
                 raise ValidationError(
-                    f"البند «{item.name}»: الكمية المطلوب استلامها ({qty}) "
+                    f"البند «{item.name}»: الكمية المطلوب استلامها ({requested_by_item[item.id]}) "
                     f"تتجاوز المتبقي ({remaining})."
                 )
 
@@ -2789,33 +2885,57 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
             if not wh:
                 raise ValidationError(f"المستودع المحدد للبند «{item.name}» غير موجود.")
 
-            if use_clearing:
+            rep = Decimal('0')
+            rep_value = Decimal('0')
+            rest_net = Decimal('0')
+            if use_clearing and not grr_only_clearing:
                 unit_cost = clearing_costs.get(item.id, (Decimal('0'), Decimal('0')))[0]
                 line_vat = Decimal('0')
-            elif is_import:
-                # دولية مرحّلة على المخزون مباشرةً (قبل الوسيط): القيمة في الدفتر
-                # سلفاً، فالحركة بالتكلفة المستوردة ولا قيد (انظر أدناه).
-                unit_cost = Decimal(str(item.landed_unit_price_ils or 0))
-                line_vat = Decimal('0')
+                line_net = (qty * unit_cost).quantize(DEC)
+                journal_net = line_net
             else:
-                unit_price = Decimal(str(item.unit_price or 0))
-                if unit_price <= 0:
-                    # احتياطي: اشتقاق تكلفة الوحدة من إجمالي السطر إن كان سعر الوحدة صفراً
-                    total_price = Decimal(str(item.total_price or 0))
-                    if total_price > 0 and ordered > 0:
-                        unit_price = total_price / ordered
-                unit_cost = (unit_price * base_factor)
-                vat_pct = (
-                    Decimal(str(item.vat_percent or 0)) if item.is_taxable else Decimal('0')
-                )
-                line_vat = (
-                    (qty * unit_cost).quantize(DEC) * vat_pct / Decimal('100')
-                ).quantize(DEC)
+                if is_import:
+                    # دولية مرحّلة على المخزون مباشرةً (قبل الوسيط): القيمة في الدفتر
+                    # سلفاً، فالحركة بالتكلفة المستوردة ولا قيد (انظر أدناه).
+                    normal_unit_cost = Decimal(str(item.landed_unit_price_ils or 0))
+                    vat_pct = Decimal('0')
+                else:
+                    unit_price = Decimal(str(item.unit_price or 0))
+                    if unit_price <= 0:
+                        # احتياطي: اشتقاق تكلفة الوحدة من إجمالي السطر إن كان سعر الوحدة صفراً
+                        total_price = Decimal(str(item.total_price or 0))
+                        if total_price > 0 and ordered > 0:
+                            unit_price = total_price / ordered
+                    normal_unit_cost = (unit_price * base_factor)
+                    vat_pct = (
+                        Decimal(str(item.vat_percent or 0)) if item.is_taxable else Decimal('0')
+                    )
+                if grr_only_clearing:
+                    # الجزء البديل لمرتجع إرسالية مرحّل لهذا البند يصفّي 2110 بمتوسط تكلفة
+                    # مرتجعاته؛ وما زاد عليه (وحدات لم تصل أصلاً) يمرّ المسار العادي.
+                    rep = min(qty, max(outstanding_left.get(item.id, Decimal('0')), Decimal('0')))
+                    if rep > 0:
+                        outstanding_left[item.id] -= rep
+                        rep_value = (rep * clearing_costs[item.id][0]).quantize(
+                            DEC, rounding=ROUND_HALF_UP)
+                rest_net = ((qty - rep) * normal_unit_cost).quantize(DEC)
+                line_vat = (rest_net * vat_pct / Decimal('100')).quantize(DEC)
+                line_net = rep_value + rest_net
+                # الدولية بلا وسيط: قيمة بقية الكمية في الدفتر سلفاً فلا تدخل القيد
+                journal_net = rep_value + (Decimal('0') if is_import else rest_net)
+                if rep > 0:
+                    unit_cost = line_net / qty
+                else:
+                    unit_cost = normal_unit_cost
+                    line_net = (qty * unit_cost).quantize(DEC)
+                    journal_net = Decimal('0') if is_import else line_net
             planned.append({
                 'item': item, 'qty': qty, 'warehouse': wh,
                 'unit_cost': unit_cost,
-                'line_net': (qty * unit_cost).quantize(DEC),
+                'line_net': line_net,
+                'journal_net': journal_net,
                 'line_vat': line_vat,
+                'rep': rep, 'rep_value': rep_value, 'rest_net': rest_net,
             })
 
         if not planned:
@@ -2827,11 +2947,47 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
         for p in planned:
             planned_qty[p['item'].id] = planned_qty.get(p['item'].id, Decimal('0')) + p['qty']
         completes_invoice = all(
-            Decimal(str(it.received_quantity or 0)) + planned_qty.get(it.id, Decimal('0'))
+            Decimal(str(it.received_quantity or 0))
+            + Decimal(str(it.returned_quantity or 0))
+            + planned_qty.get(it.id, Decimal('0'))
             >= Decimal(str(it.quantity or 0))
             for it in items_by_id.values() if it.product_id
         )
-        if use_clearing and completes_invoice:
+
+        def _set_rep_value(p, new_value):
+            """يغيّر قيمة الجزء البديل وحده (دائن 2110) ويعيد اشتقاق قيمة السطر وتكلفة وحدته؛
+            لا يمسّ تكلفة الوحدات العادية (`rest_net`)."""
+            p['rep_value'] = new_value
+            p['line_net'] = new_value + p['rest_net']
+            p['journal_net'] = new_value + (Decimal('0') if is_import else p['rest_net'])
+            p['unit_cost'] = p['line_net'] / p['qty']
+
+        if use_clearing and grr_only_clearing:
+            # عند اكتمال بديل بندٍ يُصفَّر ما بقي من مدين مرتجعاته (كسور التقريب) على
+            # جزئه البديل وحده: المطلوب = D_i − ما دُوئن سابقاً (Σ `replacement_value`)
+            # − بقية أسطره البديلة في هذه الإرسالية، بشرط ألّا تقلب القيمة سالبة. لا
+            # شبكة أمان على الفاتورة كلها: رصيد 2110 المفتوح هنا = Σ (D_i − دائن بدائل
+            # البند) بالضبط، فإغلاق كل بندٍ بنفسه يُصفّيه، وأي فارقٍ باقٍ لن يُحمَّل على
+            # سطر بندٍ آخر.
+            for iid, left in outstanding_left.items():
+                if left > 0:
+                    continue
+                item_reps = [p for p in planned if p['item'].id == iid and p['rep'] > 0]
+                if not item_reps:
+                    continue
+                diff = (grr_debit.get(iid, Decimal('0')) - prev_credit.get(iid, Decimal('0'))
+                        - sum((p['rep_value'] for p in item_reps), Decimal('0')))
+                last = item_reps[-1]
+                if diff:
+                    if last['rep_value'] + diff >= 0:
+                        _set_rep_value(last, (last['rep_value'] + diff).quantize(
+                            DEC, rounding=ROUND_HALF_UP))
+                    else:
+                        logger.warning(
+                            'grr_only true-up skipped: invoice=%s/%s item=%s diff=%s',
+                            invoice.id, invoice.invoice_number, iid, diff,
+                        )
+        elif use_clearing and completes_invoice:
             residual = gr_ir_open - sum((p['line_net'] for p in planned), Decimal('0'))
             # يُحمَّل على آخر بند له قيمة موجبة، وبشرط ألّا يقلبها سالبة: بقاء
             # كسر في الوسيط أهون من مدين مخزون سالب.
@@ -2841,7 +2997,16 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
             )
             if residual and target is not None and target['line_net'] + residual >= 0:
                 target['line_net'] = (target['line_net'] + residual).quantize(DEC)
+                target['journal_net'] = target['line_net']
                 target['unit_cost'] = target['line_net'] / target['qty']
+
+        prod_ids = sorted({p['item'].product_id for p in planned if p['item'].product_id})
+        if prod_ids:
+            list(
+                Product.objects.select_for_update()
+                .filter(tenant_id=invoice.tenant_id, pk__in=prod_ids)
+                .order_by('pk')
+            )
 
         for p in planned:
             item, qty, wh = p['item'], p['qty'], p['warehouse']
@@ -2865,14 +3030,9 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
             item.warehouse = wh.name
             item.save(update_fields=['received_quantity', 'warehouse'])
 
-            inv_net += p['line_net']
+            inv_net += p['journal_net']
             inv_vat += p['line_vat']
-
-        # الوحدات المُرقَّمة تدخل المخزن مع بضاعتها — لا قبل ذلك: بندٌ يحمل أرقاماً
-        # ولم يُستلَم بعد ليس مخزوناً. مُطفأ ما لم تطلبه الشركة من إعدادات الشراء.
-        apply_purchase_serials(
-            tenant=invoice.tenant, rows=[(p['item'], p['qty']) for p in planned],
-        )
+            rep_total += p['rep_value']
 
         # ── ترحيل قيد الاستلام للقيمة المستلمة في هذا النداء ──
         # استلام بقيمة صفرية (فاتورة كمية فقط بلا أسعار) مشروع: ينعكس على المخزن
@@ -2883,7 +3043,7 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
         # المخزون وذمم المورّد معاً.
         if gross > 0 and not (is_import and not use_clearing):
             inventory_account = _resolve_inventory_account(invoice.tenant)
-            if use_clearing:
+            if use_clearing and not grr_only_clearing:
                 # قيد استلام مستقل: مدين المخزون / دائن الوسيط. لا شريك على أيّ
                 # منهما — ليسا حسابين رقابيين، ووسمهما بالمورد يلوّث كشف حسابه.
                 lines_payload = [
@@ -2913,12 +3073,22 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
                         'partner': None,
                     })
 
-                # دائن ذمم المورد بكامل القيمة المستلمة
-                lines_payload.append({
-                    'account': ap_account.id, 'debit': Decimal('0'), 'credit': gross,
-                    'partner': invoice.partner_id,
-                })
-                reference_type = 'PURCHASE_INVOICE'
+                # وضع المرتجع وحده: الجزء البديل لمرتجع إرسالية يدائن 2110 (لا شريك عليه)
+                # والباقي ذمم المورد. بلا جزء بديل يبقى القيد القديم كما هو.
+                ap_credit = gross - rep_total
+                if rep_total > 0:
+                    lines_payload.append({
+                        'account': gr_ir_account.id, 'debit': Decimal('0'),
+                        'credit': rep_total, 'partner': None,
+                        'description': f"تصفية وسيط الاستلام — {invoice.invoice_number}"[:500],
+                    })
+                # دائن ذمم المورد بكامل القيمة المستلمة غير البديلة
+                if ap_credit > 0:
+                    lines_payload.append({
+                        'account': ap_account.id, 'debit': Decimal('0'), 'credit': ap_credit,
+                        'partner': invoice.partner_id,
+                    })
+                reference_type = 'PURCHASE_INVOICE' if ap_credit > 0 else 'PURCHASE_GRN'
 
             journal = post_journal(
                 tenant_id=invoice.tenant_id,
@@ -2933,25 +3103,11 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
             )
 
         # ── تحديث حالة الاستلام للفاتورة ──
-        product_items = [it for it in items_by_id.values() if it.product_id]
-        fully = all(
-            Decimal(str(it.received_quantity or 0)) >= Decimal(str(it.quantity or 0))
-            for it in product_items
-        )
-        any_received = any(
-            Decimal(str(it.received_quantity or 0)) > 0 for it in product_items
-        )
-        invoice.receipt_status = (
-            PurchaseInvoice.RECEIPT_FULL if fully
-            else PurchaseInvoice.RECEIPT_PARTIAL if any_received
-            else PurchaseInvoice.RECEIPT_NOT
-        )
-        update_fields = ['receipt_status']
+        refresh_purchase_receipt_status(invoice)
         if journal is not None and not invoice.is_posted:
             invoice.is_posted = True
             invoice.journal = journal
-            update_fields += ['is_posted', 'journal']
-        invoice.save(update_fields=update_fields)
+            invoice.save(update_fields=['is_posted', 'journal'])
 
         # مستند الإرسالية يوثّق ما استُلم في هذا النداء (بنوده وكمياته ومستودعاته).
         receipt = create_goods_receipt_document(
@@ -2963,11 +3119,28 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
                 'quantity': p['qty'],
                 'warehouse': p['warehouse'],
                 'unit_price': p['unit_cost'],
+                'replacement_quantity': p['rep'],
+                'replacement_value': p['rep_value'],
                 'movement': p.get('movement'),
             } for p in planned],
             branch=branch, user=user, receipt_date=receipt_date or movement_date,
             notes=notes, supplier_ref=supplier_ref, journal=journal,
             receipt=existing_receipt,
+        )
+
+        # الوحدات المُرقَّمة تدخل المخزن مع بضاعتها — لا قبل ذلك: بندٌ يحمل أرقاماً
+        # ولم يُستلَم بعد ليس مخزوناً. مُطفأ ما لم تطلبه الشركة من إعدادات الشراء.
+        # بعد إنشاء الإرسالية كي تحمل كل وحدة سطرها (`received_by_receipt_line`)،
+        # فيحرّر إلغاؤها وحداتها هي بالضبط. الخطأ هنا يُرجع الذرّية كلها.
+        line_by_mv = {ln.movement_id: ln for ln in receipt.lines.all()} if receipt else {}
+        apply_purchase_serials(
+            tenant=invoice.tenant,
+            rows=[
+                (p['item'], p['qty'], p['warehouse'],
+                 line_by_mv.get(getattr(p.get('movement'), 'pk', None)))
+                for p in planned
+            ],
+            reactivate_returned=reactivate_returned_serials,
         )
 
     logger.info(
@@ -3120,6 +3293,95 @@ def create_standalone_goods_receipt(
     return {'receipt': doc, 'journal': journal, 'movements': [p['movement'] for p in planned]}
 
 
+def detach_void_goods_returns(receipt_ids, *, tenant_id: int) -> list[int]:
+    """يفكّ ربط مرتجعات الإرسالية الملغاة بالإرساليات قبل حذفها دون مساس بسجلّها التاريخي."""
+    from django.db.models import Q
+    from .models import GoodsReturn, GoodsReturnLine
+
+    clean_ids = sorted({int(rid) for rid in receipt_ids if rid is not None})
+    if not clean_ids:
+        return []
+
+    void_ids = list(
+        GoodsReturn.objects.filter(tenant_id=tenant_id, status=GoodsReturn.STATUS_VOID)
+        .filter(
+            Q(receipt_id__in=clean_ids) | Q(lines__receipt_line__receipt_id__in=clean_ids)
+        )
+        .distinct()
+        .values_list('id', flat=True)
+    )
+    if void_ids:
+        GoodsReturnLine.objects.filter(
+            tenant_id=tenant_id,
+            goods_return_id__in=void_ids,
+            receipt_line__receipt_id__in=clean_ids,
+        ).update(receipt_line=None)
+        GoodsReturn.objects.filter(
+            tenant_id=tenant_id,
+            pk__in=void_ids,
+            receipt_id__in=clean_ids,
+        ).update(receipt=None)
+    return void_ids
+
+
+def detach_void_goods_returns_from_invoice(*, tenant_id: int, invoice_id=None, item_ids=()) -> list[int]:
+    """يفكّ ربط مرتجعات الإرسالية الملغاة ببنود فاتورة الشراء أو بالفاتورة قبل حذفها.
+
+    شقيق `detach_void_goods_returns` للحذف من جهة الفاتورة: `GoodsReturn.invoice` و
+    `GoodsReturnLine.item` محميّان (PROTECT)، فمرتجعٌ ملغى كان يُسقط حذف فاتورةٍ مسودة أو
+    حذف بندٍ منها بعد إلغاء ترحيلها بخطأ 500. الملغى يبقى سجلاً تاريخياً: سطره بلا بند
+    (المنتج والكمية باقيان) ورأسه بلا فاتورة. والمرتجع غير الملغى (مسودة/مرحّل) يرفض
+    الحذف برسالةٍ تسمّيه بدل كسر سجلّه.
+
+    item_ids: بنود ستُحذف. invoice_id: فاتورة ستُحذف كلها (بنودها ضمناً).
+    """
+    from django.db.models import Q
+    from .models import GoodsReturn, GoodsReturnLine
+
+    clean_items = sorted({int(i) for i in item_ids if i is not None})
+    line_q = Q(item_id__in=clean_items) if clean_items else Q(pk__in=[])
+    if invoice_id is not None:
+        line_q |= Q(item__invoice_id=invoice_id)
+    grr_q = Q(pk__in=GoodsReturnLine.objects.filter(tenant_id=tenant_id).filter(line_q)
+              .values('goods_return_id'))
+    if invoice_id is not None:
+        grr_q |= Q(invoice_id=invoice_id)
+    linked = list(
+        GoodsReturn.objects.filter(tenant_id=tenant_id).filter(grr_q)
+        .order_by('id').values_list('id', 'status', 'return_number')
+    )
+    active = [r for r in linked if r[1] != GoodsReturn.STATUS_VOID]
+    if active:
+        logger.warning(
+            'invoice/item delete blocked: invoice=%s items=%s by goods return %s (%s)',
+            invoice_id, clean_items, active[0][2], active[0][1],
+        )
+        step = "احذف مسودته أولاً." if active[0][1] == GoodsReturn.STATUS_DRAFT else "ألغِه أولاً."
+        raise ValidationError(
+            f"لا يمكن الحذف: مرتجع الإرسالية {active[0][2]} مرتبط بهذه الفاتورة أو "
+            f"بنودها — {step}"
+        )
+    void_ids = [r[0] for r in linked]
+    if void_ids:
+        GoodsReturnLine.objects.filter(
+            tenant_id=tenant_id, goods_return_id__in=void_ids,
+        ).filter(line_q).update(item=None)
+        if invoice_id is not None:
+            GoodsReturn.objects.filter(
+                tenant_id=tenant_id, pk__in=void_ids, invoice_id=invoice_id,
+            ).update(invoice=None)
+    return void_ids
+
+
+def _goods_return_blocking_step(goods_return) -> str:
+    """الخطوة المطلوبة قبل إلغاء إرسالية يمنعها مرتجع: المسودة تُحذف والمرحّل يُلغى."""
+    from .models import GoodsReturn
+
+    if goods_return.status == GoodsReturn.STATUS_DRAFT:
+        return f"احذف مسودة مرتجع الإرسالية {goods_return.return_number} أولاً."
+    return f"ألغِ مرتجع الإرسالية {goods_return.return_number} أولاً."
+
+
 def void_goods_receipt(receipt, *, user=None):
     """يعكس أثر إرسالية واحدة: حركاتها وقيدها وكمياتها المستلمة — دون غيرها.
 
@@ -3128,6 +3390,7 @@ def void_goods_receipt(receipt, *, user=None):
     """
     from accounting.models import JournalHeader
     from accounting.services import assert_dates_open_for_unpost
+    from django.db.models import Q
     from inventory.models import StockMovement
     from inventory.serials import release_purchase_serials
     from inventory.services import (
@@ -3136,9 +3399,66 @@ def void_goods_receipt(receipt, *, user=None):
         _reverse_provisional_reconciliations,
         _unlayered_inbound_quantities,
     )
-    from .models import PurchaseInvoice
+    from .models import GoodsReceipt, GoodsReturn, PurchaseInvoice, PurchaseInvoiceItem
 
     with transaction.atomic():
+        # أقفال §10.1.3 بالترتيب الثابت: الفاتورة ← بنودها بالـid ← المرتجعات ← الإرسالية
+        invoice = None
+        items_by_id: dict[int, PurchaseInvoiceItem] = {}
+        if receipt.invoice_id:
+            invoice = PurchaseInvoice.objects.select_for_update().get(
+                pk=receipt.invoice_id, tenant_id=receipt.tenant_id,
+            )
+            items_by_id = {
+                it.id: it
+                for it in PurchaseInvoiceItem.objects.select_for_update()
+                .filter(invoice_id=invoice.id)
+                .order_by('id')
+            }
+        grr_ids = list(
+            GoodsReturn.objects.filter(tenant_id=receipt.tenant_id).filter(
+                Q(receipt_id=receipt.pk) | Q(lines__receipt_line__receipt_id=receipt.pk)
+            ).distinct().values_list('id', flat=True)
+        )
+        linked_grrs = (
+            list(
+                GoodsReturn.objects.select_for_update()
+                .filter(tenant_id=receipt.tenant_id, pk__in=grr_ids).order_by('id')
+            )
+            if grr_ids else []
+        )
+        receipt = GoodsReceipt.objects.select_for_update().select_related('journal').get(pk=receipt.pk, tenant_id=receipt.tenant_id)
+        # إرسالية مستقلة بلا فاتورة: قراءة المرتجعات أعلاه سبقت أي قفل، فمرتجعٌ أُنشئ
+        # بينها وبين قفل الإرسالية لم يُرَ. تُعاد القراءة بعد القفل (دون قلب ترتيب الأقفال).
+        new_grr_ids = set(
+            GoodsReturn.objects.filter(tenant_id=receipt.tenant_id).filter(
+                Q(receipt_id=receipt.pk) | Q(lines__receipt_line__receipt_id=receipt.pk)
+            ).distinct().values_list('id', flat=True)
+        ) - set(grr_ids)
+        if new_grr_ids:
+            fresh = GoodsReturn.objects.filter(
+                tenant_id=receipt.tenant_id, pk__in=new_grr_ids,
+            ).order_by('id').first()
+            logger.warning(
+                'goods receipt void blocked: receipt=%s invoice=%s/%s new goods return %s',
+                receipt.receipt_number, invoice.id if invoice else None,
+                invoice.invoice_number if invoice else None, fresh.return_number,
+            )
+            raise ValidationError(_goods_return_blocking_step(fresh))
+
+        # حارس مرتجعات الإرسالية: الفعّالة (مسودة/مرحّلة) تمنع الإلغاء مع التسمية (حالة 16)،
+        # والملغاة يُفكّ ربطها بالإرسالية قبل حذف الإرسالية فتبقى سجلاً تاريخياً.
+        active_grrs = [g for g in linked_grrs if g.status != GoodsReturn.STATUS_VOID]
+        if active_grrs:
+            logger.warning(
+                'goods receipt void blocked: receipt=%s invoice=%s/%s goods return %s (%s)',
+                receipt.receipt_number, invoice.id if invoice else None,
+                invoice.invoice_number if invoice else None,
+                active_grrs[0].return_number, active_grrs[0].status,
+            )
+            raise ValidationError(_goods_return_blocking_step(active_grrs[0]))
+        detach_void_goods_returns([receipt.pk], tenant_id=receipt.tenant_id)
+
         lines = list(receipt.lines.select_related('item', 'product', 'movement'))
         movement_ids = [l.movement_id for l in lines if l.movement_id]
         products = {l.product_id: l.product for l in lines if l.product_id}
@@ -3156,9 +3476,11 @@ def void_goods_receipt(receipt, *, user=None):
         _assert_layers_not_consumed_elsewhere(movement_ids)
         unlayered_inbound = _unlayered_inbound_quantities(movements)
 
-        # الوحدات المُرقَّمة تخرج مع بضاعتها. الحصّة التي جاءت بهذه الإرسالية هي
-        # الأحدث (الاستلام يُنشئ بالترتيب والبيع يستهلك من الأقدم)، وأيُّ وحدة
-        # مُباعة منها تمنع الإلغاء — لا بيع لوحدة يُمحى أصلها.
+        # الوحدات المُرقَّمة تخرج مع بضاعتها بثلاث خطوات: (1) التي أدخلتها أسطر هذه الإرسالية
+        # بعينها (`received_by_receipt_line`)، (2) ثم للباقي وحداتٌ قديمة بلا رابط ما زالت
+        # `in_stock` (الأحدث أولاً)، (3) ثم بلا رابط بأي حالةٍ أخرى لا يحبسها مرتجع إرسالية،
+        # فيسمّيها الحارس ويرفض — لا بيع لوحدة يُمحى أصلها. وما بقي نقصٌ مشروع يُسجَّل
+        # تحذيراً للبند الذي له وحداتٌ مرقّمة فقط (البند بلا أرقام لا يُسجّل شيئاً).
         quantities_by_item: dict[int, Decimal] = {}
         for line in lines:
             if not line.item_id:
@@ -3172,6 +3494,7 @@ def void_goods_receipt(receipt, *, user=None):
                 tenant_id=receipt.tenant_id,
                 quantities_by_item=quantities_by_item,
                 document_label=f"إلغاء الإرسالية {receipt.receipt_number}",
+                receipt_line_ids=[l.id for l in lines],
             )
 
         if movement_ids:
@@ -3183,12 +3506,11 @@ def void_goods_receipt(receipt, *, user=None):
         if receipt.journal_id:
             JournalHeader.objects.filter(pk=receipt.journal_id).delete()
 
-        invoice = receipt.invoice
         if invoice is not None:
             for line in lines:
                 if line.item_id is None:
                     continue
-                item = line.item
+                item = items_by_id.get(line.item_id) or line.item
                 item.received_quantity = max(
                     Decimal('0'),
                     Decimal(str(item.received_quantity or 0)) - Decimal(str(line.quantity or 0)),
@@ -3203,20 +3525,7 @@ def void_goods_receipt(receipt, *, user=None):
             _recompute_product_stock(product, unlayered_inbound=unlayered_inbound.get(product.pk))
 
         if invoice is not None:
-            product_items = [it for it in invoice.items.all() if it.product_id]
-            fully = product_items and all(
-                Decimal(str(it.received_quantity or 0)) >= Decimal(str(it.quantity or 0))
-                for it in product_items
-            )
-            any_received = any(
-                Decimal(str(it.received_quantity or 0)) > 0 for it in product_items
-            )
-            invoice.receipt_status = (
-                PurchaseInvoice.RECEIPT_FULL if fully
-                else PurchaseInvoice.RECEIPT_PARTIAL if any_received
-                else PurchaseInvoice.RECEIPT_NOT
-            )
-            invoice.save(update_fields=['receipt_status'])
+            refresh_purchase_receipt_status(invoice)
 
     logger.info(
         'Goods receipt %s (#%s) voided: %d movement(s) reversed',
