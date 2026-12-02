@@ -366,6 +366,76 @@ def basis_matches_journal(
     return True, ""
 
 
+def store_posted_basis(invoice: PurchaseInvoice) -> bool:
+    """يخزّن أساس العكس لكل بند عند ترحيل فاتورة الشراء، أو يتركه فارغاً مع تحذير عند الانحراف.
+
+    يجب استدعاؤها داخل معاملة الترحيل الذرّية بعد `post_journal` وحفظ `is_posted=True`
+    و`journal` على الفاتورة؛ ولا ترفع استثناءً أبداً كي لا تعرقل الترحيل.
+    """
+    try:
+        with transaction.atomic():
+            # post_to_accounting changes fees after get_object's prefetch (capitalize_import_fees), so the cached fees are stale.
+            cache = getattr(invoice, "_prefetched_objects_cache", None)
+            if cache:
+                cache.pop("fees", None)
+
+            basis = compute_invoice_line_basis(invoice)
+            matched, reason = basis_matches_journal(invoice, basis)
+            if not matched:
+                logger.warning(
+                    "PURCHASE_INVOICE:%s تعذّر تخزين أساس العكس: %s",
+                    invoice.pk,
+                    reason,
+                )
+                return False
+
+            for it in invoice.items.order_by("id"):
+                lb = basis[it.id]
+                PurchaseInvoiceItem.objects.filter(
+                    pk=it.id,
+                    invoice__tenant_id=invoice.tenant_id,
+                ).update(
+                    posted_account_id=lb.account_id,
+                    posted_net_base=lb.net_base,
+                    posted_tax_base=lb.tax_base,
+                    posted_clearing_base=lb.clearing_base,
+                    returned_net_base=already_reversed_basis(
+                        lb.net_base, quantity=it.quantity, returned=it.returned_quantity,
+                    ),
+                    returned_tax_base=already_reversed_basis(
+                        lb.tax_base, quantity=it.quantity, returned=it.returned_quantity,
+                    ),
+                    returned_clearing_base=already_reversed_basis(
+                        lb.clearing_base, quantity=it.quantity, returned=it.returned_quantity,
+                    ),
+                )
+            return True
+    except Exception as exc:
+        logger.warning(
+            "PURCHASE_INVOICE:%s تعذّر تخزين أساس العكس (خطأ غير متوقع): %s",
+            getattr(invoice, "pk", None),
+            exc,
+            exc_info=True,
+        )
+        return False
+
+
+def clear_posted_basis(invoice: PurchaseInvoice) -> None:
+    """يمسح حقول أساس العكس السبعة لبنود الفاتورة عند إلغاء ترحيلها."""
+    PurchaseInvoiceItem.objects.filter(
+        invoice_id=invoice.pk,
+        invoice__tenant_id=invoice.tenant_id,
+    ).update(
+        posted_account=None,
+        posted_net_base=None,
+        posted_tax_base=None,
+        posted_clearing_base=None,
+        returned_net_base=None,
+        returned_tax_base=None,
+        returned_clearing_base=None,
+    )
+
+
 # ── التصنيف المشترك S6 ────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)

@@ -464,6 +464,8 @@ def test_backfill_exceptions_do_not_modify_items(env):
         quantity=Decimal("1"), unit_price=Decimal("10"), total_price=Decimal("10"),
     )
     post_purchase_return(ret, user=tenant._owner)
+    from logistics.purchase_return_basis import clear_posted_basis
+    clear_posted_basis(orig)
 
     _run_backfill(tenant=tenant.TenantID)
 
@@ -506,6 +508,9 @@ def test_backfill_dry_run_makes_zero_writes(env):
         lines=[{"product": product.id, "quantity": 2, "unit_price": 10}],
     )
     post_purchase_return(ret, user=tenant._owner)
+    # محاكاة فاتورة ما قبل M3a ذات أساس فارغ لاختبار الإسناد الخلفي
+    from logistics.purchase_return_basis import clear_posted_basis
+    clear_posted_basis(orig)
 
     before_bf_count = PurchaseReturnBackfill.objects.count()
     out = _run_backfill(tenant=tenant.TenantID, dry_run=True)
@@ -534,6 +539,8 @@ def _orig_with_posted_return(tenant, supplier, product, *, tag: str, ret_qty=2):
         lines=[{"product": product.id, "quantity": ret_qty, "unit_price": 10}],
     )
     post_purchase_return(ret, user=tenant._owner)
+    from logistics.purchase_return_basis import clear_posted_basis
+    clear_posted_basis(orig)
     return orig, ret
 
 
@@ -634,6 +641,8 @@ def test_backfill_is_idempotent(env):
         lines=[{"product": product.id, "quantity": 2, "unit_price": 10}],
     )
     post_purchase_return(ret, user=tenant._owner)
+    from logistics.purchase_return_basis import clear_posted_basis
+    clear_posted_basis(orig)
 
     _run_backfill(tenant=tenant.TenantID)
     orig_line = orig.items.get()
@@ -701,6 +710,8 @@ def test_backfill_rollback_and_conflict_detection(env):
         ],
     )
     post_purchase_return(ret, user=tenant._owner)
+    from logistics.purchase_return_basis import clear_posted_basis
+    clear_posted_basis(orig)
 
     _run_backfill(tenant=tenant.TenantID)
     run_id = PurchaseReturnBackfill.objects.filter(
@@ -856,13 +867,17 @@ def test_backfill_forward_preview_takes_no_locks(env, monkeypatch):
 
 def _unreturned_invoice(tenant, supplier, product, *, number):
     """فاتورة مرحّلة بلا مرتجع: أول قفلِ فاتورةٍ في الكتابة الحقيقية يكون لمرحلة الأساس."""
-    return _post_local_invoice_via_api(
+    from logistics.purchase_return_basis import clear_posted_basis
+
+    inv = _post_local_invoice_via_api(
         tenant, supplier, number=number,
         items_data=[
             {"product": product, "name": product.name_ar, "quantity": 2, "unit_price": 10, "total_price": 20},
         ],
         receive_on_post=False,
     )
+    clear_posted_basis(inv)
+    return inv
 
 
 def test_backfill_basis_apply_locks_invoice_then_items_before_computing(env, monkeypatch):
@@ -1136,6 +1151,9 @@ def test_basis_local_with_expense_discount_tax_and_rounding(env):
     JournalLine.objects.filter(journal=inv_bad.journal, debit__gt=0).update(
         debit=Decimal("95.00"), base_debit=Decimal("95.00"),
     )
+    from logistics.purchase_return_basis import clear_posted_basis
+    for target_inv in (inv, inv_round, inv_bad):
+        clear_posted_basis(target_inv)
 
     _run_backfill(tenant=tenant.TenantID)
 
@@ -1225,6 +1243,8 @@ def test_backfill_basis_carries_already_reversed_for_old_partial_return(env):
         lines=[{"product": product.id, "quantity": 4, "unit_price": 10}],
     )
     post_purchase_return(ret, user=tenant._owner)
+    from logistics.purchase_return_basis import clear_posted_basis
+    clear_posted_basis(orig)
 
     _run_backfill(tenant=tenant.TenantID)
 
@@ -1259,6 +1279,8 @@ def test_backfill_basis_full_quantity_old_return_equals_posted_exactly(env):
         lines=[{"product": product.id, "quantity": 3, "unit_price": "33.33"}],
     )
     post_purchase_return(ret, user=tenant._owner)
+    from logistics.purchase_return_basis import clear_posted_basis
+    clear_posted_basis(orig)
 
     _run_backfill(tenant=tenant.TenantID)
 
@@ -1453,6 +1475,7 @@ def test_backfill_basis_stays_empty_when_invoice_has_unassigned_return(env):
         lines=[{"product": product.id, "quantity": 2, "unit_price": 10}],
     )
     post_purchase_return(ret, user=tenant._owner)
+    prb.clear_posted_basis(orig)
 
     res = prb.run_backfill_for_tenant(tenant, dry_run=False)
     assert res.exceptions_count == 1
@@ -1484,7 +1507,7 @@ def test_backfill_basis_fill_states_all_filled_skip_empty_fill_mixed_exception(e
     tenant, supplier, product, _ap, _inv, _cash = env
 
     def two_line_invoice(number):
-        return _post_local_invoice_via_api(
+        inv_obj = _post_local_invoice_via_api(
             tenant, supplier, number=number,
             items_data=[
                 {"product": product, "name": "أ", "quantity": 2, "unit_price": 10, "total_price": 20},
@@ -1492,6 +1515,8 @@ def test_backfill_basis_fill_states_all_filled_skip_empty_fill_mixed_exception(e
             ],
             receive_on_post=False,
         )
+        prb.clear_posted_basis(inv_obj)
+        return inv_obj
 
     marker = {"posted_net_base": Decimal("1.00"), "posted_tax_base": Decimal("0.00"),
               "posted_clearing_base": Decimal("1.00")}
@@ -1610,6 +1635,9 @@ def test_backfill_tenant_flag_and_cross_tenant_isolation(env):
     post_purchase_return(ret_cross, user=tenant_a._owner)
     PurchaseInvoice.objects.filter(pk=ret_cross.pk).update(original_invoice=orig_b)
     ret_cross_line = ret_cross.items.get()
+    from logistics.purchase_return_basis import clear_posted_basis
+    clear_posted_basis(orig_a)
+    clear_posted_basis(orig_b)
 
     _run_backfill(tenant=tenant_a.TenantID)
 
@@ -1735,6 +1763,7 @@ def test_basis_incomplete_clearing_map_stays_empty_and_logs_exception(env, monke
         ],
         receive_on_post=False,
     )
+    prb.clear_posted_basis(inv)
 
     orig_fn = prb.goods_clearing_unit_costs
 
@@ -1772,6 +1801,8 @@ def test_backfill_basis_deleted_item_blocks_entire_invoice_unit_rollback(env):
         ],
         receive_on_post=False,
     )
+    from logistics.purchase_return_basis import clear_posted_basis
+    clear_posted_basis(inv)
     _run_backfill(tenant=tenant.TenantID)
     run_id = PurchaseReturnBackfill.objects.filter(
         tenant=tenant, status="applied",
@@ -1934,6 +1965,9 @@ def _exception_details_scenario(env):
         ],
         receive_on_post=False,
     )
+    from logistics.purchase_return_basis import clear_posted_basis
+    clear_posted_basis(orig_multi)
+    clear_posted_basis(inv_partial)
     first = inv_partial.items.order_by("id").first()
     PurchaseInvoiceItem.objects.filter(pk=first.pk).update(
         posted_net_base=Decimal("1.00"), posted_tax_base=Decimal("0.00"),
@@ -2063,8 +2097,10 @@ def _negative_inventory_debit_invoice(tenant, supplier):
         ],
         receive_on_post=False,
     )
+    from logistics.purchase_return_basis import clear_posted_basis
     # الإجمالي 10 أقلّ من بند المصروف 50 ⇒ مدين المخزون −40 ⇒ الترحيل كان سيرفض الفاتورة
     PurchaseInvoice.objects.filter(pk=inv.pk).update(grand_total=Decimal("10.00"))
+    clear_posted_basis(inv)
     inv.refresh_from_db()
     return inv
 

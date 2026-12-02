@@ -88,6 +88,7 @@ from logistics.landed_cost import (
 from logistics.import_journey import build_import_journey_summary
 from logistics.domain.shipment_builder import create_shipment_from_deals
 from logistics.domain.stages import derive_stage
+from logistics.purchase_return_basis import clear_posted_basis, store_posted_basis
 from logistics.services import (
     annotate_purchase_invoice_payment_summary,
     attach_purchase_payment_voucher,
@@ -1968,6 +1969,9 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 invoice.is_posted = True
                 invoice.journal = journal
                 invoice.save(update_fields=['is_posted', 'journal'])
+                # الأساس يأتي من compute_invoice_line_basis والقيد المكتوب هو الحَكَم
+                # (basis_matches_journal): عند الانحراف تبقى الحقول NULL مع تحذير ليرفضها حارس M3b.
+                store_posted_basis(invoice)
 
                 # GR/IR: قيد الاستلام المنفصل + إدخال البضاعة للمستودع الافتراضي
                 # (الفاتورة المحلية غير المستلَمة بعد فقط — منعاً للازدواج).
@@ -2445,6 +2449,7 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 invoice.save(update_fields=['is_posted', 'journal', 'receipt_status'])
                 # إعادة كميات الاستلام للصفر (عُكِست حركات المخزون أعلاه)
                 invoice.items.update(received_quantity=0)
+                clear_posted_basis(invoice)
                 # فكّ ربط مرتجعات الإرسالية الملغاة بالإرساليات المحذوفة كي لا يصطدم PROTECT
                 from logistics.services import (
                     detach_void_goods_returns,

@@ -3108,6 +3108,9 @@ def receive_purchase_invoice(invoice, *, lines, branch=None, user=None, movement
             invoice.is_posted = True
             invoice.journal = journal
             invoice.save(update_fields=['is_posted', 'journal'])
+            if journal.reference_type == 'PURCHASE_INVOICE':
+                from logistics.purchase_return_basis import store_posted_basis
+                store_posted_basis(invoice)
 
         # مستند الإرسالية يوثّق ما استُلم في هذا النداء (بنوده وكمياته ومستودعاته).
         receipt = create_goods_receipt_document(
