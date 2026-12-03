@@ -434,3 +434,8 @@
 | 2026-12-03 | M3c تصليح 3 | Opus 5.5 high (وكيل عام) | لا شركة من 28 في الإنتاج ضبطت حساب فروقات، فكل GRR بفرق سعر كان يُرفض (ومنه M2 المنشور): `_resolve_price_variance_account_id` يُنشئ 5105 «فروقات أسعار الشراء» تلقائياً كـ2110؛ test_28–33 واختبار M2 |
 | 2026-12-03 | M3c بوّابة وإيداع | المنسّق | البوّابة الكاملة 6 failed (الأساس البيئي) / 8479 passed / 6 skipped، lint 3 kept 0 broken، الهجرات No changes، sync_docs؛ commit `1ed13746` |
 | 2026-12-03 | M3c نشر | المنسّق | CI `47091721845` و`47091778505` أخضران على `1ed13746`/`086abeaa`؛ دمج الإنتاج `d49431e6`، بلا هجرة (PENDING 0)، health 200، dl 1/1، NRestarts 0، ملفّا magic-login سليمان |
+| 2026-12-03 | M3d-1 قارئ | Hydrogen 4 high (agy, read-only) | حقائق الدولي: حصّة المورد لكل بند، `open_goods_clearing`، LANDED_ADJ وأساس العكس، وحدة كلفة GRR (`scratchpad/run-reader-m3d2`) |
+| 2026-12-03 | M3d-1 تنفيذ | Hydrogen 4 high (agy, skip-permissions) | `_plan_invoice` عبر `_resolve_price_variance_account_id` (المعاينة لا تنشئ حساباً)، هجرة 0104 help_text، مدخلات `create_return` غير الصالحة 400، مستودع المرتجع الحرّ غير النشط مرفوض، سعر الصرف |
+| 2026-12-03 | M3d-1 مراجعة (Spec/Standards) | Opus high (وكيلان فرعيان) | جملة قديمة في `sales.md`، وصف سطر القيد، تلميح النوع، docstring، V2/V3 بلا نصّ، استيراد يتيم؛ مؤجَّل (لا مال): `resolve_ship_goods_on_post` الصامت، و5105 في المعاينة/غير النشط |
+| 2026-12-03 | M3d-1 تصليح 1 | Hydrogen 4 high (agy, skip-permissions) | الملاحظات الست المقبولة؛ قراءتي للفرق سطراً بسطر هي فحص الحالة النهائية (تجميليات ووثائق فقط) |
+| 2026-12-03 | M3d-1 بوّابة وإيداع | المنسّق | 6 failed (البيئيّة الستّ المعروفة), 8487 passed, 6 skipped in 1046.95s، lint 3 kept 0 broken، الهجرات No changes، sync_docs؛ commit `3897bfdc` |
