@@ -439,3 +439,4 @@
 | 2026-12-03 | M3d-1 مراجعة (Spec/Standards) | Opus high (وكيلان فرعيان) | جملة قديمة في `sales.md`، وصف سطر القيد، تلميح النوع، docstring، V2/V3 بلا نصّ، استيراد يتيم؛ مؤجَّل (لا مال): `resolve_ship_goods_on_post` الصامت، و5105 في المعاينة/غير النشط |
 | 2026-12-03 | M3d-1 تصليح 1 | Hydrogen 4 high (agy, skip-permissions) | الملاحظات الست المقبولة؛ قراءتي للفرق سطراً بسطر هي فحص الحالة النهائية (تجميليات ووثائق فقط) |
 | 2026-12-03 | M3d-1 بوّابة وإيداع | المنسّق | 6 failed (البيئيّة الستّ المعروفة), 8487 passed, 6 skipped in 1046.95s، lint 3 kept 0 broken، الهجرات No changes، sync_docs؛ commit `3897bfdc` |
+| 2026-12-03 | M3d-1 نشر | المنسّق | CI `47178748042` أخضر على `e79a8138` (يحوي `3897bfdc`)؛ mysqldump `ktra-pre-m3d1-20261203-191137.sql.gz` (4.4M) ثم هجرة `logistics.0104_purchasesettings_price_variance_help` وحدها، PENDING_AFTER 0، health 200، NRestarts 0، ملفّا magic-login سليمان |
