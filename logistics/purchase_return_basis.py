@@ -366,6 +366,50 @@ def basis_matches_journal(
     return True, ""
 
 
+def _compute_international_supplier_shares(
+    invoice: PurchaseInvoice,
+    items: list[PurchaseInvoiceItem],
+    basis: dict[int, LineBasis],
+) -> tuple[list[Decimal | None], list[Decimal | None]]:
+    """يحسب حصّة كل بند من سطر المورد للدولية (الأساس و`amount_currency` موجباً)."""
+    empty = [None] * len(items)
+    if invoice.invoice_type != PurchaseInvoice.INVOICE_TYPE_INTERNATIONAL:
+        return empty, list(empty)
+
+    linked_account_id = invoice.partner.linked_account_id if invoice.partner_id else None
+    supplier_row = None
+    if invoice.partner_id and linked_account_id:
+        supplier_row = (
+            JournalLine.objects.filter(
+                tenant_id=invoice.tenant_id,
+                journal_id=invoice.journal_id,
+                partner_id=invoice.partner_id,
+                account_id=linked_account_id,
+                credit__gt=0,
+            )
+            .order_by("-id")
+            .values("base_credit", "amount_currency")
+            .first()
+        )
+    if supplier_row is None or _q2(supplier_row["base_credit"]) <= ZERO:
+        logger.warning(
+            "PURCHASE_INVOICE:%s تعذّر تحديد سطر المورد لتجميد حصّة البنود.",
+            invoice.pk,
+        )
+        return empty, list(empty)
+
+    base_credit = _q2(supplier_row["base_credit"])
+    weights = [basis[it.id].clearing_base + basis[it.id].net_base for it in items]
+    supplier_bases: list[Decimal | None] = list(reconcile(base_credit, weights))
+
+    ac_abs = abs(_q2(supplier_row["amount_currency"]))
+    if ac_abs > ZERO:
+        supplier_acs: list[Decimal | None] = list(reconcile(ac_abs, weights))
+    else:
+        supplier_acs = list(empty)
+    return supplier_bases, supplier_acs
+
+
 def store_posted_basis(invoice: PurchaseInvoice) -> bool:
     """يخزّن أساس العكس لكل بند عند ترحيل فاتورة الشراء، أو يتركه فارغاً مع تحذير عند الانحراف.
 
@@ -389,7 +433,11 @@ def store_posted_basis(invoice: PurchaseInvoice) -> bool:
                 )
                 return False
 
-            for it in invoice.items.order_by("id"):
+            items = list(invoice.items.order_by("id"))
+            supplier_bases, supplier_acs = _compute_international_supplier_shares(
+                invoice, items, basis,
+            )
+            for it, sup_base, sup_ac in zip(items, supplier_bases, supplier_acs):
                 lb = basis[it.id]
                 PurchaseInvoiceItem.objects.filter(
                     pk=it.id,
@@ -408,6 +456,8 @@ def store_posted_basis(invoice: PurchaseInvoice) -> bool:
                     returned_clearing_base=already_reversed_basis(
                         lb.clearing_base, quantity=it.quantity, returned=it.returned_quantity,
                     ),
+                    posted_supplier_base=sup_base,
+                    posted_supplier_amount_currency=sup_ac,
                 )
             return True
     except Exception as exc:
@@ -421,7 +471,7 @@ def store_posted_basis(invoice: PurchaseInvoice) -> bool:
 
 
 def clear_posted_basis(invoice: PurchaseInvoice) -> None:
-    """يمسح حقول أساس العكس السبعة لبنود الفاتورة عند إلغاء ترحيلها."""
+    """يمسح حقول أساس العكس التسعة لبنود الفاتورة عند إلغاء ترحيلها."""
     PurchaseInvoiceItem.objects.filter(
         invoice_id=invoice.pk,
         invoice__tenant_id=invoice.tenant_id,
@@ -433,6 +483,8 @@ def clear_posted_basis(invoice: PurchaseInvoice) -> None:
         returned_net_base=None,
         returned_tax_base=None,
         returned_clearing_base=None,
+        posted_supplier_base=None,
+        posted_supplier_amount_currency=None,
     )
 
 

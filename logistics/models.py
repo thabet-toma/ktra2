@@ -2342,6 +2342,14 @@ class PurchaseInvoiceItem(models.Model):
     returned_clearing_base = models.DecimalField(
         max_digits=18, decimal_places=2, null=True, blank=True, db_column='ReturnedClearingBase',
     )
+    posted_supplier_base = models.DecimalField(
+        max_digits=18, decimal_places=2, null=True, blank=True, db_column='PostedSupplierBase',
+        help_text='حصّة البند من سطر المورد بالعملة الأساسية عند الترحيل (للفاتورة الدولية فقط)',
+    )
+    posted_supplier_amount_currency = models.DecimalField(
+        max_digits=18, decimal_places=2, null=True, blank=True, db_column='PostedSupplierAmountCurrency',
+        help_text='حصّة البند الموجبة من amount_currency لسطر المورد عند الترحيل (للفاتورة الدولية فقط)',
+    )
 
     class Meta:
         db_table = 'purchase_invoice_items'
