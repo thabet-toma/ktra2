@@ -31,6 +31,13 @@ DEC = Decimal("0.01")
 QTY = Decimal("0.0001")
 
 
+def _fmt_qty(value: Decimal) -> str:
+    q = Decimal(str(value or 0)).quantize(QTY)
+    if q == q.to_integral_value():
+        return str(int(q))
+    return format(q, 'f').rstrip('0').rstrip('.')
+
+
 def materialize_quotation_draft_parties(quotation, *, user=None):
     """T-DRAFTPARTY: يحوّل المورد/المنتجات **المبدئية** في عرض السعر إلى سجلات حقيقية.
 
@@ -1370,6 +1377,9 @@ def guard_purchase_invoice_payments_before_unpost(
 
     السند التلقائي للشراء النقدي مستثنى — يُحرَّر بالحذف عبر
     `release_auto_cash_purchase_settlement` قبل الحذف لا بمنعه.
+
+    المرتجعات المرحّلة على الفاتورة (أيّ وضع) تمنع إلغاء ترحيلها وإعادة احتسابها
+    كذلك، وتُجمَع مع موانع الدفعات في رسالةٍ واحدة حتى لا يظهر أحدها ويختفي الآخر.
     """
     from sales.models import SupplierPayment, SupplierPaymentAllocation
 
@@ -1405,23 +1415,46 @@ def guard_purchase_invoice_payments_before_unpost(
             f"سند #{payment.id} ({Decimal(str(payment.amount or 0)).quantize(DEC)})"
         )
     # الدفعات القديمة (PurchaseInvoicePayment) تحمل قيوداً مرحّلة أيضاً.
-    from logistics.models import PurchaseInvoicePayment
+    from logistics.models import PurchaseInvoice, PurchaseInvoicePayment
     for legacy in PurchaseInvoicePayment.objects.filter(invoice=invoice, is_posted=True):
         blockers.append(
             f"دفعة #{legacy.id} ({Decimal(str(legacy.amount or 0)).quantize(DEC)})"
         )
 
-    if not blockers:
+    returns_sentence = ""
+    if not getattr(invoice, "is_return", False):
+        posted_returns = list(
+            PurchaseInvoice.objects.filter(
+                tenant_id=invoice.tenant_id,
+                original_invoice=invoice,
+                is_return=True,
+                is_posted=True,
+            ).order_by("id").values_list("id", "invoice_number")
+        )
+        if posted_returns:
+            numbers = "، ".join(num for _rid, num in posted_returns)
+            logger.warning(
+                "unpost blocked for purchase invoice: PURCHASE_INVOICE:%s posted_returns=%s",
+                invoice.id, [rid for rid, _num in posted_returns],
+            )
+            returns_sentence = f"ألغِ ترحيل مرتجع الفاتورة {numbers} أولاً."
+
+    if not blockers and not returns_sentence:
         return
-    logger.warning(
-        "unpost blocked for purchase invoice %s: %d posted payment(s)",
-        invoice.invoice_number, len(blockers),
-    )
-    raise ValidationError(
-        f"تعذّر {action_label} {document_label}: توجد سندات صرف مرحّلة عليها "
-        f"({'، '.join(blockers)}). ألغِ ترحيل هذه السندات (أو احذفها) أولاً ثم "
-        f"أعد المحاولة."
-    )
+    if blockers:
+        logger.warning(
+            "unpost blocked for purchase invoice %s: %d posted payment(s)",
+            invoice.invoice_number, len(blockers),
+        )
+        message = (
+            f"تعذّر {action_label} {document_label}: توجد سندات صرف مرحّلة عليها "
+            f"({'، '.join(blockers)}). ألغِ ترحيل هذه السندات (أو احذفها) أولاً ثم "
+            f"أعد المحاولة."
+        )
+        if returns_sentence:
+            message = f"{message} {returns_sentence}"
+        raise ValidationError(message)
+    raise ValidationError(f"تعذّر {action_label} {document_label}: {returns_sentence}")
 
 
 def release_auto_cash_purchase_settlement(invoice, *, user=None) -> list[int]:
@@ -3537,48 +3570,127 @@ def void_goods_receipt(receipt, *, user=None):
     return {'movements_reversed': len(movement_ids)}
 
 
-def returnable_lines_for_invoice(original_invoice):
-    """W6: بنود الفاتورة الأصلية مع (المفوتر · المرتجع سابقاً · المتبقّي القابل للإرجاع)
-    لكل منتج — يغذّي منتقي بنود المرجع في الواجهة. مصدر حقيقة واحد مع حارس الإنشاء.
-    يُجمّع بالمنتج (لو تكرّر المنتج في أسطر الفاتورة)."""
+def _unbackfilled_legacy_returned_by_item(
+    original_invoice, items: list | None = None,
+) -> dict[int, Decimal]:
+    """تحسب كميات مرتجعات `legacy_combined` المرحّلة غير المُسنَدة بعد، موزَّعةً على بنود الأصل."""
     from decimal import Decimal as _D
-    from .models import PurchaseInvoiceItem
+    from .models import PurchaseInvoice, PurchaseInvoiceItem, PurchaseReturnBackfill
+
+    if original_invoice is None:
+        return {}
+    if items is None:
+        items = list(original_invoice.items.order_by('id'))
+    if not items:
+        return {}
+
+    legacy_items = list(
+        PurchaseInvoiceItem.objects.filter(
+            invoice__tenant_id=original_invoice.tenant_id,
+            invoice__original_invoice=original_invoice,
+            invoice__is_return=True,
+            invoice__is_posted=True,
+            invoice__return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED,
+        ).order_by('id')
+    )
+    if not legacy_items:
+        return {}
+
+    legacy_item_ids = [rit.id for rit in legacy_items]
+    applied_legacy_item_ids = set(
+        PurchaseReturnBackfill.objects.filter(
+            tenant_id=original_invoice.tenant_id,
+            status=PurchaseReturnBackfill.STATUS_APPLIED,
+            field='returned_quantity',
+            source_return_item_id__in=legacy_item_ids,
+        ).values_list('source_return_item_id', flat=True)
+    )
+
+    items_by_id = {it.id: it for it in items}
+    extra_returned: dict[int, _D] = {}
+    for rit in legacy_items:
+        if rit.id in applied_legacy_item_ids:
+            continue
+        q_ret = _D(str(rit.quantity or 0)).quantize(QTY)
+        if q_ret <= 0:
+            continue
+        if rit.return_of_item_id and rit.return_of_item_id in items_by_id:
+            extra_returned[rit.return_of_item_id] = (
+                extra_returned.get(rit.return_of_item_id, _D('0')) + q_ret
+            )
+        elif rit.product_id:
+            matching = [it for it in items if it.product_id == rit.product_id]
+            rem = q_ret
+            for idx, it in enumerate(matching):
+                if rem <= 0:
+                    break
+                already_c = _D(str(it.returned_quantity or 0)) + extra_returned.get(it.id, _D('0'))
+                cap = max(_D(str(it.quantity or 0)) - already_c, _D('0'))
+                take = rem if idx == len(matching) - 1 else min(rem, cap)
+                if take > 0:
+                    extra_returned[it.id] = extra_returned.get(it.id, _D('0')) + take
+                    rem -= take
+    return extra_returned
+
+
+def returnable_lines_for_invoice(original_invoice):
+    """W6 + PRET-M3b: بنود الفاتورة الأصلية القابلة للإرجاع، صفّاً لكل بندٍ أصلي.
+
+    تعيد لكل بند: `return_of_item`, `product`, `name`, `Q`, `R`, `C`, `U` (مقصوصاً عند 0),
+    `returnable` (= Q − C), `locked_unit_price` (`posted_net_base / Q` نصّاً أو `None`),
+    ومفاتيح التوافق السابقة (`invoiced_qty`, `returned_qty`, `remaining_qty`, `unit_price`).
+    تحتسب C من `returned_quantity` (مرتجعات الفاتورة المرحّلة والقديم المجمّع المُسنَد)
+    مع إضافة أيّ مرتجعات `legacy_combined` مرحّلة غير مُسنَدة بعد دون ازدواج.
+    """
+    from decimal import Decimal as _D
+    from inventory.services import product_display_name
 
     if original_invoice is None:
         return []
 
-    orig: dict[int, dict] = {}
-    for it in original_invoice.items.all():
-        if not it.product_id:
-            continue
-        row = orig.setdefault(it.product_id, {
-            'product': it.product_id,
-            'name': it.name or (getattr(it.product, 'name_ar', None) or str(it.product_id)),
-            'unit_price': _D(str(it.unit_price or 0)),
-            'invoiced_qty': _D('0'),
-        })
-        row['invoiced_qty'] += _D(str(it.quantity or 0))
+    items = list(original_invoice.items.select_related('product').order_by('id'))
+    if not items:
+        return []
 
-    returned: dict[int, _D] = {}
-    prior = PurchaseInvoiceItem.objects.filter(
-        invoice__original_invoice=original_invoice,
-        invoice__is_return=True,
-    ).values_list('product_id', 'quantity')
-    for pid, q in prior:
-        if pid:
-            returned[pid] = returned.get(pid, _D('0')) + _D(str(q or 0))
+    extra_returned = _unbackfilled_legacy_returned_by_item(original_invoice, items)
 
+    zero_q = _D('0').quantize(QTY)
     out = []
-    for pid, row in orig.items():
-        ret_q = returned.get(pid, _D('0'))
-        remaining = row['invoiced_qty'] - ret_q
+    for it in items:
+        q = _D(str(it.quantity or 0)).quantize(QTY)
+        r_recv = _D(str(it.received_quantity or 0)).quantize(QTY)
+        c_ret = (_D(str(it.returned_quantity or 0)) + extra_returned.get(it.id, _D('0'))).quantize(QTY)
+        u_raw = (q - c_ret - r_recv).quantize(QTY)
+        u_clipped = u_raw if u_raw > 0 else zero_q
+        returnable_raw = (q - c_ret).quantize(QTY)
+        returnable = returnable_raw if returnable_raw > 0 else zero_q
+
+        if it.posted_net_base is not None and q > 0:
+            locked_unit_price = str(
+                (_D(str(it.posted_net_base)) / q).quantize(QTY, rounding=ROUND_HALF_UP)
+            )
+        else:
+            locked_unit_price = None
+
+        display_unit_price = (
+            locked_unit_price if locked_unit_price is not None
+            else str(_D(str(it.unit_price or 0)))
+        )
+        name = it.name or (product_display_name(it.product) if it.product_id else str(it.id))
         out.append({
-            'product': pid,
-            'name': row['name'],
-            'unit_price': str(row['unit_price']),
-            'invoiced_qty': str(row['invoiced_qty']),
-            'returned_qty': str(ret_q),
-            'remaining_qty': str(remaining if remaining > 0 else _D('0')),
+            'return_of_item': it.id,
+            'product': it.product_id,
+            'name': name,
+            'Q': str(q),
+            'R': str(r_recv),
+            'C': str(c_ret),
+            'U': str(u_clipped),
+            'returnable': str(returnable),
+            'locked_unit_price': locked_unit_price,
+            'invoiced_qty': str(q),
+            'returned_qty': str(c_ret),
+            'remaining_qty': str(returnable),
+            'unit_price': display_unit_price,
         })
     return out
 
@@ -3663,18 +3775,439 @@ def _international_return_split(original_invoice, returned_value: Decimal) -> di
     return {'lines': lines, 'supplier': supplier_line['debit'], 'inventory': inventory, 'vat': vat}
 
 
+def _lock_invoice_return_context(
+    *, tenant_id: int, original_id: int | None, return_id: int | None = None,
+):
+    """أقفال §10.1.3 بالترتيب الثابت: الفاتورة الأصلية ← بنودها بالـid ← مستند المرتجع."""
+    from .models import PurchaseInvoice, PurchaseInvoiceItem
+
+    original = None
+    orig_items_by_id: dict[int, PurchaseInvoiceItem] = {}
+    if original_id is not None:
+        original = (
+            PurchaseInvoice.objects.select_for_update()
+            .select_related('tenant', 'partner', 'currency', 'journal')
+            .filter(pk=original_id, tenant_id=tenant_id)
+            .first()
+        )
+        orig_items_by_id = {
+            it.id: it
+            for it in PurchaseInvoiceItem.objects.filter(
+                invoice_id=original_id, invoice__tenant_id=tenant_id,
+            )
+            .order_by('id')
+            .select_for_update()
+            .select_related('product', 'posted_account', 'expense_account')
+        }
+
+    ret_inv = None
+    if return_id is not None:
+        ret_inv = (
+            PurchaseInvoice.objects.select_for_update()
+            .select_related('tenant', 'partner', 'currency')
+            .filter(pk=return_id, tenant_id=tenant_id)
+            .first()
+        )
+    return original, orig_items_by_id, ret_inv
+
+
+def _assert_invoice_return_original_and_supplier(original, return_partner_id) -> None:
+    """يرفض مرتجع الفاتورة لأصلٍ مرتجع أو غير مرحّل، أو لمورّدٍ غير مورّد الأصل.
+
+    يسبق حارس الأساس لتكون الرسالة صادقة (أصلٌ لم يُرحَّل قطّ ليس «أعد ترحيله»)،
+    وفحص المورّد مالي: Dr ذمم المورّد يُقيَّد على مورّد المرتجع، فمورّدٌ آخر يُخفّض
+    ذمّته هو ويُبقي ذمّة مورّد الأصل كاملة.
+    """
+    if getattr(original, 'is_return', False):
+        raise ValidationError("لا يمكن إنشاء مرتجع فاتورة لمستند مرتجع.")
+    if not original.is_posted:
+        raise ValidationError(
+            f"الفاتورة الأصلية {original.invoice_number} غير مرحّلة: "
+            "رحّلها أولاً ثم أنشئ مرتجع الفاتورة."
+        )
+    if return_partner_id != original.partner_id:
+        raise ValidationError(
+            "مورد مرتجع الفاتورة يجب أن يطابق مورد الفاتورة الأصلية "
+            f"{original.invoice_number}."
+        )
+
+
+def _assert_invoice_return_basis_valid(original, involved_items) -> None:
+    """حارس §10.5: يرفض المرتجع إن كان أساس أي بندٍ فارغاً أو لا يطابق قيد الأصل."""
+    from logistics import purchase_return_basis as prb
+
+    has_null = any(
+        it.posted_account_id is None
+        or it.posted_net_base is None
+        or it.posted_tax_base is None
+        or it.posted_clearing_base is None
+        for it in involved_items
+    )
+    matched = False
+    if not has_null:
+        basis = prb.compute_invoice_line_basis(original)
+        matched, _reason = prb.basis_matches_journal(original, basis)
+    if has_null or not matched:
+        logger.warning(
+            "Purchase return basis guard blocked: PURCHASE_INVOICE:%s",
+            original.id,
+        )
+        raise ValidationError(
+            f"لا يوجد أساس عكسٍ مطابقٌ لقيد الفاتورة الأصلية {original.invoice_number}: "
+            "ألغِ ترحيلها وأعد ترحيلها ثم أنشئ المرتجع"
+        )
+
+
+def _assert_invoice_return_local_base_currency(original) -> None:
+    """يرفض مرتجع الفاتورة لغير عملة الأساس (سعر صرف ≠ 1) حتى دعم العملة الأجنبية."""
+    rate = Decimal(str(original.exchange_rate or 1))
+    if original.journal_id and getattr(original, 'journal', None) is not None:
+        j_rate = Decimal(str(original.journal.exchange_rate or rate))
+        if j_rate != Decimal('1'):
+            rate = j_rate
+    if rate != Decimal('1'):
+        raise ValidationError("مرتجع الفاتورة لفاتورةٍ بعملة أجنبية غير مدعوم بعد.")
+
+
+def _assert_no_capitalized_goods_charges(
+    original, orig_items_by_id: dict, involved_items,
+) -> None:
+    """يرفض مرتجع الفاتورة لبنود البضاعة إن اختلفت Σ 2110 عن Σ الصافي (رسوم/عمولة/ضريبة مرسملة).
+
+    إن تساويا فالفرق تقريب توزيعٍ فقط ويُعكس كل بندٍ بحصّته من 2110. بنود المصروف تبقى مسموحة.
+    """
+    if not any(it.expense_account_id is None for it in involved_items):
+        return
+    goods_items = [it for it in orig_items_by_id.values() if it.expense_account_id is None]
+    if not goods_items:
+        return
+
+    derived_basis = None
+    total_clearing = Decimal('0.00')
+    total_net = Decimal('0.00')
+    for it in goods_items:
+        if it.posted_clearing_base is not None and it.posted_net_base is not None:
+            total_clearing += Decimal(str(it.posted_clearing_base)).quantize(DEC)
+            total_net += Decimal(str(it.posted_net_base)).quantize(DEC)
+        else:
+            if derived_basis is None:
+                from logistics import purchase_return_basis as prb
+                derived_basis = prb.compute_invoice_line_basis(original)
+            lb = derived_basis.get(it.id)
+            if lb is None:
+                raise ValidationError(
+                    f"لا يوجد أساس عكسٍ مطابقٌ لقيد الفاتورة الأصلية {original.invoice_number}: "
+                    "ألغِ ترحيلها وأعد ترحيلها ثم أنشئ المرتجع"
+                )
+            total_clearing += Decimal(str(lb.clearing_base)).quantize(DEC)
+            total_net += Decimal(str(lb.net_base)).quantize(DEC)
+
+    if total_clearing.quantize(DEC) != total_net.quantize(DEC):
+        raise ValidationError(
+            "الفاتورة الأصلية تحمل رسوماً أو عمولة أو ضريبة مرسملة على البضاعة؛ "
+            "مرتجع الفاتورة لبنود البضاعة فيها غير مدعوم بعد."
+        )
+
+
+def _compute_cumulative_item_reversal(
+    orig_item,
+    qty: Decimal,
+    *,
+    c_prev: Decimal,
+    e_net_prev: Decimal,
+    e_tax_prev: Decimal,
+    e_clr_prev: Decimal,
+) -> dict:
+    """يحسب مبالغ العكس التراكمية لبند مرتجع الفاتورة (للمصروف: الصافي؛ وللبضاعة: 2110)."""
+    from logistics import purchase_return_basis as prb
+
+    q = Decimal(str(orig_item.quantity or 0)).quantize(QTY)
+    c_new = (c_prev + qty).quantize(QTY)
+    p_net = Decimal(str(orig_item.posted_net_base or 0)).quantize(DEC)
+    p_tax = Decimal(str(orig_item.posted_tax_base or 0)).quantize(DEC)
+    p_clr = Decimal(str(orig_item.posted_clearing_base or 0)).quantize(DEC)
+
+    new_e_net = prb.already_reversed_basis(p_net, quantity=q, returned=c_new)
+    new_e_tax = prb.already_reversed_basis(p_tax, quantity=q, returned=c_new)
+    new_e_clr = prb.already_reversed_basis(p_clr, quantity=q, returned=c_new)
+
+    net_rev = (new_e_net - e_net_prev).quantize(DEC)
+    tax_rev = (new_e_tax - e_tax_prev).quantize(DEC)
+    clr_rev = (new_e_clr - e_clr_prev).quantize(DEC)
+
+    if orig_item.expense_account_id is not None:
+        if clr_rev != Decimal('0.00'):
+            raise ValidationError(
+                f"بند المصروف «{orig_item.name}» يحمل رصيد وسيط غير صفري ({clr_rev})؛ تعذّر العكس."
+            )
+        acc_rev = net_rev
+    else:
+        acc_rev = clr_rev
+
+    return {
+        'c_new': c_new,
+        'new_e_net': new_e_net,
+        'new_e_tax': new_e_tax,
+        'new_e_clr': new_e_clr,
+        'net_rev': net_rev,
+        'tax_rev': tax_rev,
+        'clr_rev': clr_rev,
+        'acc_rev': acc_rev,
+    }
+
+
+def _assert_invoice_return_availability(
+    orig_item, qty: Decimal, *, extra_returned: Decimal = Decimal('0'),
+) -> None:
+    """يفحص توفر الكمية غير المستلمة r ≤ U على البند المقفل (§3.2، §4 حالة 8)."""
+    q = Decimal(str(orig_item.quantity or 0)).quantize(QTY)
+    r_recv = Decimal(str(orig_item.received_quantity or 0)).quantize(QTY)
+    c_prev = (
+        Decimal(str(orig_item.returned_quantity or 0)) + Decimal(str(extra_returned or 0))
+    ).quantize(QTY)
+    u = (q - c_prev - r_recv).quantize(QTY)  # غير مقصوص للفحص
+    max_returnable = (q - c_prev).quantize(QTY)
+    req = Decimal(str(qty)).quantize(QTY)
+    if req <= 0:
+        raise ValidationError("كمية الإرجاع يجب أن تكون أكبر من صفر.")
+    if req > max_returnable:
+        avail = max(max_returnable, Decimal('0').quantize(QTY))
+        raise ValidationError(
+            f"البند «{orig_item.name}»: الكمية المرتجعة ({_fmt_qty(req)}) تتجاوز المتاح "
+            f"القابل للإرجاع ({_fmt_qty(avail)} من أصل {_fmt_qty(q)})."
+        )
+    if req > u:
+        excess = (req - u).quantize(QTY)
+        raise ValidationError(
+            f"{_fmt_qty(excess)} مستلمة: أنشئ مرتجع إرسالية أولاً أو اختر الإخراج عند الترحيل"
+        )
+
+
+def _resolve_invoice_return_lines(tenant, locked_orig, orig_items_by_id: dict, raw_lines):
+    """يحوّل سطور الطلب إلى {orig_item_id: qty} مجمّعةً بالبند الأصلي قبل أي فحص."""
+    from inventory.models import Product
+    from inventory.services import product_display_name
+
+    agg_by_item: dict[int, Decimal] = {}
+    for raw in raw_lines or []:
+        try:
+            qty = Decimal(str(raw.get('quantity', 0)))
+        except Exception:
+            raise ValidationError("كمية غير صالحة في أحد البنود.")
+        if not qty.is_finite():
+            raise ValidationError("كمية غير صالحة في أحد البنود.")
+        if qty <= 0:
+            raise ValidationError("كمية الإرجاع يجب أن تكون أكبر من صفر.")
+
+        roi_raw = raw.get('return_of_item')
+        pid_raw = raw.get('product')
+        if roi_raw not in (None, ''):
+            try:
+                roi_id = int(roi_raw)
+            except (TypeError, ValueError):
+                raise ValidationError(f"معرّف البند الأصلي غير صالح: {roi_raw}.")
+            orig_item = orig_items_by_id.get(roi_id)
+            if orig_item is None:
+                raise ValidationError(
+                    f"البند #{roi_id} لا ينتمي للفاتورة الأصلية {locked_orig.invoice_number}."
+                )
+            if pid_raw not in (None, '') and orig_item.product_id is not None:
+                try:
+                    pid_val = int(pid_raw)
+                except (TypeError, ValueError):
+                    raise ValidationError("معرّف المنتج غير صالح.")
+                if pid_val != orig_item.product_id:
+                    raise ValidationError("المنتج لا يطابق البند الأصلي المحدّد.")
+        elif pid_raw not in (None, ''):
+            try:
+                pid_val = int(pid_raw)
+            except (TypeError, ValueError):
+                raise ValidationError("معرّف المنتج غير صالح.")
+            matches = [it for it in orig_items_by_id.values() if it.product_id == pid_val]
+            if not matches:
+                prod = Product.objects.filter(pk=pid_val, tenant=tenant).first()
+                pname = product_display_name(prod) if prod else f"#{pid_val}"
+                raise ValidationError(
+                    f"المنتج «{pname}» غير موجود في بنود الفاتورة الأصلية "
+                    f"{locked_orig.invoice_number}."
+                )
+            if len(matches) > 1:
+                prod = matches[0].product
+                pname = product_display_name(prod) if prod else (matches[0].name or f"#{pid_val}")
+                raise ValidationError(
+                    f"المنتج «{pname}» مكرّر في أكثر من بند بالفاتورة الأصلية — "
+                    "اختر البند المحدّد."
+                )
+            orig_item = matches[0]
+        else:
+            raise ValidationError("حدد البند الأصلي أو المنتج لكل سطر في المرتجع.")
+
+        agg_by_item[orig_item.id] = (
+            agg_by_item.get(orig_item.id, Decimal('0')) + qty
+        ).quantize(QTY)
+
+    if not agg_by_item:
+        raise ValidationError("أضِف بنداً واحداً على الأقل بكمية موجبة.")
+    return agg_by_item
+
+
+def _next_purchase_return_number(tenant_id: int) -> str:
+    """الرقم التالي `PRET-NNNN` من دفتر `TenantBook` للشركة.
+
+    يُبذَر الدفتر من أعلى `PRET-NNNN` موجود **مرّةً واحدة فقط حين يُنشأ صفّه لأول
+    مرة** (مرتجعات سبقت الدفتر)، فلا يتصادم الرقم التالي معها؛ بعدها
+    `next_document_number` وحده بلا مسحٍ لكل أرقام الشركة في كل إنشاء.
+    """
+    import re
+    from accounting.services import next_document_number
+    from tenants.models import TenantBook
+    from .models import PurchaseInvoice
+
+    with transaction.atomic():
+        book, created = TenantBook.objects.select_for_update().get_or_create(
+            tenant_id=tenant_id,
+            branch_id=None,
+            document_type='purchase_return',
+            book_number=0,
+            defaults={
+                'name': 'purchase_return [0]',
+                'last_used_number': 0,
+                'is_active': True,
+            },
+        )
+        if created:
+            max_existing = 0
+            for num in PurchaseInvoice.objects.filter(
+                tenant_id=tenant_id, invoice_number__startswith='PRET-',
+            ).values_list('invoice_number', flat=True):
+                m = re.fullmatch(r'PRET-(\d+)', str(num or ''))
+                if m:
+                    max_existing = max(max_existing, int(m.group(1)))
+            if max_existing > book.last_used_number:
+                book.last_used_number = max_existing
+                book.save(update_fields=['last_used_number'])
+        seq = next_document_number(tenant_id, 'purchase_return')
+        return f"PRET-{seq:04d}"
+
+
+def _create_invoice_mode_return(
+    tenant, *, original_invoice, partner, return_date, lines, notes, invoice_number, user,
+):
+    from decimal import Decimal as _D
+    from inventory.services import product_display_name
+    from .models import PurchaseInvoice, PurchaseInvoiceItem
+
+    with transaction.atomic():
+        locked_orig, orig_items_by_id, _ = _lock_invoice_return_context(
+            tenant_id=tenant.TenantID, original_id=original_invoice.pk,
+        )
+        if locked_orig is None:
+            raise ValidationError("الفاتورة الأصلية غير موجودة.")
+
+        _assert_invoice_return_original_and_supplier(
+            locked_orig, getattr(partner, 'pk', None),
+        )
+        _assert_invoice_return_local_base_currency(locked_orig)
+        agg_by_item = _resolve_invoice_return_lines(
+            tenant, locked_orig, orig_items_by_id, lines,
+        )
+        involved_items = [orig_items_by_id[iid] for iid in agg_by_item]
+        _assert_invoice_return_basis_valid(locked_orig, involved_items)
+        _assert_no_capitalized_goods_charges(locked_orig, orig_items_by_id, involved_items)
+        extra_legacy_c = _unbackfilled_legacy_returned_by_item(
+            locked_orig, list(orig_items_by_id.values()),
+        )
+        for iid, qty in agg_by_item.items():
+            _assert_invoice_return_availability(
+                orig_items_by_id[iid], qty, extra_returned=extra_legacy_c.get(iid, _D('0')),
+            )
+
+        currency = locked_orig.currency
+        if currency is None:
+            raise ValidationError("لا توجد عملة معرّفة للفاتورة الأصلية.")
+
+        if not invoice_number:
+            invoice_number = _next_purchase_return_number(tenant.TenantID)
+
+        ret = PurchaseInvoice.objects.create(
+            tenant=tenant,
+            invoice_number=invoice_number,
+            invoice_date=return_date,
+            invoice_type=locked_orig.invoice_type,
+            partner=partner,
+            currency=currency,
+            exchange_rate=_D('1'),
+            is_return=True,
+            original_invoice=locked_orig,
+            return_mode=PurchaseInvoice.RETURN_MODE_INVOICE,
+            payment_type=PurchaseInvoice.PAYMENT_TYPE_CREDIT,
+            status='draft',
+            is_posted=False,
+            notes=notes or '',
+            created_by=user if user and not getattr(user, 'is_anonymous', False) else None,
+        )
+
+        name_max_length = PurchaseInvoiceItem._meta.get_field('name').max_length
+        inv_net_base = _D('0.00')
+        inv_vat_base = _D('0.00')
+        for iid, qty in agg_by_item.items():
+            orig_item = orig_items_by_id[iid]
+            q_orig = _D(str(orig_item.quantity or 0)).quantize(QTY)
+            p_net = _D(str(orig_item.posted_net_base or 0)).quantize(DEC)
+            rev = _compute_cumulative_item_reversal(
+                orig_item,
+                qty,
+                c_prev=_D(str(orig_item.returned_quantity or 0)).quantize(QTY),
+                e_net_prev=_D(str(orig_item.returned_net_base or 0)).quantize(DEC),
+                e_tax_prev=_D(str(orig_item.returned_tax_base or 0)).quantize(DEC),
+                e_clr_prev=_D(str(orig_item.returned_clearing_base or 0)).quantize(DEC),
+            )
+            inv_net_base += rev['acc_rev']
+            inv_vat_base += rev['tax_rev']
+
+            # السعر المقفل للعرض فقط: posted_net_base / Q (لا يُستعمل لبناء القيد)
+            locked_price = (p_net / q_orig).quantize(QTY, rounding=ROUND_HALF_UP) if q_orig > 0 else _D('0')
+            item_name = (
+                product_display_name(orig_item.product) if orig_item.product_id
+                else (orig_item.name or 'بند مصروف')
+            )[:name_max_length]
+            vat_pct = _D(str(orig_item.vat_percent or 0)) if orig_item.is_taxable else _D('0')
+
+            PurchaseInvoiceItem.objects.create(
+                invoice=ret,
+                product=orig_item.product,
+                return_of_item=orig_item,
+                expense_account=orig_item.expense_account,
+                name=item_name,
+                quantity=qty,
+                unit_price=locked_price,
+                total_price=(qty * locked_price).quantize(DEC),
+                is_taxable=bool(orig_item.is_taxable),
+                vat_percent=vat_pct,
+            )
+
+        ret.subtotal = inv_net_base.quantize(DEC)
+        ret.tax_amount = inv_vat_base.quantize(DEC)
+        ret.grand_total = (ret.subtotal + ret.tax_amount).quantize(DEC)
+        ret.save(update_fields=['subtotal', 'tax_amount', 'grand_total'])
+
+    logger.info(
+        "Purchase return created (invoice mode): PURCHASE_RETURN:%s PURCHASE_INVOICE:%s",
+        ret.id, locked_orig.id,
+    )
+    return ret
+
+
 def create_purchase_return(
     tenant, *, original_invoice, partner, return_date, lines, notes='',
     invoice_number=None, currency=None, exchange_rate=None, user=None,
 ):
-    """مرجع شراء: إنشاء فاتورة إرجاع للمورد **كمسودة** (بلا ترحيل).
+    """مرتجع شراء: إنشاء فاتورة إرجاع للمورد **كمسودة** (بلا ترحيل).
 
-    يُخزَّن المستند فقط (status='draft'، is_posted=False) — لا حركة مخزون ولا قيد.
+    لفواتير الشراء المحلية بأصلٍ يُنشئ مرتجع فاتورة (`return_mode='invoice'`) مربوطاً
+    بالبند الأصلي (`return_of_item`) بسعرٍ مقفل وبلا حركة مخزون؛ وللدولية والحرّة
+    (بلا أصل) يبقى على المسار القديم (`legacy_combined`).
     الترحيل خطوة منفصلة عبر `post_purchase_return` (زر «ترحيل» من فواتير الشراء).
-    نسبة الضريبة تُشتق من بنود الفاتورة الأصلية وتُخزَّن على بند المرجع كي يقرأها
-    الترحيل لاحقاً.
-
-    lines: [{'product': int, 'quantity': Decimal, 'unit_price': Decimal}].
     """
     import datetime
     from decimal import Decimal as _D
@@ -3685,9 +4218,27 @@ def create_purchase_return(
     if return_date is None:
         return_date = timezone.localdate()
     if partner is None:
-        raise ValidationError("المورد مطلوب لمرجع الشراء.")
+        raise ValidationError("المورد مطلوب لمرتجع الشراء.")
     if partner.tenant_id != tenant.TenantID:
         raise ValidationError("المورد لا يتبع نفس الشركة.")
+    if original_invoice is not None and original_invoice.tenant_id != tenant.TenantID:
+        raise ValidationError("الفاتورة الأصلية لا تتبع نفس الشركة.")
+
+    international = _is_international_return(original_invoice)
+    # PRET-M3b: مرتجع فاتورة محلية بأصلٍ يأخذ وضع الفاتورة ('invoice') بلا حركة مخزون.
+    # المرتجعات الدولية والمرتجعات الحرّة (بلا أصل) تبقى على المسار القديم ('legacy_combined')
+    # دون تغيير حتى تذاكر M3c/M3d.
+    if original_invoice is not None and not international:
+        return _create_invoice_mode_return(
+            tenant,
+            original_invoice=original_invoice,
+            partner=partner,
+            return_date=return_date,
+            lines=lines,
+            notes=notes,
+            invoice_number=invoice_number,
+            user=user,
+        )
 
     # نسبة الضريبة لكل منتج من الفاتورة الأصلية (لعكسها بدقة عند الترحيل).
     vat_by_product: dict[int, _D] = {}
@@ -3706,13 +4257,14 @@ def create_purchase_return(
             price = _D(str(raw.get('unit_price', 0)))
         except Exception:
             raise ValidationError("كمية أو سعر غير صالح في أحد البنود.")
+        if not qty.is_finite() or not price.is_finite():
+            raise ValidationError("كمية أو سعر غير صالح في أحد البنود.")
         if qty <= 0:
             continue
         clean_lines.append({'product': int(pid), 'quantity': qty, 'unit_price': price})
     if not clean_lines:
         raise ValidationError("أضِف بنداً واحداً على الأقل بكمية موجبة.")
 
-    international = _is_international_return(original_invoice)
     if international:
         # سعر بند الدولية محمَّلٌ (بضاعة + شحن + تخليص + نقل) — يُقرأ من الأصل لا من
         # المُدخَل، فالنسبة التي يُعكس بها القيد لا تُحرَّف بسعرٍ مكتوب باليد.
@@ -3763,18 +4315,7 @@ def create_purchase_return(
                     )
 
         if not invoice_number:
-            last = (
-                PurchaseInvoice.objects.filter(tenant=tenant, is_return=True)
-                .order_by('-id').values_list('invoice_number', flat=True).first()
-            )
-            if last and last.startswith('PRET-'):
-                try:
-                    seq = int(last.split('-')[1]) + 1
-                except (ValueError, IndexError):
-                    seq = PurchaseInvoice.objects.filter(tenant=tenant, is_return=True).count() + 1
-            else:
-                seq = PurchaseInvoice.objects.filter(tenant=tenant, is_return=True).count() + 1
-            invoice_number = f"PRET-{seq:04d}"
+            invoice_number = _next_purchase_return_number(tenant.TenantID)
 
         if currency is None:
             currency = getattr(original_invoice, 'currency', None)
@@ -3783,7 +4324,7 @@ def create_purchase_return(
             currency = Currency.objects.filter(IsBaseCurrency=True).first() \
                 or Currency.objects.order_by('CurrencyID').first()
         if currency is None:
-            raise ValidationError("لا توجد عملة معرّفة للمرجع.")
+            raise ValidationError("لا توجد عملة معرّفة للمرتجع.")
 
         ret = PurchaseInvoice.objects.create(
             tenant=tenant,
@@ -3847,12 +4388,334 @@ def create_purchase_return(
     return ret
 
 
-def post_purchase_return(invoice, *, user=None):
-    """ترحيل مرجع شراء (مسودة): يُخرج الكمية من المخزن (RETURN_OUT) ويُرحّل قيداً
-    عكسياً للشراء (Dr ذمم المورد الإجمالي / Cr مخزون الصافي + Cr ض.مدخلات).
+def _post_invoice_mode_return(invoice, *, user=None):
+    """ترحيل مرتجع فاتورة محلية (`return_mode='invoice'`) — بلا حركة مخزون وبالتقريب التراكمي."""
+    from accounting.services import post_journal, validate_fiscal_period
+    from .models import PurchaseInvoice
 
-    الأموال: المرجع يُخفّض ذمم المورد؛ إن كانت الفاتورة مدفوعة يصبح المورد مديناً
-    لنا (رصيد سالب) يُحصَّل بسند صرف/قبض مستقل — مطابقةً لتدفّق النظام القائم.
+    return_date = invoice.invoice_date or timezone.localdate()
+    user_obj = user if user and not getattr(user, 'is_anonymous', False) else None
+
+    with transaction.atomic():
+        validate_fiscal_period(invoice.tenant_id, return_date)
+
+        if not invoice.original_invoice_id:
+            raise ValidationError("مرتجع الفاتورة يتطلّب فاتورة أصلية.")
+
+        original, orig_items_by_id, locked_ret = _lock_invoice_return_context(
+            tenant_id=invoice.tenant_id,
+            original_id=invoice.original_invoice_id,
+            return_id=invoice.pk,
+        )
+        if original is None:
+            raise ValidationError("الفاتورة الأصلية غير موجودة.")
+        if locked_ret is None:
+            raise ValidationError("المرتجع غير موجود.")
+        if locked_ret.is_posted:
+            raise ValidationError("المرتجع مرحّل مسبقاً.")
+
+        _assert_invoice_return_original_and_supplier(original, locked_ret.partner_id)
+
+        if original.invoice_type != PurchaseInvoice.INVOICE_TYPE_LOCAL or _is_international_return(original):
+            raise ValidationError("مرتجع الفاتورة في هذا المسار يدعم الفواتير المحلية فقط؛ الدولية غير مدعومة بعد.")
+
+        _assert_invoice_return_local_base_currency(original)
+
+        ret_items = list(locked_ret.items.select_related('product').order_by('id'))
+        if not ret_items:
+            raise ValidationError("المرتجع بلا بنود.")
+
+        r_by_orig_id: dict[int, Decimal] = {}
+        for rit in ret_items:
+            if not rit.return_of_item_id or rit.return_of_item_id not in orig_items_by_id:
+                raise ValidationError("سطر المرتجع غير مربوط ببندٍ صالح من الفاتورة الأصلية.")
+            qty = Decimal(str(rit.quantity or 0)).quantize(QTY)
+            if qty <= 0:
+                raise ValidationError("كمية الإرجاع يجب أن تكون أكبر من صفر.")
+            r_by_orig_id[rit.return_of_item_id] = (
+                r_by_orig_id.get(rit.return_of_item_id, Decimal('0')) + qty
+            ).quantize(QTY)
+
+        involved_items = [orig_items_by_id[iid] for iid in r_by_orig_id]
+        _assert_invoice_return_basis_valid(original, involved_items)
+        _assert_no_capitalized_goods_charges(original, orig_items_by_id, involved_items)
+        extra_legacy_c = _unbackfilled_legacy_returned_by_item(
+            original, list(orig_items_by_id.values()),
+        )
+        for iid, req_qty in r_by_orig_id.items():
+            _assert_invoice_return_availability(
+                orig_items_by_id[iid], req_qty, extra_returned=extra_legacy_c.get(iid, Decimal('0')),
+            )
+
+        c_running = {
+            iid: Decimal(str(orig_items_by_id[iid].returned_quantity or 0)).quantize(QTY)
+            for iid in r_by_orig_id
+        }
+        e_net_running = {
+            iid: Decimal(str(orig_items_by_id[iid].returned_net_base or 0)).quantize(DEC)
+            for iid in r_by_orig_id
+        }
+        e_tax_running = {
+            iid: Decimal(str(orig_items_by_id[iid].returned_tax_base or 0)).quantize(DEC)
+            for iid in r_by_orig_id
+        }
+        e_clr_running = {
+            iid: Decimal(str(orig_items_by_id[iid].returned_clearing_base or 0)).quantize(DEC)
+            for iid in r_by_orig_id
+        }
+
+        account_credits_base: dict[int, Decimal] = {}
+        total_tax_base = Decimal('0.00')
+        for rit in ret_items:
+            orig = orig_items_by_id[rit.return_of_item_id]
+            r = Decimal(str(rit.quantity or 0)).quantize(QTY)
+            rev = _compute_cumulative_item_reversal(
+                orig,
+                r,
+                c_prev=c_running[orig.id],
+                e_net_prev=e_net_running[orig.id],
+                e_tax_prev=e_tax_running[orig.id],
+                e_clr_prev=e_clr_running[orig.id],
+            )
+            # حارس: عكسٌ سالب لا يُستبعد من القيد بصمت مع تقديم returned_* — يُرفض الترحيل كله.
+            if any(rev[k] < Decimal('0.00') for k in ('net_rev', 'tax_rev', 'clr_rev')):
+                raise ValidationError(
+                    f"البند «{orig.name}»: عكسٌ سالب في أساس الترحيل؛ تعذّر ترحيل المرتجع."
+                )
+            c_running[orig.id] = rev['c_new']
+            e_net_running[orig.id] = rev['new_e_net']
+            e_tax_running[orig.id] = rev['new_e_tax']
+            e_clr_running[orig.id] = rev['new_e_clr']
+
+            # نحفظ ما عكسه كل سطر مرتجع ليطرحه الإلغاء بدقّة حتى عند إلغاء مرتجعٍ أوسط
+            rit.posted_account_id = orig.posted_account_id
+            rit.posted_net_base = rev['net_rev']
+            rit.posted_tax_base = rev['tax_rev']
+            rit.posted_clearing_base = rev['clr_rev']
+            rit.save(update_fields=[
+                'posted_account', 'posted_net_base', 'posted_tax_base', 'posted_clearing_base',
+            ])
+
+            acc_rev = rev['acc_rev']
+            if acc_rev > 0:
+                account_credits_base[orig.posted_account_id] = (
+                    account_credits_base.get(orig.posted_account_id, Decimal('0.00')) + acc_rev
+                ).quantize(DEC)
+            total_tax_base = (total_tax_base + rev['tax_rev']).quantize(DEC)
+
+        credit_lines: list[dict] = []
+        for acc_id, amt_base in account_credits_base.items():
+            amt_nom = amt_base.quantize(DEC)
+            if amt_nom > 0:
+                credit_lines.append({
+                    'account': acc_id,
+                    'debit': Decimal('0'),
+                    'credit': amt_nom,
+                    'partner': None,
+                })
+
+        tax_nom = total_tax_base.quantize(DEC)
+        if tax_nom > 0:
+            vat_acc = resolve_purchase_vat_input_account(original.tenant)
+            if vat_acc is None:
+                raise ValidationError("لم يُعثر على حساب ضريبة المدخلات (1105).")
+            credit_lines.append({
+                'account': vat_acc.id,
+                'debit': Decimal('0'),
+                'credit': tax_nom,
+                'partner': None,
+            })
+
+        ap_nom = sum((l['credit'] for l in credit_lines), Decimal('0.00')).quantize(DEC)
+        journal = None
+        if ap_nom > 0:
+            ap_account = _resolve_ap_account(locked_ret.partner)
+            lines_payload = [
+                {
+                    'account': ap_account.id,
+                    'debit': ap_nom,
+                    'credit': Decimal('0'),
+                    'partner': locked_ret.partner_id,
+                },
+                *credit_lines,
+            ]
+            journal = post_journal(
+                tenant_id=locked_ret.tenant_id,
+                transaction_date=return_date,
+                reference_type='PURCHASE_RETURN',
+                reference_id=locked_ret.id,
+                description=f"مرتجع شراء {locked_ret.invoice_number} | {locked_ret.partner.name}"[:500],
+                lines_data=lines_payload,
+                currency=original.currency,
+                exchange_rate=Decimal('1'),
+                user=user_obj,
+                idempotent=False,
+            )
+
+        for orig_id in r_by_orig_id:
+            orig = orig_items_by_id[orig_id]
+            orig.returned_quantity = c_running[orig_id]
+            orig.returned_net_base = e_net_running[orig_id]
+            orig.returned_tax_base = e_tax_running[orig_id]
+            orig.returned_clearing_base = e_clr_running[orig_id]
+            q = Decimal(str(orig.quantity or 0)).quantize(QTY)
+            r_recv = Decimal(str(orig.received_quantity or 0)).quantize(QTY)
+            if r_recv > (q - orig.returned_quantity).quantize(QTY):
+                raise ValidationError(
+                    f"انتهاك ثابت الكميات R ≤ Q − C للبند «{orig.name}»."
+                )
+            orig.save(update_fields=[
+                'returned_quantity',
+                'returned_net_base',
+                'returned_tax_base',
+                'returned_clearing_base',
+            ])
+
+        refresh_purchase_receipt_status(original)
+
+        net_nom = (ap_nom - tax_nom).quantize(DEC)
+        locked_ret.subtotal = net_nom
+        locked_ret.tax_amount = tax_nom
+        locked_ret.grand_total = ap_nom
+        locked_ret.is_posted = True
+        locked_ret.journal = journal
+        locked_ret.status = 'completed'
+        locked_ret.save(update_fields=[
+            'subtotal', 'tax_amount', 'grand_total', 'is_posted', 'journal', 'status',
+        ])
+        invoice.subtotal = locked_ret.subtotal
+        invoice.tax_amount = locked_ret.tax_amount
+        invoice.grand_total = locked_ret.grand_total
+        invoice.is_posted = locked_ret.is_posted
+        invoice.journal = locked_ret.journal
+        invoice.status = locked_ret.status
+
+    logger.info(
+        "Purchase return posted (invoice mode): PURCHASE_RETURN:%s PURCHASE_INVOICE:%s",
+        locked_ret.id, original.id,
+    )
+    return locked_ret
+
+
+def unpost_purchase_return(invoice, *, user=None) -> dict:
+    """إلغاء ترحيل مرتجع فاتورة (`return_mode='invoice'`): يحذف القيد ويعيد C وأساس العكس."""
+    from accounting.services import assert_dates_open_for_unpost, unpost_document
+    from logistics import purchase_return_basis as prb
+    from .models import PurchaseInvoice
+
+    user_obj = user if user and not getattr(user, 'is_anonymous', False) else None
+
+    with transaction.atomic():
+        original, orig_items_by_id, locked_ret = _lock_invoice_return_context(
+            tenant_id=invoice.tenant_id,
+            original_id=invoice.original_invoice_id,
+            return_id=invoice.pk,
+        )
+        if locked_ret is None or not getattr(locked_ret, 'is_return', False):
+            raise ValidationError("هذه ليست فاتورة مرتجع شراء.")
+        if locked_ret.return_mode != PurchaseInvoice.RETURN_MODE_INVOICE:
+            raise ValidationError("إلغاء هذا المسار يخصّ مرتجع الفاتورة فقط.")
+        if not locked_ret.is_posted:
+            raise ValidationError("المرتجع غير مرحّل.")
+
+        # كل سطر يجب أن يطابق بنداً في الأصل قبل أي كتابة، وإلا حُذف القيد وبقي أساس العكس قائماً.
+        ret_items = list(locked_ret.items.order_by('id'))
+        for rit in ret_items:
+            if not rit.return_of_item_id or rit.return_of_item_id not in orig_items_by_id:
+                raise ValidationError(
+                    f"سطر المرتجع «{rit.name}» لا يطابق بنداً في الفاتورة الأصلية؛ "
+                    "لا يمكن إلغاء الترحيل."
+                )
+
+        guard_purchase_invoice_payments_before_unpost(locked_ret)
+
+        if not locked_ret.journal_id and locked_ret.invoice_date:
+            assert_dates_open_for_unpost(
+                locked_ret.tenant_id,
+                {locked_ret.invoice_date},
+                f"مرتجع شراء {locked_ret.invoice_number}",
+            )
+
+        result = unpost_document(
+            tenant_id=locked_ret.tenant_id,
+            reference_id=locked_ret.pk,
+            journal_reference_types=['PURCHASE_RETURN'],
+            stock_reference_types=['PURCHASE_RETURN'],
+            user=user_obj,
+            document_label=f"مرتجع شراء {locked_ret.invoice_number}",
+            recycle=True,
+        )
+
+        for rit in ret_items:
+            orig = orig_items_by_id[rit.return_of_item_id]
+            r_item = Decimal(str(rit.quantity or 0)).quantize(QTY)
+            c_curr = Decimal(str(orig.returned_quantity or 0)).quantize(QTY)
+            c_new = (c_curr - r_item).quantize(QTY)
+            if c_new < Decimal('0'):
+                raise ValidationError(
+                    f"تعارض في أساس العكس للبند «{orig.name}»؛ لا يمكن إلغاء الترحيل."
+                )
+            q = Decimal(str(orig.quantity or 0)).quantize(QTY)
+            for orig_fld, posted_fld in (
+                ('returned_net_base', 'posted_net_base'),
+                ('returned_tax_base', 'posted_tax_base'),
+                ('returned_clearing_base', 'posted_clearing_base'),
+            ):
+                if getattr(rit, posted_fld) is not None:
+                    rev_amt = Decimal(str(getattr(rit, posted_fld))).quantize(DEC)
+                else:
+                    p_val = Decimal(str(getattr(orig, posted_fld) or 0)).quantize(DEC)
+                    rev_amt = (
+                        prb.already_reversed_basis(p_val, quantity=q, returned=c_curr)
+                        - prb.already_reversed_basis(p_val, quantity=q, returned=c_new)
+                    ).quantize(DEC)
+                e_curr = Decimal(str(getattr(orig, orig_fld) or 0)).quantize(DEC)
+                e_next = (e_curr - rev_amt).quantize(DEC)
+                if e_next < Decimal('0.00'):
+                    raise ValidationError(
+                        f"تعارض في أساس العكس للبند «{orig.name}»؛ لا يمكن إلغاء الترحيل."
+                    )
+                setattr(orig, orig_fld, e_next)
+
+            orig.returned_quantity = c_new
+            r_recv = Decimal(str(orig.received_quantity or 0)).quantize(QTY)
+            if r_recv > (q - orig.returned_quantity).quantize(QTY):
+                raise ValidationError(
+                    f"انتهاك ثابت الكميات R ≤ Q − C للبند «{orig.name}»."
+                )
+            orig.save(update_fields=[
+                'returned_quantity',
+                'returned_net_base',
+                'returned_tax_base',
+                'returned_clearing_base',
+            ])
+
+        prb.clear_posted_basis(locked_ret)
+        if original is not None:
+            refresh_purchase_receipt_status(original)
+
+        locked_ret.is_posted = False
+        locked_ret.journal = None
+        locked_ret.status = 'draft'
+        locked_ret.save(update_fields=['is_posted', 'journal', 'status'])
+        invoice.is_posted = False
+        invoice.journal = None
+        invoice.status = 'draft'
+
+    logger.info(
+        "Purchase return unposted (invoice mode): PURCHASE_RETURN:%s PURCHASE_INVOICE:%s",
+        locked_ret.id, original.id if original else None,
+    )
+    return result
+
+
+def post_purchase_return(invoice, *, user=None):
+    """ترحيل مرتجع شراء (مسودة):
+
+    - لمرتجع الفاتورة (`return_mode='invoice'`): يعكس القيد التراكمي على الحساب المقابل (2110 أو
+      المصروف) وضريبة المدخلات وذمم المورد بلا حركة مخزون عبر `_post_invoice_mode_return`.
+    - للمسار القديم (`legacy_combined`): يُخرج الكمية من المخزن (`RETURN_OUT`) ويُرحّل قيداً عكسياً
+      للشراء (Dr ذمم المورد الإجمالي / Cr مخزون الصافي + Cr ض.مدخلات).
     """
     import datetime
     import logging
@@ -3860,13 +4723,19 @@ def post_purchase_return(invoice, *, user=None):
     from inventory.serials import release_returned_purchase_serials
     from inventory.services import record_stock_movement
     from accounting.services import post_journal, validate_fiscal_period
+    from .models import PurchaseInvoice
 
     logger = logging.getLogger(__name__)
 
     if not getattr(invoice, 'is_return', False):
-        raise ValidationError("هذه ليست فاتورة مرجع شراء.")
+        raise ValidationError("هذه ليست فاتورة مرتجع شراء.")
     if invoice.is_posted:
-        raise ValidationError("المرجع مرحّل مسبقاً.")
+        raise ValidationError("المرتجع مرحّل مسبقاً.")
+
+    # PRET-M3b: مرتجع الفاتورة يأخذ المسار الجديد بلا مخزون؛ legacy_combined (الدولي والحرّ
+    # والقديم) يبقى على المسار القديم حرفياً حتى تذاكر M3c/M3d.
+    if invoice.return_mode == PurchaseInvoice.RETURN_MODE_INVOICE:
+        return _post_invoice_mode_return(invoice, user=user)
 
     tenant = invoice.tenant
     partner = invoice.partner
@@ -3878,7 +4747,7 @@ def post_purchase_return(invoice, *, user=None):
 
         items = list(invoice.items.select_related('product').all())
         if not items:
-            raise ValidationError("المرجع بلا بنود.")
+            raise ValidationError("المرتجع بلا بنود.")
 
         # البضاعة تعود للمورد ⇒ وحداتها المُرقَّمة تخرج من المخزن معها، وإلا بقي
         # كرت المنتج يقول «في المخزن» عن وحدة غادرت. يسبق أي كتابة: وحدة مُباعة

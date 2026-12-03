@@ -296,11 +296,19 @@ class PurchasePartnerTagOtherPathsTest(APITestCase):
 
     def test_purchase_return_tags_only_ap(self):
         from logistics.services import create_purchase_return, post_purchase_return
-        original, _item = self._invoice("PTAG-ORIG-1", qty="5")
         ret = create_purchase_return(
-            self.tenant, original_invoice=original, partner=self.partner,
+            self.tenant, original_invoice=None, partner=self.partner,
             return_date="2026-06-15",
             lines=[{"product": self.product.id, "quantity": 2, "unit_price": 100}])
+        # كان الاختبار يمرّر فاتورةً أصليةً غير مرحّلة ليرث ضريبة 16% دون تقييد ذممِ الأصل؛
+        # في M3b يرفض حارس الأساس الأصلَ غير المرحّل، فنضبط ضريبة المرتجع الحرّ صراحةً.
+        ret_item = ret.items.get()
+        ret_item.is_taxable = True
+        ret_item.vat_percent = Decimal("16")
+        ret_item.save(update_fields=["is_taxable", "vat_percent"])
+        ret.tax_amount = Decimal("32.00")
+        ret.grand_total = Decimal("232.00")
+        ret.save(update_fields=["tax_amount", "grand_total"])
         post_purchase_return(ret, user=None)
         ret.refresh_from_db()
         debit, credit = partner_posted_balance(self.tenant.TenantID, self.partner.id)

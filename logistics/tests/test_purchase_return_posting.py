@@ -81,16 +81,36 @@ def test_purchase_return_requires_positive_line(env):
 
 
 def _original_invoice(tenant, supplier, product, *, qty, price=50):
+    from accounting.models import JournalHeader, JournalLine
     from logistics.models import PurchaseInvoice, PurchaseInvoiceItem
+    from logistics.purchase_return_basis import store_posted_basis
+    from logistics.services import _resolve_ap_account, _resolve_gr_ir_account
+
+    net = (Decimal(str(qty)) * Decimal(str(price))).quantize(Decimal("0.01"))
     inv = PurchaseInvoice.objects.create(
         tenant=tenant, invoice_number="PINV-ORIG", invoice_date="2026-06-01",
-        partner=supplier, currency=tenant._cur, is_return=False,
+        partner=supplier, currency=tenant._cur, exchange_rate=Decimal("1"),
+        subtotal=net, grand_total=net, is_return=False, is_posted=True,
     )
     PurchaseInvoiceItem.objects.create(
         invoice=inv, product=product, name="منتج",
         quantity=Decimal(str(qty)), unit_price=Decimal(str(price)),
-        total_price=Decimal(str(qty * price)),
+        total_price=net, is_taxable=False, vat_percent=Decimal("0"),
     )
+    gr_ir = _resolve_gr_ir_account(tenant)
+    ap_acc = _resolve_ap_account(supplier)
+    jh = JournalHeader.objects.create(
+        tenant=tenant, transaction_date="2026-06-01", is_posted=True,
+        currency=tenant._cur, exchange_rate=Decimal("1"),
+        reference_type="PURCHASE_INVOICE", reference_id=inv.pk,
+    )
+    JournalLine.objects.create(tenant=tenant, journal=jh, account=gr_ir, debit=net, credit=Decimal("0"))
+    JournalLine.objects.create(
+        tenant=tenant, journal=jh, account=ap_acc, debit=Decimal("0"), credit=net, partner=supplier,
+    )
+    inv.journal = jh
+    inv.save(update_fields=["journal"])
+    store_posted_basis(inv)
     return inv
 
 
@@ -113,13 +133,14 @@ def test_cumulative_returns_cannot_exceed_invoiced_qty(env):
     """مجموع المراجيع لا يتجاوز المفوتر: 6 مسموح، ثم 5 (المجموع 11>10) مرفوض."""
     tenant, supplier, product, _ap, _inv = env
     orig = _original_invoice(tenant, supplier, product, qty=10)
-    create_purchase_return(
+    ret1 = create_purchase_return(
         tenant, original_invoice=orig, partner=supplier,
         return_date="2026-06-15",
         lines=[{"product": product.id, "quantity": 6, "unit_price": 50}],
     )
+    post_purchase_return(ret1, user=None)
     from django.core.exceptions import ValidationError
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="تتجاوز المتاح القابل للإرجاع"):
         create_purchase_return(
             tenant, original_invoice=orig, partner=supplier,
             return_date="2026-06-16",
@@ -144,11 +165,12 @@ def test_returnable_lines_reports_invoiced_returned_remaining(env):
     from logistics.services import returnable_lines_for_invoice
     tenant, supplier, product, _ap, _inv = env
     orig = _original_invoice(tenant, supplier, product, qty=10)
-    create_purchase_return(
+    ret = create_purchase_return(
         tenant, original_invoice=orig, partner=supplier,
         return_date="2026-06-15",
         lines=[{"product": product.id, "quantity": 4, "unit_price": 50}],
     )
+    post_purchase_return(ret, user=None)
     rows = returnable_lines_for_invoice(orig)
     assert len(rows) == 1
     row = rows[0]
@@ -258,7 +280,15 @@ def _usd_currency():
 
 def _posted_local_invoice(tenant, supplier, product, *, currency, exchange_rate, qty=5,
                           price=100, is_taxable=False, vat_percent=0):
+    from accounting.models import JournalHeader
     from logistics.models import PurchaseInvoice, PurchaseInvoiceItem
+    from logistics.purchase_return_basis import store_posted_basis
+    from logistics.services import (
+        _resolve_ap_account,
+        _resolve_inventory_account,
+        resolve_purchase_vat_input_account,
+    )
+
     rate = Decimal(str(exchange_rate))
     net = (Decimal(str(qty)) * Decimal(str(price))).quantize(Decimal("0.01"))
     vat = (net * Decimal(str(vat_percent)) / Decimal("100")).quantize(Decimal("0.01")) if is_taxable else Decimal("0.00")
@@ -275,23 +305,37 @@ def _posted_local_invoice(tenant, supplier, product, *, currency, exchange_rate,
         quantity=Decimal(str(qty)), unit_price=Decimal(str(price)),
         total_price=net, is_taxable=is_taxable, vat_percent=Decimal(str(vat_percent)),
     )
+    inv_acc = _resolve_inventory_account(tenant)
+    ap_acc = _resolve_ap_account(supplier)
+    jh = JournalHeader.objects.create(
+        tenant=tenant, transaction_date="2026-06-01", is_posted=True,
+        currency=currency, exchange_rate=rate,
+        reference_type="PURCHASE_INVOICE", reference_id=inv_doc.pk,
+    )
+    JournalLine.objects.create(tenant=tenant, journal=jh, account=inv_acc, debit=net, credit=Decimal("0"))
+    if vat > 0:
+        vat_acc = resolve_purchase_vat_input_account(tenant)
+        JournalLine.objects.create(tenant=tenant, journal=jh, account=vat_acc, debit=vat, credit=Decimal("0"))
+    JournalLine.objects.create(
+        tenant=tenant, journal=jh, account=ap_acc, debit=Decimal("0"), credit=grand, partner=supplier,
+    )
+    inv_doc.journal = jh
+    inv_doc.save(update_fields=["journal"])
+    store_posted_basis(inv_doc)
     return inv_doc
 
 
 def test_local_usd_return_converts_to_base_once_without_vat(env):
-    """مرتجع 1 × 100$ بسعر 3.7 بلا ضريبة (بشكل استدعاء الـAPI بلا currency صريح):
-    الاسمي 100$ مسودةً وترحيلاً والأساس 370 لا 1369."""
+    """مرتجع legacy_combined 1 × 100$ بسعر 3.7 بلا ضريبة:
+    الاسمي 100$ مسودةً وترحيلاً والأساس 370 لا 1369 (مرتجع الفاتورة للأصل الأجنبي مؤجّل لـM3d)."""
     tenant, supplier, product, ap, inv = env
     usd = _usd_currency()
     rate = Decimal("3.7")
-    orig = _posted_local_invoice(
-        tenant, supplier, product, currency=usd, exchange_rate=rate, qty=5, price=100,
-    )
 
     ret = create_purchase_return(
-        tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
+        tenant, original_invoice=None, partner=supplier, return_date="2026-06-15",
         lines=[{"product": product.id, "quantity": 1, "unit_price": 100}],
-        exchange_rate=orig.exchange_rate,
+        currency=usd, exchange_rate=rate,
     )
     assert (ret.currency_id, ret.exchange_rate) == (usd.CurrencyID, rate)
     assert (ret.subtotal, ret.tax_amount, ret.grand_total) == (
@@ -312,7 +356,9 @@ def test_local_usd_return_converts_to_base_once_without_vat(env):
 
 
 def test_local_usd_return_converts_to_base_once_with_vat_16(env):
-    """مرتجع 1 × 100$ + ضريبة 16% بسعر 3.7: الضريبة 16$/59.20₪، الذمم 116$/429.20₪."""
+    """مرتجع legacy_combined 1 × 100$ + ضريبة 16% بسعر 3.7: الضريبة 16$/59.20₪، الذمم 116$/429.20₪."""
+    from logistics.models import PurchaseInvoice, PurchaseInvoiceItem
+
     tenant, supplier, product, ap, inv = env
     usd = _usd_currency()
     rate = Decimal("3.7")
@@ -323,13 +369,30 @@ def test_local_usd_return_converts_to_base_once_with_vat_16(env):
         qty=5, price=100, is_taxable=True, vat_percent=16,
     )
 
-    ret = create_purchase_return(
-        tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
-        lines=[{"product": product.id, "quantity": 1, "unit_price": 100}],
-        currency=usd, exchange_rate=rate,
+    ret = PurchaseInvoice.objects.create(
+        tenant=tenant,
+        invoice_number="PRET-FX-VAT",
+        invoice_date="2026-06-15",
+        invoice_type=PurchaseInvoice.INVOICE_TYPE_LOCAL,
+        partner=supplier,
+        currency=usd,
+        exchange_rate=rate,
+        is_return=True,
+        original_invoice=orig,
+        return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED,
+        subtotal=Decimal("100.00"),
+        tax_amount=Decimal("16.00"),
+        grand_total=Decimal("116.00"),
     )
-    assert (ret.subtotal, ret.tax_amount, ret.grand_total) == (
-        Decimal("100.00"), Decimal("16.00"), Decimal("116.00"),
+    PurchaseInvoiceItem.objects.create(
+        invoice=ret,
+        product=product,
+        name="منتج",
+        quantity=Decimal("1"),
+        unit_price=Decimal("100"),
+        total_price=Decimal("100"),
+        is_taxable=True,
+        vat_percent=Decimal("16"),
     )
     post_purchase_return(ret, user=None)
     ret.refresh_from_db()

@@ -139,7 +139,11 @@ class PurchasePaidIsComputedTest(APITestCase):
         """المرجع يدين الذمم بحكم تعريفه — لا يُقرأ تسويةً فيبدو «مدفوعاً»."""
         original = self._invoice(
             "PINV-C-4", payment_type=PurchaseInvoice.PAYMENT_TYPE_CREDIT)
-        self._post(original)
+        post_res = self.client.post(
+            f"/api/logistics/purchase-invoices/{original.pk}/post-to-accounting/",
+            {"receive_on_post": False}, format="json", **self._auth())
+        assert post_res.status_code == 201, post_res.content
+        original.refresh_from_db()
         ret = self.client.post(
             "/api/logistics/purchase-invoices/returns/",
             {

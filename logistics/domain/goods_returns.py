@@ -43,16 +43,9 @@ from logistics.models import (
     PurchaseInvoice,
     PurchaseInvoiceItem,
 )
-from logistics.services import DEC, QTY
+from logistics.services import DEC, QTY, _fmt_qty
 
 logger = logging.getLogger(__name__)
-
-
-def _fmt_qty(value: Decimal) -> str:
-    q = Decimal(str(value or 0)).quantize(QTY)
-    if q == q.to_integral_value():
-        return str(int(q))
-    return format(q, 'f').rstrip('0').rstrip('.')
 
 
 def _item_net_unit_price_base(invoice: PurchaseInvoice, item: PurchaseInvoiceItem) -> Decimal:

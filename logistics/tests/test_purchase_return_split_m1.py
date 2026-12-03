@@ -117,6 +117,25 @@ def _run_backfill(**kwargs) -> str:
     return out.getvalue()
 
 
+def _create_legacy_return(tenant, *, original_invoice, partner, return_date, invoice_number, lines):
+    """يحاكي مرتجعاً مركّباً تاريخياً (legacy_combined) من قَبل M3b لاختبارات الإسناد الخلفي."""
+    ret = create_purchase_return(
+        tenant,
+        original_invoice=None,
+        partner=partner,
+        return_date=return_date,
+        invoice_number=invoice_number,
+        lines=lines,
+    )
+    PurchaseInvoice.objects.filter(pk=ret.pk).update(
+        original_invoice=original_invoice,
+        currency=original_invoice.currency,
+        exchange_rate=original_invoice.exchange_rate,
+    )
+    ret.refresh_from_db()
+    return ret
+
+
 # ── 1) الحقول الجديدة وقيمها الافتراضية ──────────────────────────────────────
 
 def test_new_fields_and_defaults(env):
@@ -351,7 +370,7 @@ def test_backfill_two_lines_same_price_splits_without_return_of_item(env):
     l1.received_quantity = Decimal("3.0000")
     l1.save(update_fields=["received_quantity"])
 
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-BF-2L",
         lines=[{"product": product.id, "quantity": 5, "unit_price": 10}],
@@ -398,7 +417,7 @@ def test_backfill_single_line_sets_return_of_item(env):
     )
     orig_line = orig.items.get()
 
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-BF-1L",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 20}],
@@ -450,7 +469,7 @@ def test_backfill_exceptions_do_not_modify_items(env):
     over_line.received_quantity = Decimal("1.0000")
     over_line.save(update_fields=["received_quantity"])
 
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-BF-EXC",
         lines=[
@@ -502,7 +521,7 @@ def test_backfill_dry_run_makes_zero_writes(env):
         ],
         receive_on_post=True,
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-DRY",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 10}],
@@ -533,7 +552,7 @@ def _orig_with_posted_return(tenant, supplier, product, *, tag: str, ret_qty=2):
         ],
         receive_on_post=True,
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number=f"PRET-{tag}",
         lines=[{"product": product.id, "quantity": ret_qty, "unit_price": 10}],
@@ -635,7 +654,7 @@ def test_backfill_is_idempotent(env):
         ],
         receive_on_post=True,
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-IDEMP",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 10}],
@@ -701,7 +720,7 @@ def test_backfill_rollback_and_conflict_detection(env):
         ],
         receive_on_post=True,
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-RB",
         lines=[
@@ -1044,7 +1063,7 @@ def test_backfill_draft_old_return_with_apply_leaves_no_trace(env):
         ],
         receive_on_post=True,
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-DRAFT",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 10}],
@@ -1237,7 +1256,7 @@ def test_backfill_basis_carries_already_reversed_for_old_partial_return(env):
         tax_amount=Decimal("16.00"),
         receive_on_post=True,
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-E-PART",
         lines=[{"product": product.id, "quantity": 4, "unit_price": 10}],
@@ -1273,7 +1292,7 @@ def test_backfill_basis_full_quantity_old_return_equals_posted_exactly(env):
         tax_amount=Decimal("16.00"),
         receive_on_post=True,
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-E-FULL",
         lines=[{"product": product.id, "quantity": 3, "unit_price": "33.33"}],
@@ -1309,7 +1328,7 @@ def test_backfill_preview_value_after_for_returned_basis_equals_applied(env, mon
         tax_amount=Decimal("16.00"),
         receive_on_post=True,
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-E-PREV",
         lines=[{"product": product.id, "quantity": 3, "unit_price": 10}],
@@ -1374,7 +1393,7 @@ def _filled_basis_then_second_old_return(env):
     first["account"] = line.posted_account_id
     assert line.returned_quantity == Decimal("2.0000")
     assert first["r_net"] == Decimal("20.00")
-    ret2 = create_purchase_return(
+    ret2 = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-20",
         invoice_number="PRET-E-RERUN-2",
         lines=[{"product": product.id, "quantity": 1, "unit_price": 10}],
@@ -1469,7 +1488,7 @@ def test_backfill_basis_stays_empty_when_invoice_has_unassigned_return(env):
         ],
         receive_on_post=True,
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-E-EXC",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 10}],
@@ -1567,7 +1586,7 @@ def test_backfill_creates_no_journals_or_stock_movements(env):
         ],
         receive_on_post=True,
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-NOJM",
         lines=[{"product": product.id, "quantity": 1, "unit_price": 20}],
@@ -1601,7 +1620,7 @@ def test_backfill_tenant_flag_and_cross_tenant_isolation(env):
         items_data=[{"product": product_a, "name": product_a.name_ar, "quantity": 5, "unit_price": 10, "total_price": 50}],
         receive_on_post=True,
     )
-    ret_a = create_purchase_return(
+    ret_a = _create_legacy_return(
         tenant_a, original_invoice=orig_a, partner=supplier_a, return_date="2026-06-15",
         invoice_number="PRET-ISO-A",
         lines=[{"product": product_a.id, "quantity": 2, "unit_price": 10}],
@@ -1619,7 +1638,7 @@ def test_backfill_tenant_flag_and_cross_tenant_isolation(env):
         quantity=Decimal("5"), received_quantity=Decimal("5"),
         unit_price=Decimal("10"), total_price=Decimal("50"),
     )
-    ret_b = create_purchase_return(
+    ret_b = _create_legacy_return(
         tenant_b, original_invoice=orig_b, partner=supplier_b, return_date="2026-06-15",
         invoice_number="PRET-ISO-B",
         lines=[{"product": product_b.id, "quantity": 2, "unit_price": 10}],
@@ -1870,7 +1889,7 @@ def test_backfill_records_survive_item_delete_and_block_unit_rollback(env):
         receive_on_post=True,
     )
     l1, l2 = list(orig.items.order_by("id"))
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-DEL-SETNULL",
         lines=[{"product": product.id, "quantity": 5, "unit_price": 10}],
@@ -1950,7 +1969,7 @@ def _exception_details_scenario(env):
         ],
         receive_on_post=True,
     )
-    ret_multi = create_purchase_return(
+    ret_multi = _create_legacy_return(
         tenant, original_invoice=orig_multi, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-DET-MULTI",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 10}],
@@ -2060,7 +2079,7 @@ def test_backfill_groups_assigned_counts_original_invoice_product_groups(env):
     for number, prod, qty in (
         ("PRET-GRP-1", product, 1), ("PRET-GRP-2", product, 2), ("PRET-GRP-3", product2, 1),
     ):
-        ret = create_purchase_return(
+        ret = _create_legacy_return(
             tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
             invoice_number=number,
             lines=[{"product": prod.id, "quantity": qty, "unit_price": 10}],
@@ -2148,7 +2167,7 @@ def test_backfill_filled_invoice_with_unassigned_return_logs_exception_and_keeps
         returned_tax_base=Decimal("0.00"), returned_clearing_base=Decimal("0.00"),
     )
     before = {it.id: _basis_fields(it) for it in orig.items.all()}
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-FILL-UN",
         lines=[
@@ -2180,7 +2199,7 @@ def test_create_purchase_return_draft_has_ship_goods_on_post_true(env):
         items_data=[
             {"product": product, "name": product.name_ar, "quantity": 5, "unit_price": 10, "total_price": 50},
         ],
-        receive_on_post=True,
+        receive_on_post=False,
     )
     ret = create_purchase_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",

@@ -569,14 +569,19 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
 
     @action(detail=False, methods=['post'], url_path='returns')
     def create_return(self, request):
-        """مرجع شراء: إنشاء فاتورة إرجاع للمورد وترحيلها (خفض المخزون + قيد عكسي).
+        """مرتجع شراء: إنشاء فاتورة إرجاع للمورد كمسودة (بلا ترحيل).
+
+        لفاتورة محلية بأصلٍ يُنشئ مرتجع فاتورة (`return_mode='invoice'`) بسعرٍ مقفل
+        وبلا حركة مخزون، ويقبل `return_of_item` (أو `product` إن كان فريداً)؛
+        أما المرتجع الدوليّ أو الحرّ (بلا أصل) فيبقى على `legacy_combined`.
 
         Body: {
           "original_invoice": int (اختياري),
           "supplier": int,
           "return_date": "YYYY-MM-DD",
           "reason": str,
-          "lines": [ { "product": int, "quantity": number, "unit_price": number }, ... ]
+          "lines": [ { "return_of_item": int (اختياري), "product": int (اختياري),
+                       "quantity": number, "unit_price": number (يُقفل في وضع الفاتورة) }, ... ]
         }
         """
         from logistics.services import create_purchase_return
@@ -1493,8 +1498,9 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # مرجع الشراء: ترحيله يعكس الشراء (RETURN_OUT + Dr ذمم المورد / Cr مخزون)
-        # عبر مسار مستقل — لا يمرّ بمنطق ترحيل فاتورة الشراء العادي.
+        # مرتجع الشراء: في وضع الفاتورة (`invoice`) يعكس القيد دون حركة مخزون،
+        # وفي `legacy_combined` يُخرج البضاعة (`RETURN_OUT`) ويعكس القيد — وكلاهما
+        # يخرج عبر `post_purchase_return` ولا يمرّ بمنطق ترحيل فاتورة الشراء العادي.
         if getattr(invoice, 'is_return', False):
             from logistics.services import post_purchase_return
             try:
@@ -1512,7 +1518,11 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
             )
             return Response({
                 'journal_id': invoice.journal_id,
-                'message': 'تم ترحيل مرجع الشراء: خرجت الكمية من المخزن وخُفِّضت ذمم المورد.',
+                'message': (
+                    'تم ترحيل مرتجع الفاتورة وتخفيض ذمم المورد.'
+                    if invoice.return_mode == PurchaseInvoice.RETURN_MODE_INVOICE
+                    else 'تم ترحيل مرجع الشراء: خرجت الكمية من المخزن وخُفِّضت ذمم المورد.'
+                ),
             })
 
         tenant = invoice.tenant or self._get_tenant()
@@ -2334,10 +2344,32 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
         """تراجع عن الترحيل: حذف كل قيود الفاتورة وحركات استلامها وإرجاعها مسودة."""
         invoice = self.get_object()
 
-        # مرجع الشراء: التراجع يحذف قيده العكسي ويعيد الكمية للمخزن (عكس RETURN_OUT).
+        # مرجع الشراء: مرتجع الفاتورة (`invoice`) يعكس القيد والكمية المرتجعة دون مخزون؛
+        # المسار القديم (`legacy_combined`) يحذف قيده العكسي ويعيد الكمية للمخزن (عكس RETURN_OUT).
         if getattr(invoice, 'is_return', False):
             if not invoice.is_posted:
-                return Response({'error': 'المرجع غير مرحّل'}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({'error': 'المرتجع غير مرحّل'}, status=status.HTTP_400_BAD_REQUEST)
+            if invoice.return_mode == PurchaseInvoice.RETURN_MODE_INVOICE:
+                from logistics.services import unpost_purchase_return
+                try:
+                    result = unpost_purchase_return(invoice, user=request.user)
+                except DjangoValidationError as ve:
+                    return Response({'error': '؛ '.join(ve.messages)}, status=status.HTTP_400_BAD_REQUEST)
+                except ValidationError as ve:
+                    return Response({'error': ve.detail}, status=status.HTTP_400_BAD_REQUEST)
+                except Exception:
+                    logger.exception('purchase invoice return unpost failed')
+                    return Response(
+                        {'error': 'حدث خطأ غير متوقع أثناء إلغاء ترحيل مرتجع الفاتورة.'},
+                        status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    )
+                log_activity(
+                    action='unpost', entity_type='purchase_invoice', entity_id=invoice.id,
+                    entity_label=invoice.invoice_number, description='إلغاء ترحيل مرتجع فاتورة',
+                    partner_ids=[invoice.partner_id],
+                    request=request,
+                )
+                return Response({'message': 'تم التراجع عن ترحيل مرتجع الفاتورة.', 'unpost_result': result})
             try:
                 with transaction.atomic():
                     # T-APINT: سندٌ مرحّل على المستند يمنع حذف قيده — وإلا بقي
@@ -2369,7 +2401,7 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 partner_ids=[invoice.partner_id],
                 request=request,
             )
-            return Response({'message': 'تم التراجع عن ترحيل المرجع وإعادة الكمية للمخزن.', 'unpost_result': result})
+            return Response({'message': 'تم التراجع عن ترحيل المرتجع وإعادة الكمية للمخزن.', 'unpost_result': result})
 
         if not invoice.is_posted and invoice.receipt_status == PurchaseInvoice.RECEIPT_NOT:
             return Response(

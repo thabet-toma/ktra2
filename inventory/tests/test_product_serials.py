@@ -32,7 +32,7 @@ from inventory.serials import (
     normalize_serials,
     strip_serials_when_off,
 )
-from inventory.services import record_stock_movement
+from inventory.services import product_display_name, record_stock_movement
 from logistics.models import PurchaseInvoice, PurchaseInvoiceItem
 from logistics.services import get_or_create_purchase_settings
 from partners.models import Partner
@@ -741,12 +741,39 @@ class ProductSerialFlowTest(APITestCase):
                         'quantity': qty, 'unit_price': 1000}]},
             format='json', **self._auth())
 
+    def _legacy_purchase_return_draft(self, original, qty=1, product=None):
+        """مسودة مرتجع `legacy_combined` بأصلٍ محلي أُنشئت قبل PRET-M3b (موجودة على الإنتاج).
+
+        تُبنى بالـORM بحقول الفرع القديم في `create_purchase_return`؛ أمّا المرتجع الجديد
+        للكمية المستلمة فيمرّ بمرتجع الإرسالية.
+        """
+        product = product or self.product
+        qty = Decimal(str(qty))
+        price = Decimal('1000')
+        line_net = qty * price
+        ret = PurchaseInvoice.objects.create(
+            tenant=self.tenant,
+            invoice_number=(
+                f'PRET-{PurchaseInvoice.objects.filter(tenant=self.tenant, is_return=True).count() + 1:04d}'),
+            invoice_date='2026-06-20', invoice_type=original.invoice_type,
+            partner=self.supplier, currency=original.currency,
+            exchange_rate=original.exchange_rate, is_return=True,
+            original_invoice=original,
+            return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED,
+            payment_type=PurchaseInvoice.PAYMENT_TYPE_CREDIT, status='draft',
+            is_posted=False, notes='', created_by=self.user,
+            subtotal=line_net, tax_amount=Decimal('0'), grand_total=line_net)
+        PurchaseInvoiceItem.objects.create(
+            invoice=ret, product=product, name=product_display_name(product), quantity=qty,
+            unit_price=price, total_price=line_net, is_taxable=False,
+            vat_percent=Decimal('0'))
+        return ret
+
     def test_posting_a_purchase_return_releases_the_newest_units(self):
         purchase, _item = self._stock_serials('T1', 'T2', 'T3')
-        ret = self._purchase_return(purchase, qty=2)
-        assert ret.status_code == 201, ret.content
+        ret = self._legacy_purchase_return_draft(purchase, qty=2)
         res = self.client.post(
-            f"/api/logistics/purchase-invoices/{ret.json()['id']}/post-to-accounting/",
+            f"/api/logistics/purchase-invoices/{ret.pk}/post-to-accounting/",
             {}, format='json', **self._auth())
         assert res.status_code == 200, res.content
         # الأحدث أولاً — نفس قاعدة إلغاء الإرسالية.
@@ -755,14 +782,14 @@ class ProductSerialFlowTest(APITestCase):
     def test_unposting_a_purchase_return_restores_its_units(self):
         """التراجع يعيد الكمية للمخزن — فوحداتها تعود، وإلا ضاعت أرقامها نهائياً."""
         purchase, _item = self._stock_serials('W1', 'W2', 'W3')
-        ret = self._purchase_return(purchase, qty=2).json()
+        ret = self._legacy_purchase_return_draft(purchase, qty=2)
         assert self.client.post(
-            f"/api/logistics/purchase-invoices/{ret['id']}/post-to-accounting/",
+            f"/api/logistics/purchase-invoices/{ret.pk}/post-to-accounting/",
             {}, format='json', **self._auth()).status_code == 200
         assert [u.serial for u in self._units()] == ['W1']
 
         res = self.client.post(
-            f"/api/logistics/purchase-invoices/{ret['id']}/unpost/", {},
+            f"/api/logistics/purchase-invoices/{ret.pk}/unpost/", {},
             format='json', **self._auth())
         assert res.status_code == 200, res.content
         assert {u.serial for u in self._units()} == {'W1', 'W2', 'W3'}
@@ -774,14 +801,33 @@ class ProductSerialFlowTest(APITestCase):
         sale, _line = self._sales_invoice(qty='1', serials=['U2'])
         assert self._post_sale(sale).status_code == 200
 
-        ret = self._purchase_return(purchase, qty=1)
+        ret = self._legacy_purchase_return_draft(purchase, qty=1)
         res = self.client.post(
-            f"/api/logistics/purchase-invoices/{ret.json()['id']}/post-to-accounting/",
+            f"/api/logistics/purchase-invoices/{ret.pk}/post-to-accounting/",
             {}, format='json', **self._auth())
         assert res.status_code == 400, res.content
         assert 'U2' in res.json()['error']
         assert self._units().count() == 2
         assert self._units(status=ProductSerial.STATUS_SOLD).count() == 1
+
+    def test_invoice_return_of_received_serialized_goods_is_routed_to_a_goods_return(self):
+        """PRET-M3b: الكمية المستلمة من أصلٍ محلي لا تُرتجَع بالفاتورة — توجَّه لمرتجع الإرسالية."""
+        purchase, _item = self._stock_serials('R1', 'R2', 'R3')
+        self.product.refresh_from_db()
+        assert self.product.quantity_on_hand == Decimal('3')
+        units_before = {u.serial: u.status for u in self._units()}
+        assert units_before == {s: ProductSerial.STATUS_IN_STOCK for s in ('R1', 'R2', 'R3')}
+        returns_before = PurchaseInvoice.objects.filter(tenant=self.tenant, is_return=True).count()
+
+        res = self._purchase_return(purchase, qty=2)
+
+        assert res.status_code == 400, res.content
+        assert 'أنشئ مرتجع إرسالية أولاً' in res.json()['error']
+        assert {u.serial: u.status for u in self._units()} == units_before
+        self.product.refresh_from_db()
+        assert self.product.quantity_on_hand == Decimal('3')
+        assert PurchaseInvoice.objects.filter(
+            tenant=self.tenant, is_return=True).count() == returns_before
 
     def _sales_return(self, original, *, qty='1', product=None):
         product = product or self.product

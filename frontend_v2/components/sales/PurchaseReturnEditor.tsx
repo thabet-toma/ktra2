@@ -60,6 +60,7 @@ type PurchaseInvoice = {
 
 interface ReturnLine {
   _idx: number;
+  return_of_item?: number;
   product_id: string;
   product_name: string;
   quantity: string;
@@ -69,7 +70,8 @@ interface ReturnLine {
 
 // W6: صف في منتقي بنود المرجع — المفوتر/المرتجع/المتبقّي + كمية الإرجاع المختارة.
 interface PickerRow {
-  product: number;
+  return_of_item: number;
+  product: number | null;
   name: string;
   unit_price: string;
   invoiced_qty: string;
@@ -177,7 +179,8 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     try {
       const data = await purchaseInvoiceApi.getReturnableLines(invId);
       const rows: PickerRow[] = (data.lines || []).map((l) => ({
-        product: l.product,
+        return_of_item: l.return_of_item,
+        product: l.product ?? null,
         name: l.name,
         unit_price: l.unit_price,
         invoiced_qty: l.invoiced_qty,
@@ -219,7 +222,8 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       const q = Math.min(Number(r.return_qty) || 0, Number(r.remaining_qty) || 0);
       return {
         _idx: idx,
-        product_id: String(r.product),
+        return_of_item: r.return_of_item,
+        product_id: r.product != null ? String(r.product) : "",
         product_name: r.name,
         quantity: formatQuantity(String(q), "0"),
         unit_price: formatQuantity(r.unit_price, "0"),
@@ -241,7 +245,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       const p = Number(row.unit_price) || 0;
       row.total = (q * p).toFixed(2);
       next[i] = row;
-      if (i === next.length - 1 && (row.product_id || row.quantity)) {
+      if (i === next.length - 1 && (row.return_of_item != null || row.product_id || row.quantity)) {
         next.push({ _idx: next.length, product_id: "", product_name: "", quantity: "1", unit_price: "", total: "0" });
       }
       return next;
@@ -321,12 +325,28 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       return;
     }
     const payloadLines = lines
-      .filter((l) => l.product_id && Number(l.quantity) > 0)
-      .map((l) => ({
-        product: Number(l.product_id),
-        quantity: l.quantity,
-        unit_price: l.unit_price || "0",
-      }));
+      .filter((l) => (l.return_of_item != null || Boolean(l.product_id)) && Number(l.quantity) > 0)
+      .map((l) => {
+        const line: {
+          return_of_item?: number;
+          product?: number;
+          quantity: string;
+          unit_price: string;
+        } = {
+          quantity: l.quantity,
+          unit_price: l.unit_price || "0",
+        };
+        if (l.return_of_item != null) {
+          line.return_of_item = l.return_of_item;
+        }
+        if (l.product_id) {
+          const pid = Number(l.product_id);
+          if (Number.isFinite(pid) && pid > 0) {
+            line.product = pid;
+          }
+        }
+        return line;
+      });
     if (payloadLines.length === 0) {
       setErr("أضِف بنداً واحداً على الأقل بكمية موجبة.");
       return;
@@ -392,25 +412,32 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   };
 
   gridColumns[1].render = (row) => (
-    <select
-      className="ktra-input"
-      value={row.product_id}
-      onChange={(e) => {
-        const p = products.find((x) => String(x.id) === e.target.value);
-        updateLine(row._idx, {
-          product_id: e.target.value,
-          product_name: productLabel(p),
-          unit_price: formatQuantity(row.unit_price || p?.unit_price || "0", "0"),
-        });
-      }}
-    >
-      <option value="">— اختر —</option>
-      {products.map((p) => <option key={p.id} value={p.id}>{productLabel(p)}</option>)}
-      <HeldProductOption
-        value={row.product_id} products={products} extras={heldProducts}
-        label={productLabel} fallbackName={row.product_name}
-      />
-    </select>
+    row.return_of_item != null && !row.product_id ? (
+      <span className="px-2 text-xs font-medium text-[var(--color-text)]">
+        {row.product_name || `#${row.return_of_item}`}
+      </span>
+    ) : (
+      <select
+        className="ktra-input"
+        value={row.product_id}
+        onChange={(e) => {
+          const p = products.find((x) => String(x.id) === e.target.value);
+          updateLine(row._idx, {
+            return_of_item: undefined,
+            product_id: e.target.value,
+            product_name: productLabel(p),
+            unit_price: formatQuantity(row.unit_price || p?.unit_price || "0", "0"),
+          });
+        }}
+      >
+        <option value="">— اختر —</option>
+        {products.map((p) => <option key={p.id} value={p.id}>{productLabel(p)}</option>)}
+        <HeldProductOption
+          value={row.product_id} products={products} extras={heldProducts}
+          label={productLabel} fallbackName={row.product_name}
+        />
+      </select>
+    )
   );
 
   gridColumns[5].render = (row) =>
@@ -536,7 +563,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         tabs={tabs}
         status={
           <>
-            <span className="ktra-status-item">عدد البنود <b>{lines.filter((l) => l.product_id).length}</b></span>
+            <span className="ktra-status-item">عدد البنود <b>{lines.filter((l) => l.return_of_item != null || Boolean(l.product_id)).length}</b></span>
             <span className="ktra-status-item">الإجمالي <b className="ktra-num">{formatMoney(totalAmount)}</b></span>
             {/* issue #109 §٦: مؤشّر دائم كي لا يضغط المستخدم «حفظ» احتياطاً كل دقيقة — لا يوجد حفظٌ خادميّ فوريّ في هذه الشاشة أصلاً. */}
             {draftSavedAt && (
@@ -592,7 +619,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
                       const remaining = Number(r.remaining_qty) || 0;
                       const exhausted = remaining <= 0;
                       return (
-                        <tr key={r.product} className={`border-b border-[var(--color-border)] ${exhausted ? "opacity-50" : ""}`}>
+                        <tr key={r.return_of_item} className={`border-b border-[var(--color-border)] ${exhausted ? "opacity-50" : ""}`}>
                           <td className="p-2 text-center">
                             <input
                               type="checkbox"

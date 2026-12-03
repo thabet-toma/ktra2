@@ -222,12 +222,19 @@ export const purchaseInvoiceApi = {
     partner: number | null;
     partner_name: string | null;
     lines: {
-      product: number;
+      return_of_item: number;
+      product: number | null;
       name: string;
       unit_price: string;
       invoiced_qty: string;
       returned_qty: string;
       remaining_qty: string;
+      Q?: string;
+      R?: string;
+      C?: string;
+      U?: string;
+      returnable?: string;
+      locked_unit_price?: string | null;
     }[];
   }> => {
     const res = await safeFetch(`${BASE}/${id}/returnable-lines/`, { headers: headers() });

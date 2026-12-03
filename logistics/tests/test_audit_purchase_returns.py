@@ -75,6 +75,25 @@ def _section_block(output: str, header_prefix: str, next_prefix: str | None = No
     return output[start:]
 
 
+def _create_legacy_return(tenant, *, original_invoice, partner, return_date, invoice_number, lines):
+    """يحاكي مرتجعاً مركّباً تاريخياً (legacy_combined) من قَبل M3b لاختبارات التدقيق."""
+    ret = create_purchase_return(
+        tenant,
+        original_invoice=None,
+        partner=partner,
+        return_date=return_date,
+        invoice_number=invoice_number,
+        lines=lines,
+    )
+    PurchaseInvoice.objects.filter(pk=ret.pk).update(
+        original_invoice=original_invoice,
+        currency=original_invoice.currency,
+        exchange_rate=original_invoice.exchange_rate,
+    )
+    ret.refresh_from_db()
+    return ret
+
+
 def _posted_local_original(tenant, supplier, product, ap, *, inv_account, qty=10, price=50,
                            received_qty=10, debit_account=None, number="PINV-ORIG-1"):
     debit_acc = debit_account or inv_account
@@ -191,7 +210,7 @@ def test_audit_purchase_returns_s1_counts(env):
     tenant, supplier, product, ap, inv = env
     orig = _posted_local_original(tenant, supplier, product, ap, inv_account=inv, qty=10, price=50)
 
-    ret_posted = create_purchase_return(
+    ret_posted = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-S1-POSTED",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 50}],
@@ -399,7 +418,7 @@ def test_audit_purchase_returns_s4_old_originals_no_2110_unreceived(env):
         tenant, supplier, product, ap, inv_account=inv,
         qty=10, price=50, received_qty=4, debit_account=inv, number="PINV-NO-2110",
     )
-    ret1 = create_purchase_return(
+    ret1 = _create_legacy_return(
         tenant, original_invoice=orig_no_2110, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-S4-1",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 50}],
@@ -410,7 +429,7 @@ def test_audit_purchase_returns_s4_old_originals_no_2110_unreceived(env):
         tenant, supplier, product, ap, inv_account=inv,
         qty=10, price=50, received_qty=4, debit_account=gr_ir, number="PINV-WITH-2110",
     )
-    ret2 = create_purchase_return(
+    ret2 = _create_legacy_return(
         tenant, original_invoice=orig_with_2110, partner=supplier, return_date="2026-06-16",
         invoice_number="PRET-S4-2",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 50}],
@@ -446,7 +465,7 @@ def test_audit_purchase_returns_s4_stale_movements_and_per_line_clip(env):
         reference_type="PURCHASE_INVOICE", reference_id=orig_stale.id,
         partner=supplier, movement_date="2026-06-01", tenant=tenant,
     )
-    ret_stale = create_purchase_return(
+    ret_stale = _create_legacy_return(
         tenant, original_invoice=orig_stale, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-S4-STALE",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 50}],
@@ -464,7 +483,7 @@ def test_audit_purchase_returns_s4_stale_movements_and_per_line_clip(env):
         quantity=Decimal("5"), received_quantity=Decimal("2"),
         unit_price=Decimal("50"), total_price=Decimal("250"),
     )
-    ret_clip = create_purchase_return(
+    ret_clip = _create_legacy_return(
         tenant, original_invoice=orig_clip, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-S4-CLIP",
         lines=[{"product": product.id, "quantity": 1, "unit_price": 50}],
@@ -590,7 +609,7 @@ def test_audit_purchase_returns_s6_backfill_exceptions_and_deterministic(env):
         unit_price=Decimal("15"), total_price=Decimal("30"),
     )
 
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-S6",
         lines=[
@@ -823,7 +842,7 @@ def test_audit_purchase_returns_s4_sub_cent_unreceived_and_movement_precision(en
         reference_type="PURCHASE_INVOICE", reference_id=orig.id,
         movement_date="2026-06-01",
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-S4-SUBCENT",
         lines=[{"product": product.id, "quantity": 1, "unit_price": 50}],
@@ -845,7 +864,7 @@ def test_audit_purchase_returns_s3_counts_only_returns_whose_original_is_interna
     )
 
     # مرتجع موسوم «دولي» وأصله محلي: `post_purchase_return` يوجّهه بحسب الأصل فرُحِّل محلياً.
-    ret_marked = create_purchase_return(
+    ret_marked = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-MARKED-INTL",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 50}],
@@ -963,7 +982,7 @@ def test_audit_purchase_returns_s6_quantities_printed_at_qty_precision(env):
         quantity=Decimal("5"), received_quantity=Decimal("2.000"),
         unit_price=Decimal("50"), total_price=Decimal("250"),
     )
-    ret = create_purchase_return(
+    ret = _create_legacy_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-S6-PREC",
         lines=[{"product": product.id, "quantity": Decimal("2.005"), "unit_price": 50}],
@@ -1018,7 +1037,7 @@ def test_audit_purchase_returns_s6_counts_b_rows_whose_original_is_covered_by_mo
         reference_id=orig_cov.id,
     ).exists()
     orig_cov.items.update(received_quantity=Decimal("0"))
-    ret_cov = create_purchase_return(
+    ret_cov = _create_legacy_return(
         tenant, original_invoice=orig_cov, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-S6-COVERED",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 50}],
@@ -1036,7 +1055,7 @@ def test_audit_purchase_returns_s6_counts_b_rows_whose_original_is_covered_by_mo
         quantity=Decimal("5"), received_quantity=Decimal("0"),
         unit_price=Decimal("50"), total_price=Decimal("250"),
     )
-    ret_bare = create_purchase_return(
+    ret_bare = _create_legacy_return(
         tenant, original_invoice=orig_bare, partner=supplier, return_date="2026-06-16",
         invoice_number="PRET-S6-BARE",
         lines=[{"product": product.id, "quantity": 1, "unit_price": 50}],
