@@ -124,6 +124,10 @@ PURCHASE_ACTIVITY_ITEM_LABELS = {
 }
 
 
+_BOOL_TRUE_VALUES = ('1', 'true', 'yes', 'on')
+_BOOL_FALSE_VALUES = ('0', 'false', 'no', 'off')
+
+
 def parse_strict_bool(val, field_name) -> tuple[bool, str | None]:
     """علمٌ منطقيّ صارم في الطلب: (القيمة، رسالة الخطأ)؛ الغياب (`None`) = false.
 
@@ -138,6 +142,34 @@ def parse_strict_bool(val, field_name) -> tuple[bool, str | None]:
     if text not in ('true', 'false'):
         return False, f'{field_name} يجب أن تكون true أو false.'
     return text == 'true', None
+
+
+def parse_optional_bool(val, field_name) -> tuple[bool | None, str | None]:
+    """علمٌ منطقيّ اختياري في الطلب: (القيمة أو None، رسالة الخطأ).
+
+    يقبل القيم المنطقية نفسها التي يقبلها `receive_on_post`، ويرفض القيم المجهولة
+    بدل تحويلها إلى False بصمت؛ `None` (غياب الحقل أو `null`) = لا طلب.
+    """
+    if val is None:
+        return None, None
+    if isinstance(val, bool):
+        return val, None
+    text = str(val).strip().lower()
+    if text in _BOOL_TRUE_VALUES:
+        return True, None
+    if text in _BOOL_FALSE_VALUES:
+        return False, None
+    return None, f'{field_name} يجب أن تكون قيمة منطقية صالحة (true أو false).'
+
+
+def _parse_int_pk(val) -> int | None:
+    """يحوّل معرّفاً مُرسَلاً إلى int صحيح أو يرجع None لغير الرقمي."""
+    if isinstance(val, (bool, float)):
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
 
 
 def _purchase_item_snapshot(invoice):
@@ -596,16 +628,28 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
         supplier_id = data.get('supplier') or data.get('partner')
         if not supplier_id:
             return Response({'error': 'المورد مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
-        partner = Partner.objects.filter(pk=supplier_id, tenant=tenant).first()
+        supplier_pk = _parse_int_pk(supplier_id)
+        if supplier_pk is None:
+            return Response({'error': 'معرّف المورد غير صالح.'}, status=status.HTTP_400_BAD_REQUEST)
+        partner = Partner.objects.filter(pk=supplier_pk, tenant=tenant).first()
         if not partner:
             return Response({'error': 'المورد غير موجود.'}, status=status.HTTP_400_BAD_REQUEST)
 
         original = None
         oid = data.get('original_invoice')
-        if oid:
-            original = PurchaseInvoice.objects.filter(pk=oid, tenant=tenant).first()
+        if oid not in (None, ''):
+            oid_pk = _parse_int_pk(oid)
+            if oid_pk is None:
+                return Response({'error': 'معرّف الفاتورة الأصلية غير صالح.'}, status=status.HTTP_400_BAD_REQUEST)
+            original = PurchaseInvoice.objects.filter(pk=oid_pk, tenant=tenant).first()
             if not original:
                 return Response({'error': 'الفاتورة الأصلية غير موجودة.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        ship_goods_on_post, ship_error = parse_optional_bool(
+            data.get('ship_goods_on_post'), 'ship_goods_on_post',
+        )
+        if ship_error:
+            return Response({'error': ship_error}, status=status.HTTP_400_BAD_REQUEST)
 
         ret_currency = None
         if original is None and data.get('currency'):
@@ -628,7 +672,7 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 notes=data.get('reason') or '',
                 currency=ret_currency,
                 exchange_rate=(original.exchange_rate if original else data.get('exchange_rate')),
-                ship_goods_on_post=data.get('ship_goods_on_post'),
+                ship_goods_on_post=ship_goods_on_post,
                 user=request.user,
             )
         except DjangoValidationError as ve:

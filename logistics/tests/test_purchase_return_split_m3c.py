@@ -1,4 +1,5 @@
 """اختبارات الإخراج التلقائي عند ترحيل مرتجع الفاتورة، والمرتجع الحرّ مجمّعاً (PRET-M3c-AUTO-GRR)."""
+import re
 from decimal import Decimal
 
 import pytest
@@ -643,9 +644,21 @@ def test_09_return_goods_on_post_setting_always_never_ask_via_api(env):
     ret1.refresh_from_db()
     assert ret1.ship_goods_on_post is False
 
-    # 3) ask يأخذ قيمة الطلب، وإلا المحفوظة
+    # 3) ask يأخذ قيمة الطلب، وإلا المحفوظة على المستند (عند الإنشاء والترحيل عبر الـAPI)
     ps.return_goods_on_post = "ask"
     ps.save(update_fields=["return_goods_on_post"])
+    # ret1 محفوظة بـ False وبكمية 3 (excess=1): ترحيلها بلا الحقل يسقط إلى False المحفوظة ويرفض
+    p_ask_stored_false = client.post(
+        f"/api/logistics/purchase-invoices/{ret1.pk}/post-to-accounting/",
+        {},
+        format="json",
+        **headers,
+    )
+    assert p_ask_stored_false.status_code == 400
+    assert p_ask_stored_false.json()["error"] == "1 مستلمة: أنشئ مرتجع إرسالية أولاً أو اختر الإخراج عند الترحيل"
+    ret1.refresh_from_db()
+    assert ret1.ship_goods_on_post is False
+
     r3 = client.post(
         "/api/logistics/purchase-invoices/returns/",
         {
@@ -661,6 +674,30 @@ def test_09_return_goods_on_post_setting_always_never_ask_via_api(env):
     assert r3.status_code == 201
     ret3 = PurchaseInvoice.objects.get(pk=r3.json()["id"])
     assert ret3.ship_goods_on_post is False
+
+    # إنشاء مسودة تحت ask بلا الحقل يسقط إلى True، وترحيلها بلا الحقل يُخرج الفائض بـ GRR تلقائي
+    r_ask_omit = client.post(
+        "/api/logistics/purchase-invoices/returns/",
+        {
+            "original_invoice": orig.pk,
+            "supplier": supplier.id,
+            "return_date": "2026-06-15",
+            "lines": [{"return_of_item": orig_item.id, "quantity": 3}],
+        },
+        format="json",
+        **headers,
+    )
+    assert r_ask_omit.status_code == 201, r_ask_omit.content
+    ret_ask = PurchaseInvoice.objects.get(pk=r_ask_omit.json()["id"])
+    assert ret_ask.ship_goods_on_post is True
+    p_ask_omit = client.post(
+        f"/api/logistics/purchase-invoices/{ret_ask.pk}/post-to-accounting/",
+        {},
+        format="json",
+        **headers,
+    )
+    assert p_ask_omit.status_code == 200, p_ask_omit.content
+    assert GoodsReturn.objects.filter(tenant=tenant, auto_created_by=ret_ask, status="posted").exists()
 
 
 def test_10_public_void_goods_return_on_auto_grr_still_refused(env):
@@ -1240,16 +1277,16 @@ def test_21_invalid_client_inputs_return_400_and_validation_error(env):
         **headers,
     )
     assert res.status_code == 400
-    assert "exchange_rate" in res.json()["error"] or "سعر الصرف" in res.json()["error"]
+    assert res.json()["error"] == "سعر الصرف (exchange_rate) غير صالح."
 
-    with pytest.raises(ValidationError, match="product|المنتج"):
+    with pytest.raises(ValidationError, match=re.escape("معرّف المنتج (product) غير صالح: abc.")):
         create_purchase_return(
             tenant, original_invoice=None, partner=supplier, return_date="2026-06-15",
             lines=[{"product": "abc", "quantity": 1, "unit_price": 50}],
             user=tenant._owner,
         )
 
-    with pytest.raises(ValidationError, match="warehouse|المستودع"):
+    with pytest.raises(ValidationError, match=re.escape("معرّف المستودع (warehouse) غير صالح: abc.")):
         create_purchase_return(
             tenant, original_invoice=None, partner=supplier, return_date="2026-06-15",
             lines=[{"product": product.id, "quantity": 1, "unit_price": 50, "warehouse": "abc"}],
@@ -1257,9 +1294,9 @@ def test_21_invalid_client_inputs_return_400_and_validation_error(env):
         )
 
     orig = _post_std_local_invoice(tenant, supplier, product, number="PINV-M3C-INVIN")
-    with pytest.raises(ValidationError, match="return_of_item|البند"):
+    with pytest.raises(ValidationError, match=re.escape("معرّف البند الأصلي (return_of_item) غير صالح: abc.")):
         _normalize_pre_gr_ir_legacy_lines(orig, [{"return_of_item": "abc", "quantity": 1}])
-    with pytest.raises(ValidationError, match="product|المنتج"):
+    with pytest.raises(ValidationError, match=re.escape("معرّف المنتج (product) غير صالح: abc.")):
         _normalize_pre_gr_ir_legacy_lines(orig, [{"product": "abc", "quantity": 1}])
 
 

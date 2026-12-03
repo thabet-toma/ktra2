@@ -8,7 +8,7 @@
     قبل التعديل وبعده — فتنتقل التكلفة إلى البضاعة مرّةً واحدة كما في الترحيل)
     ومقابله لكل بند بفرق تكلفته المستوردة:
       - الباقي في المخزن  ← حساب المخزون، وترتفع/تنخفض كلفة طبقته (FIFO)
-      - المبيع (استُهلكت طبقته) ← حصة اللقطة الثابتة (`standard`/`last_purchase`) إلى حساب فروقات تكلفة المبيعات والباقي إلى تكلفة البضاعة المباعة، وتُحدَّث كلفة حركة البيع
+      - المبيع (استُهلكت طبقته) ← حصة اللقطة الثابتة (`standard`/`last_purchase`) إلى حساب فروقات أسعار الشراء (`logistics.services._resolve_price_variance_account_id`: `PurchaseSettings.price_variance_account` ← `SalesSettings.cost_variance_account` ← `5105` تلقائياً) والباقي إلى تكلفة البضاعة المباعة، وتُحدَّث كلفة حركة البيع
       - الذي لم يُستلَم بعد ← وسيط الاستلام (GR/IR) فيدخل المخزن بالكلفة الجديدة
       - بندٌ بحساب مصروف صريح ← حسابه
 
@@ -27,9 +27,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.exceptions import ValidationError
 
-from inventory.cogs_method import (
-    FIXED_SNAPSHOT_METHODS, cost_variance_account_id, sync_fifo_snapshot,
-)
+from inventory.cogs_method import FIXED_SNAPSHOT_METHODS, sync_fifo_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -238,7 +236,11 @@ def _plan_invoice(snapshot: InvoiceSnapshot, *, apply: bool) -> InvoicePlan | No
     from logistics.accruals import import_invoice_accrual_credits
     from logistics.landed_cost import _rebuild_import_invoice_row, import_invoice_cost_shares
     from logistics.models import PurchaseInvoice
-    from logistics.services import _resolve_gr_ir_account, _resolve_inventory_account
+    from logistics.services import (
+        _resolve_gr_ir_account,
+        _resolve_inventory_account,
+        _resolve_price_variance_account_id,
+    )
 
     inv = PurchaseInvoice.objects.select_related('deal', 'shipment', 'clearance', 'tenant').get(
         pk=snapshot.invoice_id, tenant_id=snapshot.tenant_id)
@@ -286,7 +288,7 @@ def _plan_invoice(snapshot: InvoiceSnapshot, *, apply: bool) -> InvoicePlan | No
     clearing_account = _resolve_gr_ir_account(tenant) if uses_clearing else None
     default_inventory = _resolve_inventory_account(tenant)
 
-    def add(kind: str, account_id: int, amount: Decimal):
+    def add(kind: str, account_id: int | None, amount: Decimal):
         if amount:
             key = (kind, account_id)
             plan.buckets[key] = plan.buckets.get(key, ZERO) + amount
@@ -316,9 +318,14 @@ def _plan_invoice(snapshot: InvoiceSnapshot, *, apply: bool) -> InvoicePlan | No
         add('inventory', inventory_account.id, in_stock)
         add('cogs', cogs_account.id, sold)
         if sold_fixed:
-            if variance_account_id is None:
-                variance_account_id = cost_variance_account_id(inv.tenant_id)
-            add('variance', variance_account_id, sold_fixed)
+            if apply:
+                if variance_account_id is None:
+                    variance_account_id = _resolve_price_variance_account_id(tenant)
+                add('variance', variance_account_id, sold_fixed)
+            else:
+                # المعاينة (`plan` بلا `apply`) لا تنشئ حساباً جديداً في القاعدة؛
+                # `summary()` يجمع على `kind` فقط فيعرض حصة الفروقات دون كتابة.
+                add('variance', None, sold_fixed)
         if unreceived:
             if uses_clearing:
                 add('clearing', clearing_account.id, unreceived)
@@ -357,7 +364,7 @@ def apply(snapshots: list[InvoiceSnapshot], *, adjust_date, user=None) -> list[I
         lines = []
         labels = {
             'inventory': 'مخزون', 'cogs': 'تكلفة المبيع',
-            'variance': 'فروقات تكلفة المبيعات',
+            'variance': 'فروقات الكلفة',
             'clearing': 'وسيط الاستلام', 'expense': 'مصروف',
         }
         for (kind, account_id), amount in sorted(p.buckets.items(), key=lambda kv: kv[0]):

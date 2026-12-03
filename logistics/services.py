@@ -2400,7 +2400,7 @@ def _resolve_gr_ir_account(tenant) -> Account:
 
 
 def _resolve_price_variance_account_id(tenant) -> int:
-    """حساب فروقات مرتجع الإرسالية (فرق كلفة الطبقة عن سعر تسوية 2110).
+    """حساب فروقات أسعار الشراء: مرتجع الإرسالية (فرق كلفة الطبقة عن سعر تسوية 2110) وإعادة تقييم الكلفة الواصلة للقطة الثابتة.
 
     الترتيب: `PurchaseSettings.price_variance_account`، ثم
     `SalesSettings.cost_variance_account`، وإلا «فروقات أسعار الشراء» (كود 5105)
@@ -4434,16 +4434,18 @@ def _create_free_invoice_mode_return(
             wh_ref = raw.get('warehouse_id')
         if wh_ref not in (None, ''):
             if isinstance(wh_ref, Warehouse):
-                wh = wh_ref if wh_ref.tenant_id == tenant.TenantID else None
+                wh_label = wh_ref.pk
+                wh = wh_ref if (wh_ref.tenant_id == tenant.TenantID and wh_ref.is_active) else None
             else:
                 wh_id = getattr(wh_ref, 'id', wh_ref)
                 try:
                     wh_pk = int(wh_id)
                 except (TypeError, ValueError):
                     raise ValidationError(f"معرّف المستودع (warehouse) غير صالح: {wh_ref}.")
-                wh = Warehouse.objects.filter(pk=wh_pk, tenant=tenant).first()
+                wh_label = wh_pk
+                wh = Warehouse.objects.filter(pk=wh_pk, tenant=tenant, is_active=True).first()
             if wh is None:
-                raise ValidationError("المستودع المحدد غير موجود لهذه الشركة.")
+                raise ValidationError(_free_return_missing_warehouse_msg(wh_label, item_label=label))
         else:
             wh = _resolve_default_warehouse(tenant)
 
@@ -4586,12 +4588,7 @@ def create_purchase_return(
             return res
         lines = _normalize_pre_gr_ir_legacy_lines(original_invoice, lines)
 
-    try:
-        base_factor = _D(str(exchange_rate if exchange_rate is not None else 1))
-    except (InvalidOperation, TypeError, ValueError):
-        raise ValidationError("سعر الصرف (exchange_rate) غير صالح.")
-    if not base_factor.is_finite() or base_factor <= 0:
-        raise ValidationError("سعر الصرف (exchange_rate) يجب أن يكون رقماً موجباً.")
+    base_factor = _parse_exchange_rate(exchange_rate)
     if original_invoice is None:
         from tenants.models import Currency
 
@@ -4665,12 +4662,8 @@ def create_purchase_return(
             tenant=tenant, id__in=[l['product'] for l in clean_lines],
         )
     }
-    try:
-        base_factor = _D(str(exchange_rate if exchange_rate is not None else 1))
-    except (InvalidOperation, TypeError, ValueError):
-        raise ValidationError("سعر الصرف (exchange_rate) غير صالح.")
-    if not base_factor.is_finite() or base_factor <= 0:
-        raise ValidationError("سعر الصرف (exchange_rate) يجب أن يكون رقماً موجباً.")
+    if international:
+        base_factor = _parse_exchange_rate(exchange_rate)
 
     with transaction.atomic():
         # W6: منع تجاوز الكمية المرتجعة الكمية الأصلية المفوترة (لكل منتج). المتبقّي
@@ -4775,6 +4768,23 @@ def create_purchase_return(
     return ret
 
 
+def _parse_exchange_rate(exchange_rate) -> Decimal:
+    """يحلّل سعر الصرف ويتحقّق من كونه رقماً موجباً منتهياً."""
+    try:
+        base_factor = Decimal(str(exchange_rate if exchange_rate is not None else 1))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValidationError("سعر الصرف (exchange_rate) غير صالح.")
+    if not base_factor.is_finite() or base_factor <= 0:
+        raise ValidationError("سعر الصرف (exchange_rate) يجب أن يكون رقماً موجباً.")
+    return base_factor
+
+
+def _free_return_missing_warehouse_msg(raw_wh, *, item_label: str = '') -> str:
+    """رسالة رفض المستودع غير الموجود أو المعطّل — مشتركة بين إنشاء المرتجع الحرّ وترحيله."""
+    prefix = f"البند «{item_label}»: " if item_label else ""
+    return f"{prefix}المستودع المحفوظ «{raw_wh}» غير موجود أو غير نشط."
+
+
 def _resolve_free_return_line_warehouse(tenant, raw_wh, *, item_label: str = ''):
     """يحلّ مستودع بند المرتجع الحرّ من المعرّف المخزَّن أو الاسم، والافتراضي للفارغ وحده."""
     from inventory.models import Warehouse
@@ -4788,10 +4798,7 @@ def _resolve_free_return_line_warehouse(tenant, raw_wh, *, item_label: str = '')
     if wh is None:
         wh = Warehouse.objects.filter(tenant=tenant, name=text, is_active=True).first()
     if wh is None:
-        prefix = f"البند «{item_label}»: " if item_label else ""
-        raise ValidationError(
-            f"{prefix}المستودع المحفوظ «{text}» غير موجود أو غير نشط."
-        )
+        raise ValidationError(_free_return_missing_warehouse_msg(text, item_label=item_label))
     return wh
 
 

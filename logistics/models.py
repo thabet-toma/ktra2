@@ -2678,7 +2678,7 @@ class PurchaseSettings(models.Model):
         blank=True,
         db_column="PriceVarianceAccountID",
         related_name="purchase_settings_price_variance",
-        help_text="حساب فروقات أسعار الشراء؛ فارغ = حساب فروقات تكلفة المبيعات",
+        help_text="حساب فروقات أسعار الشراء (مرتجع الإرسالية وإعادة تقييم الكلفة)؛ فارغ = حساب فروقات تكلفة المبيعات، وإلا 5105 يُنشأ تلقائياً",
     )
     return_goods_on_post = models.CharField(
         max_length=10,

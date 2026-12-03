@@ -3,7 +3,6 @@ from decimal import Decimal
 import pytest
 
 from accounting.models import Account, JournalHeader, JournalLine
-from inventory.cogs_method import MISSING_COST_VARIANCE_ACCOUNT_ERROR
 from inventory.models import Product, StockLayer, StockMovement
 from inventory.services import _resolve_line_account, product_display_name, record_stock_movement
 from inventory.tests.test_unpost_provisional_reconciliation import _receive
@@ -567,7 +566,7 @@ class LandedRevaluationSnapshotSyncTest(_AccrualAdjustBase):
         self.assertTrue(JournalLine.objects.filter(journal=journal, account=variance, debit=LD('120.00')).exists())
         self.assertFalse(JournalLine.objects.filter(journal=journal, account=cogs_acct).exists())
 
-    def test_landed_revaluation_fixed_without_variance_account_fails_preview_and_apply(self):
+    def test_landed_revaluation_fixed_without_variance_account_auto_creates_5105(self):
         self._invoice()
         Product.objects.filter(pk=self.product.pk).update(standard_cost=LD('500'))
         SalesSettings.objects.update_or_create(
@@ -578,14 +577,27 @@ class LandedRevaluationSnapshotSyncTest(_AccrualAdjustBase):
         sale_cost_before = sale.total_cost
         journals_before = JournalHeader.objects.filter(tenant=self.tenant).count()
 
-        for extra in ({'preview': True}, {}):
-            res = self._adjust_clearance(900, **extra)
-            self.assertEqual(res.status_code, 400, res.content)
-            self.assertIn(MISSING_COST_VARIANCE_ACCOUNT_ERROR, res.data['error'])
-
+        # المعاينة تعرض الخطة بلا إنشاء حساب 5105 ولا تغيير في القاعدة
+        preview = self._adjust_clearance(900, preview=True)
+        self.assertEqual(preview.status_code, 200, preview.content)
+        self.assertEqual(preview.data['revaluations'][0]['variance'], '120.00')
+        self.assertFalse(Account.objects.filter(tenant=self.tenant, code='5105').exists())
         sale.refresh_from_db()
         self.assertEqual(sale.total_cost, sale_cost_before)
         self.assertEqual(JournalHeader.objects.filter(tenant=self.tenant).count(), journals_before)
+
+        # التنفيذ ينشئ 5105 تلقائياً ويُبقي لقطة المبيع الثابتة دون تغيير
+        res = self._adjust_clearance(900)
+        self.assertEqual(res.status_code, 200, res.content)
+        [reval] = res.data['revaluations']
+        self.assertEqual(reval['variance'], '120.00')
+        var_acc = Account.objects.get(tenant=self.tenant, code='5105')
+        journal = JournalHeader.objects.get(pk=reval['journal_id'])
+        self.assertTrue(JournalLine.objects.filter(journal=journal, account=var_acc, debit=LD('120.00')).exists())
+        sale.refresh_from_db()
+        self.assertEqual(sale.total_cost, sale_cost_before + LD('120.00'))
+        self.assertEqual(sale.cogs_cost, LD('2000.00'))
+        self.assertEqual(sale.cogs_method, 'standard')
 
     def test_landed_revaluation_reconciled_provisional_fixed_routes_to_variance(self):
         variance = Account.objects.create(
