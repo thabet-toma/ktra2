@@ -194,6 +194,7 @@ def test_03_case_8_exceeds_unreceived_refuses_with_received_excess(env):
             "original_invoice": orig.pk,
             "supplier": supplier.id,
             "return_date": "2026-06-15",
+            "ship_goods_on_post": False,
             "lines": [{"return_of_item": orig_item.id, "quantity": 4}],
         },
         format="json",
@@ -209,6 +210,7 @@ def test_03_case_8_exceeds_unreceived_refuses_with_received_excess(env):
             "original_invoice": orig.pk,
             "supplier": supplier.id,
             "return_date": "2026-06-15",
+            "ship_goods_on_post": False,
             "lines": [{"return_of_item": orig_item.id, "quantity": 3}],
         },
         format="json",
@@ -520,6 +522,7 @@ def test_09_locks_order_reread_after_lock_and_competing_documents(env, monkeypat
         partner=supplier,
         return_date="2026-06-16",
         lines=[{"return_of_item": orig_item.id, "quantity": 2}],
+        ship_goods_on_post=False,
         user=tenant._owner,
     )
 

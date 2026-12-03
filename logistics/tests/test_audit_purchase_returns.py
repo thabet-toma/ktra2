@@ -75,6 +75,23 @@ def _section_block(output: str, header_prefix: str, next_prefix: str | None = No
     return output[start:]
 
 
+def _create_legacy_free_return(tenant, *, partner, return_date, invoice_number, lines):
+    """يحاكي مرتجعاً حرّاً تاريخياً (`legacy_combined`) لاختبارات التدقيق."""
+    ret = create_purchase_return(
+        tenant,
+        original_invoice=None,
+        partner=partner,
+        return_date=return_date,
+        invoice_number=invoice_number,
+        lines=lines,
+    )
+    PurchaseInvoice.objects.filter(pk=ret.pk).update(
+        return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED,
+    )
+    ret.refresh_from_db()
+    return ret
+
+
 def _create_legacy_return(tenant, *, original_invoice, partner, return_date, invoice_number, lines):
     """يحاكي مرتجعاً مركّباً تاريخياً (legacy_combined) من قَبل M3b لاختبارات التدقيق."""
     ret = create_purchase_return(
@@ -86,6 +103,7 @@ def _create_legacy_return(tenant, *, original_invoice, partner, return_date, inv
         lines=lines,
     )
     PurchaseInvoice.objects.filter(pk=ret.pk).update(
+        return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED,
         original_invoice=original_invoice,
         currency=original_invoice.currency,
         exchange_rate=original_invoice.exchange_rate,
@@ -234,15 +252,15 @@ def test_audit_purchase_returns_s1_counts(env):
 def test_audit_purchase_returns_s2_inventory_credit_vs_movement_cost(env):
     tenant, supplier, product, ap, inv = env
 
-    ret_clean = create_purchase_return(
-        tenant, original_invoice=None, partner=supplier, return_date="2026-06-15",
+    ret_clean = _create_legacy_free_return(
+        tenant, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-S2-CLEAN",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 50}],
     )
     post_purchase_return(ret_clean, user=None)
 
-    ret_drift = create_purchase_return(
-        tenant, original_invoice=None, partner=supplier, return_date="2026-06-16",
+    ret_drift = _create_legacy_free_return(
+        tenant, partner=supplier, return_date="2026-06-16",
         invoice_number="PRET-S2-DRIFT",
         lines=[{"product": product.id, "quantity": 3, "unit_price": 60}],
     )
@@ -678,8 +696,8 @@ def test_audit_purchase_returns_no_writes_and_s8_totals(env):
     usd = Currency.objects.create(Code="USD", Name="دولار", Symbol="$", IsBaseCurrency=False)
 
     # سجل S2 فرق 25.00 + سجل S3 دولية 2110 بمبلغ 200.00 (مؤكّد، على منتج كلفته 100 كي لا يصنع فرق S2)
-    ret_s2 = create_purchase_return(
-        tenant, original_invoice=None, partner=supplier, return_date="2026-06-15",
+    ret_s2 = _create_legacy_free_return(
+        tenant, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-S8-S2",
         lines=[{"product": product.id, "quantity": 1, "unit_price": 100}],
     )
@@ -745,8 +763,8 @@ def test_audit_purchase_returns_tenant_isolation(env):
         "audret2", "شركة ثانية معزولة", tenant_a._cur,
     )
 
-    ret_a = create_purchase_return(
-        tenant_a, original_invoice=None, partner=supplier_a, return_date="2026-06-15",
+    ret_a = _create_legacy_free_return(
+        tenant_a, partner=supplier_a, return_date="2026-06-15",
         invoice_number="PRET-TENANT-A",
         lines=[{"product": product_a.id, "quantity": 1, "unit_price": 40}],
     )
@@ -765,8 +783,8 @@ def test_audit_purchase_returns_tenant_isolation(env):
         quantity=Decimal("5"), received_quantity=Decimal("0"),
         unit_price=Decimal("40"), total_price=Decimal("200"),
     )
-    ret_b = create_purchase_return(
-        tenant_b, original_invoice=None, partner=supplier_b, return_date="2026-06-15",
+    ret_b = _create_legacy_free_return(
+        tenant_b, partner=supplier_b, return_date="2026-06-15",
         invoice_number="PRET-TENANT-B",
         lines=[{"product": product_b.id, "quantity": 1, "unit_price": 90}],
     )
@@ -776,8 +794,8 @@ def test_audit_purchase_returns_tenant_isolation(env):
     ).update(total_cost=Decimal("70.00"))
 
     # مرتجع في شركة أ مربوط خطأً بأصل في شركة ب لا يجوز أن يطبع بيانات شركة ب في S6
-    ret_cross = create_purchase_return(
-        tenant_a, original_invoice=None, partner=supplier_a, return_date="2026-06-16",
+    ret_cross = _create_legacy_free_return(
+        tenant_a, partner=supplier_a, return_date="2026-06-16",
         invoice_number="PRET-CROSS-A",
         lines=[{"product": product_a.id, "quantity": 1, "unit_price": 50}],
     )
@@ -813,8 +831,8 @@ def test_audit_purchase_returns_skips_silent_tenant(env):
     tenant_a, supplier_a, product_a, _ap_a, _inv_a = env
     _setup_tenant("audsilent", "شركة صامتة بلا مرتجعات", tenant_a._cur)
 
-    ret_a = create_purchase_return(
-        tenant_a, original_invoice=None, partner=supplier_a, return_date="2026-06-15",
+    ret_a = _create_legacy_free_return(
+        tenant_a, partner=supplier_a, return_date="2026-06-15",
         invoice_number="PRET-ACTIVE-A",
         lines=[{"product": product_a.id, "quantity": 1, "unit_price": 40}],
     )
@@ -943,8 +961,8 @@ def test_audit_purchase_returns_s3_counts_originals_with_exchange_rate_not_one(e
 
 def test_audit_purchase_returns_picks_lowest_journal_id_deterministically(env):
     tenant, supplier, product, ap, inv = env
-    ret = create_purchase_return(
-        tenant, original_invoice=None, partner=supplier, return_date="2026-06-15",
+    ret = _create_legacy_free_return(
+        tenant, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-TWO-JOURNALS",
         lines=[{"product": product.id, "quantity": 2, "unit_price": 50}],
     )

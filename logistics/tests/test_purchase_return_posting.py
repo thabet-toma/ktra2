@@ -41,7 +41,20 @@ def env():
 
 
 def test_purchase_return_draft_then_post(env):
+    from inventory.models import Warehouse
+    from inventory.services import record_stock_movement
+    from logistics.models import GoodsReturn
+    from logistics.services import _resolve_gr_ir_account
+
     tenant, supplier, product, ap, inv = env
+    wh = Warehouse.objects.get(tenant=tenant, is_default=True)
+    Product.objects.filter(pk=product.pk).update(quantity_on_hand=Decimal("0"), avg_cost=Decimal("0"))
+    product.refresh_from_db()
+    record_stock_movement(
+        product=product, movement_type="IN", quantity=Decimal("10"),
+        unit_cost=Decimal("50"), movement_date="2026-06-01",
+        tenant=tenant, warehouse=wh,
+    )
     ret = create_purchase_return(
         tenant,
         original_invoice=None,
@@ -52,20 +65,29 @@ def test_purchase_return_draft_then_post(env):
     product.refresh_from_db()
     # مرحلة الحفظ: مسودة — لا مخزون ولا قيد.
     assert ret.is_return is True
+    assert ret.return_mode == "invoice"
+    assert ret.ship_goods_on_post is True
     assert ret.is_posted is False
     assert ret.status == "draft"
     assert product.quantity_on_hand == Decimal("10")
 
-    # مرحلة الترحيل: تُخرج الكمية وتُنشئ القيد العكسي.
+    # مرحلة الترحيل: قيد الفاتورة Dr AP / Cr 2110، وGRR تلقائي Dr 2110 / Cr 1104.
     post_purchase_return(ret, user=None)
     ret.refresh_from_db()
     product.refresh_from_db()
     assert ret.is_posted is True
     assert product.quantity_on_hand == Decimal("6")
 
+    gr_ir = _resolve_gr_ir_account(tenant)
     ap_line = JournalLine.objects.filter(journal=ret.journal, account=ap).first()
-    inv_line = JournalLine.objects.filter(journal=ret.journal, account=inv).first()
+    gr_ir_cr = JournalLine.objects.filter(journal=ret.journal, account=gr_ir).first()
     assert ap_line is not None and Decimal(str(ap_line.debit)) == Decimal("200")
+    assert gr_ir_cr is not None and Decimal(str(gr_ir_cr.credit)) == Decimal("200")
+
+    grr = GoodsReturn.objects.get(tenant=tenant, auto_created_by=ret)
+    gr_ir_dr = JournalLine.objects.filter(journal=grr.journal, account=gr_ir).first()
+    inv_line = JournalLine.objects.filter(journal=grr.journal, account=inv).first()
+    assert gr_ir_dr is not None and Decimal(str(gr_ir_dr.debit)) == Decimal("200")
     assert inv_line is not None and Decimal(str(inv_line.credit)) == Decimal("200")
 
 

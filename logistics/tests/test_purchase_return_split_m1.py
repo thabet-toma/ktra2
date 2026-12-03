@@ -128,9 +128,10 @@ def _create_legacy_return(tenant, *, original_invoice, partner, return_date, inv
         lines=lines,
     )
     PurchaseInvoice.objects.filter(pk=ret.pk).update(
+        return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED,
         original_invoice=original_invoice,
-        currency=original_invoice.currency,
-        exchange_rate=original_invoice.exchange_rate,
+        currency=(original_invoice.currency if original_invoice is not None else ret.currency),
+        exchange_rate=(original_invoice.exchange_rate if original_invoice is not None else ret.exchange_rate),
     )
     ret.refresh_from_db()
     return ret
@@ -1651,6 +1652,10 @@ def test_backfill_tenant_flag_and_cross_tenant_isolation(env):
         invoice_number="PRET-CROSS",
         lines=[{"product": product_a.id, "quantity": 1, "unit_price": 10}],
     )
+    PurchaseInvoice.objects.filter(pk=ret_cross.pk).update(
+        return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED,
+    )
+    ret_cross.refresh_from_db()
     post_purchase_return(ret_cross, user=tenant_a._owner)
     PurchaseInvoice.objects.filter(pk=ret_cross.pk).update(original_invoice=orig_b)
     ret_cross_line = ret_cross.items.get()
@@ -1958,6 +1963,10 @@ def _exception_details_scenario(env):
         invoice_number="PRET-DET-CROSS",
         lines=[{"product": product.id, "quantity": 1, "unit_price": 10}],
     )
+    PurchaseInvoice.objects.filter(pk=ret_cross.pk).update(
+        return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED,
+    )
+    ret_cross.refresh_from_db()
     post_purchase_return(ret_cross, user=tenant._owner)
     PurchaseInvoice.objects.filter(pk=ret_cross.pk).update(original_invoice=orig_b)
 

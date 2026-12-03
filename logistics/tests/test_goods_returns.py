@@ -244,6 +244,44 @@ def test_case_5_avco_variance_falls_back_to_cogs_variance_account():
     assert jmap["1104"] == (Decimal("0.00"), Decimal("220.00"))
 
 
+def test_case_5_avco_variance_without_any_variance_setting_auto_creates_5105():
+    from logistics.domain.goods_returns import create_goods_return, post_goods_return
+
+    env = _setup_company("grr-c5c", "شركة حالة 5 ج")
+    ss, _ = SalesSettings.objects.get_or_create(tenant=env["tenant"])
+    ss.cogs_cost_method = "avco"
+    ss.save(update_fields=["cogs_cost_method"])
+    assert ss.cost_variance_account_id is None
+    assert get_or_create_purchase_settings(env["tenant"]).price_variance_account_id is None
+    assert not Account.objects.filter(tenant=env["tenant"], code="5105").exists()
+
+    record_stock_movement(
+        product=env["product"], movement_type="IN", quantity=Decimal("2"),
+        unit_cost=Decimal("120"), movement_date="2026-06-01",
+        tenant=env["tenant"], warehouse=env["wh"],
+    )
+    inv, item = _create_and_post_invoice(env, qty="4", price="100", vat="16")
+    receipt = _receive(env, inv, item, 2)
+    rl = receipt.lines.get()
+
+    grr = create_goods_return(
+        env["tenant"], invoice=inv, receipt=receipt, return_date="2026-06-12",
+        lines=[{"receipt_line": rl, "quantity": Decimal("2")}],
+        user=env["user"],
+    )
+    post_goods_return(grr, user=env["user"])
+    grr.refresh_from_db()
+
+    assert grr.status == GoodsReturn.STATUS_POSTED
+    var_acc = Account.objects.get(tenant=env["tenant"], code="5105")
+    assert var_acc.name == "فروقات أسعار الشراء"
+    assert var_acc.account_type == "Expense"
+    jmap = _journal_lines_map(grr.journal)
+    assert jmap[GR_IR_ACCOUNT_CODE] == (Decimal("200.00"), Decimal("0.00"))
+    assert jmap["5105"] == (Decimal("20.00"), Decimal("0.00"))
+    assert jmap["1104"] == (Decimal("0.00"), Decimal("220.00"))
+
+
 # ── Case 6: R updates & receipt status (not_received / partially_received) ──
 
 def test_case_6_receipt_quantities_and_invoice_receipt_status():

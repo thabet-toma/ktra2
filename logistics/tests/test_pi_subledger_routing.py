@@ -253,7 +253,13 @@ class PurchasePartnerTagOtherPathsTest(APITestCase):
         cls.warehouse = Warehouse.objects.get(tenant=cls.tenant, is_default=True)
         cls.product = Product.objects.create(
             tenant=cls.tenant, sku="PTAG-1", name_ar="منتج الوسم",
-            quantity_on_hand=Decimal("10"), avg_cost=Decimal("100"))
+            quantity_on_hand=Decimal("0"), avg_cost=Decimal("0"))
+        from inventory.services import record_stock_movement
+        record_stock_movement(
+            product=cls.product, movement_type="IN", quantity=Decimal("10"),
+            unit_cost=Decimal("100"), movement_date="2026-06-01",
+            tenant=cls.tenant, warehouse=cls.warehouse)
+        cls.product.refresh_from_db()
 
     def _auth(self):
         self.client.force_authenticate(user=self.user)

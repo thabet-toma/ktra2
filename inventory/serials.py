@@ -533,6 +533,7 @@ def _assert_serials_free(tenant_id, product, serials, *, reactivate_returned: bo
 def release_purchase_serials(
     *, tenant_id, quantities_by_item, document_label='', action_label='التراجع عن',
     restore_reactivated: bool = True, receipt_line_ids=None,
+    exclude_returned_supplier: bool = False,
 ) -> int:
     """يحذف وحدات مستند شراء عند التراجع عنه — ويمنع التراجع إن غادرت أيٌّ منها المخزن.
 
@@ -564,7 +565,10 @@ def release_purchase_serials(
     for item_id, limit in quantities_by_item.items():
         qs = ProductSerial.objects.filter(
             tenant_id=tenant_id, purchase_item_id=item_id,
-        ).order_by('-id').only('id')
+        )
+        if exclude_returned_supplier:
+            qs = qs.exclude(status=ProductSerial.STATUS_RETURNED_SUPPLIER)
+        qs = qs.order_by('-id').only('id')
         if limit is None:
             doomed.extend(u.pk for u in qs)
             continue
@@ -702,11 +706,15 @@ def release_returned_purchase_serials(return_invoice) -> int:
         qty = whole_units(line.quantity, label=label)
         if qty <= 0:
             continue
-        # بلا فلترة حالة: أي وحدةٍ غادرت `in_stock` يجب أن تدخل الاختيار كي يوقفها الحارس.
+        # استثناء الوحدات المُرجعة للمورد بمرتجع إرسالية كي لا تحجب ترحيل مرتجع قديم ولا تُحذف؛
+        # الوحدات المباعة والمصروفة تبقى ضمن الاختيار ليوقفها الحارس.
         item_ids = list(
             ProductSerial.objects.filter(
                 tenant_id=tenant_id, product=product, purchase_item__invoice=original,
-            ).order_by('-id').values_list('purchase_item_id', flat=True)[:qty]
+            )
+            .exclude(status=ProductSerial.STATUS_RETURNED_SUPPLIER)
+            .order_by('-id')
+            .values_list('purchase_item_id', flat=True)[:qty]
         )
         for item_id in item_ids:
             wanted[item_id] = wanted.get(item_id, 0) + 1
@@ -717,6 +725,7 @@ def release_returned_purchase_serials(return_invoice) -> int:
         document_label=f"مرتجع الشراء {return_invoice.invoice_number}",
         action_label='ترحيل',
         restore_reactivated=False,
+        exclude_returned_supplier=True,
     )
 
 
@@ -823,18 +832,20 @@ def return_goods_serials(*, tenant_id, lines) -> int:
                 )
             chosen = [found[sn] for sn in explicit]
             # الملكية: الرقم يخصّ بند السطر نفسه، أو (لمرتجع فاتورة) بنداً من الفاتورة
-            # نفسها — لا يُرجَع للمورد رقمٌ استُلم في فاتورةٍ أخرى.
+            # نفسها — لا يُرجَع للمورد رقمٌ استُلم في فاتورةٍ أخرى. في المرتجع الحرّ
+            # التلقائي (بلا فاتورة وبلا بند) تكفي ملكية الشركة والمنتج وحالة المخزون.
             gr_invoice_id = getattr(line.goods_return, 'invoice_id', None)
-            for s in chosen:
-                same_item = bool(line.item_id) and s.purchase_item_id == line.item_id
-                same_invoice = bool(
-                    gr_invoice_id and s.purchase_item_id
-                    and s.purchase_item.invoice_id == gr_invoice_id
-                )
-                if not (same_item or same_invoice):
-                    raise ValidationError(
-                        f"الرقم التسلسلي {s.serial} لم يُستلم في هذه الفاتورة."
+            if line.item_id or gr_invoice_id:
+                for s in chosen:
+                    same_item = bool(line.item_id) and s.purchase_item_id == line.item_id
+                    same_invoice = bool(
+                        gr_invoice_id and s.purchase_item_id
+                        and s.purchase_item.invoice_id == gr_invoice_id
                     )
+                    if not (same_item or same_invoice):
+                        raise ValidationError(
+                            f"الرقم التسلسلي {s.serial} لم يُستلم في هذه الفاتورة."
+                        )
             bad = [s for s in chosen if s.status != ProductSerial.STATUS_IN_STOCK]
             if bad:
                 raise ValidationError(

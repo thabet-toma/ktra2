@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from accounting.services import (
@@ -20,7 +20,6 @@ from accounting.services import (
     unpost_document,
     validate_fiscal_period,
 )
-from inventory.cogs_method import cost_variance_account_id
 from inventory.models import Product, ProductSerial, StockMovement, Warehouse
 from inventory.serials import (
     assert_receipt_without_serials_allowed,
@@ -43,7 +42,7 @@ from logistics.models import (
     PurchaseInvoice,
     PurchaseInvoiceItem,
 )
-from logistics.services import DEC, QTY, _fmt_qty
+from logistics.services import DEC, QTY, _find_default_warehouse, _fmt_qty
 
 logger = logging.getLogger(__name__)
 
@@ -65,24 +64,43 @@ def _item_net_unit_price_base(invoice: PurchaseInvoice, item: PurchaseInvoiceIte
 def _warehouse_product_balances(
     tenant_id: int, product_ids: list[int], warehouse_ids: list[int],
 ) -> dict[tuple[int, int], Decimal]:
-    """أرصدة (منتج، مستودع) من جدول `StockMovement` باستعلامٍ واحد."""
+    """أرصدة (منتج، مستودع) من جدول `StockMovement`.
+
+    الحركات القديمة بلا مستودع (`warehouse_id` NULL) تُعدّ في رصيد **المستودع الافتراضي
+    للشركة** وحده، إن كان ضمن `warehouse_ids`؛ وإن لم يكن للشركة مستودعٌ نشط فلا تُعدّ
+    في أي مستودع.
+    """
     if not product_ids or not warehouse_ids:
         return {}
+    default_wh = _find_default_warehouse(tenant_id)
+    default_wh_id = default_wh.pk if default_wh is not None and default_wh.pk in warehouse_ids else None
+    scope = Q(warehouse_id__in=warehouse_ids)
+    if default_wh_id is not None:
+        scope |= Q(warehouse_id__isnull=True)
     rows = (
         StockMovement.objects.filter(
-            tenant_id=tenant_id,
-            product_id__in=product_ids,
-            warehouse_id__in=warehouse_ids,
+            scope, tenant_id=tenant_id, product_id__in=product_ids,
         )
         .values('product_id', 'warehouse_id', 'movement_type')
         .annotate(total=Sum('quantity'))
     )
     balances: dict[tuple[int, int], Decimal] = {}
+    null_products: set[int] = set()
     for row in rows:
-        key = (row['product_id'], row['warehouse_id'])
+        wh_id = row['warehouse_id']
+        if wh_id is None:
+            wh_id = default_wh_id
+            null_products.add(row['product_id'])
+        key = (row['product_id'], wh_id)
         qty = Decimal(str(row['total'] or 0))
         sign = Decimal('1') if row['movement_type'] in INBOUND_TYPES else Decimal('-1')
         balances[key] = balances.get(key, Decimal('0')) + (sign * qty)
+    if null_products:
+        logger.debug(
+            "GRR stock check: NULL-warehouse movements counted in default warehouse "
+            "tenant=%s default_wh=%s products=%s",
+            tenant_id, default_wh_id, len(null_products),
+        )
     return {k: v.quantize(QTY) for k, v in balances.items()}
 
 
@@ -174,7 +192,7 @@ def _validate_grr_quantities(
     """يتحقّق بعد القفل من سقف كل سطر إرسالية (المستلم − المرتجع إرسالياً) ومن R >= qty.
 
     لا يحسب أرصدة المستودعات: فحص «الرصيد غير كافٍ في المستودع X» مضمَّن في
-    `post_goods_return` وهو مصدر تلك الرسالة الوحيد.
+    `_post_goods_return_core` وهو مصدر تلك الرسالة الوحيد.
     """
     rl_ids = [p['receipt_line'].id for p in planned_lines]
     already_by_rl = _posted_returned_by_receipt_line(rl_ids, tenant_id=tenant_id)
@@ -505,27 +523,46 @@ def create_goods_return(
     return gr
 
 
-def post_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
-    """يرحّل مرتجع إرسالية: يخرج المخزون (RETURN_OUT)، يوسم السيريلات، ويقيّد Dr 2110 / Cr 1104 (± فروقات)."""
+def _post_goods_return_core(
+    goods_return: GoodsReturn,
+    *,
+    user=None,
+    invoice: PurchaseInvoice | None = None,
+    items_by_id: dict[int, PurchaseInvoiceItem] | None = None,
+    allow_without_receipt_line: bool = False,
+    clearing_unit_cost_overrides: dict[int, Decimal] | None = None,
+) -> GoodsReturn:
+    """جوهر ترحيل مرتجع الإرسالية (مشترك بين المسار العام والآلي).
+
+    عند تمرير `invoice` و`items_by_id` المقفلَين مسبقاً من مسار الفاتورة،
+    لا يُعاد قفلهما حفاظاً على ترتيب أقفال §10.1.3.
+    """
     from logistics.services import (
         _resolve_gr_ir_account,
         _resolve_inventory_account,
-        get_or_create_purchase_settings,
+        _resolve_price_variance_account_id,
         goods_clearing_unit_costs,
         open_goods_clearing,
         refresh_purchase_receipt_status,
     )
 
     with transaction.atomic():
-        invoice, items_by_id, gr, receipts_by_id = _lock_grr_context(
+        already_locked_invoice = invoice is not None or items_by_id is not None
+        locked_inv, locked_items, gr, receipts_by_id = _lock_grr_context(
             tenant_id=goods_return.tenant_id,
-            invoice_id=goods_return.invoice_id,
+            invoice_id=(None if already_locked_invoice else goods_return.invoice_id),
             goods_return_id=goods_return.pk,
             receipt_ids=_receipt_ids_for(goods_return),
         )
+        if not already_locked_invoice:
+            invoice = locked_inv
+            items_by_id = locked_items
+        elif items_by_id is None:
+            items_by_id = {}
         if gr is None:
             raise ValidationError("مرتجع الإرسالية غير موجود.")
         standalone = gr.invoice_id is None
+        is_free_auto = standalone and allow_without_receipt_line and gr.auto_created_by_id is not None
 
         if gr.status != GoodsReturn.STATUS_DRAFT:
             logger.warning(
@@ -562,7 +599,7 @@ def post_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
 
         planned = []
         for ln in gr_lines:
-            if ln.receipt_line_id is None:
+            if ln.receipt_line_id is None and not is_free_auto:
                 logger.warning("GRR post rejected (missing receipt_line): GOODS_RETURN:%s", gr.id)
                 raise ValidationError("كل سطر في مرتجع الإرسالية يجب أن يرتبط بسطر إرسالية.")
             if ln.warehouse_id is None:
@@ -577,15 +614,17 @@ def post_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
                 'quantity': Decimal(str(ln.quantity or 0)).quantize(QTY),
             })
 
-        if standalone:
+        if standalone and not is_free_auto:
             assert_receipt_without_serials_allowed(gr.tenant_id, [p['product'] for p in planned])
 
-        _validate_grr_quantities(
-            tenant_id=gr.tenant_id,
-            gr_id_for_log=gr.id,
-            planned_lines=planned,
-            items_by_id=items_by_id,
-        )
+        receipt_planned = [p for p in planned if p['receipt_line'] is not None]
+        if receipt_planned:
+            _validate_grr_quantities(
+                tenant_id=gr.tenant_id,
+                gr_id_for_log=gr.id,
+                planned_lines=receipt_planned,
+                items_by_id=items_by_id,
+            )
 
         # فحص رصيد المستودع قبل الصرف (حالة 10)
         prod_ids = sorted({p['product'].id for p in planned})
@@ -649,12 +688,16 @@ def post_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
             item = p['item']
             wh = p['warehouse']
 
-            if item is not None and item.id in clearing_costs:
+            if clearing_unit_cost_overrides and ln.id in clearing_unit_cost_overrides:
+                unit_clearing = clearing_unit_cost_overrides[ln.id]
+            elif item is not None and item.id in clearing_costs:
                 unit_clearing = clearing_costs[item.id][0]
             elif item is not None and gr_ir_total <= 0:
                 unit_clearing = _item_net_unit_price_base(invoice, item)
-            else:
+            elif ln.receipt_line is not None:
                 unit_clearing = Decimal(str(ln.receipt_line.unit_price or 0))
+            else:
+                unit_clearing = Decimal(str(ln.clearing_unit_cost or 0))
             # تُقرَّب مرةً واحدة: مدين 2110 و`clearing_unit_cost` المخزّنة قيمةٌ واحدة، فيعيد
             # الاستلام البديل بناء مدين 2110 من المخزَّن بلا قرشٍ زائد أو ناقص. أمّا دائن المخزون
             # (1104) فتكلفة طبقات حركة RETURN_OUT المستهلكة، والفرق بينهما لحساب الفروقات.
@@ -705,8 +748,7 @@ def post_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
                 })
             var_acc_id = None
             if variance != 0:
-                ps = get_or_create_purchase_settings(gr.tenant)
-                var_acc_id = ps.price_variance_account_id or cost_variance_account_id(gr.tenant_id)
+                var_acc_id = _resolve_price_variance_account_id(gr.tenant)
             if variance > 0:
                 lines_data.append({
                     'account': var_acc_id,
@@ -763,21 +805,45 @@ def post_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
         gr.status = GoodsReturn.STATUS_POSTED
         gr.save(update_fields=['journal', 'status', 'updated_at'])
 
-    logger.info("GRR posted: GOODS_RETURN:%s lines=%d", gr.id, len(gr_lines))
+    if gr.auto_created_by_id:
+        logger.info(
+            "Auto GRR posted: GOODS_RETURN:%s parent=PURCHASE_RETURN:%s lines=%d",
+            gr.id, gr.auto_created_by_id, len(gr_lines),
+        )
+    else:
+        logger.info("GRR posted: GOODS_RETURN:%s lines=%d", gr.id, len(gr_lines))
     return gr
 
 
-def void_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
-    """يلغي مرتجع إرسالية مرحّلاً: يعكس حركاته (يستعيد الطبقات) وقيده وكميات R والسيريلات."""
+def post_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
+    """يرحّل مرتجع إرسالية: يخرج المخزون (RETURN_OUT)، يوسم السيريلات، ويقيّد Dr 2110 / Cr 1104 (± فروقات)."""
+    return _post_goods_return_core(goods_return, user=user)
+
+
+def _void_goods_return_core(
+    goods_return: GoodsReturn,
+    *,
+    user=None,
+    allow_auto_created: bool = False,
+    invoice: PurchaseInvoice | None = None,
+    items_by_id: dict[int, PurchaseInvoiceItem] | None = None,
+) -> GoodsReturn:
+    """جوهر إلغاء مرتجع الإرسالية؛ يُستدعى داخلياً لمرتجع الإرسالية التلقائي عبر `allow_auto_created=True`."""
     from logistics.services import refresh_purchase_receipt_status
 
     with transaction.atomic():
-        invoice, items_by_id, gr, _receipts = _lock_grr_context(
+        already_locked_invoice = invoice is not None or items_by_id is not None
+        locked_inv, locked_items, gr, _receipts = _lock_grr_context(
             tenant_id=goods_return.tenant_id,
-            invoice_id=goods_return.invoice_id,
+            invoice_id=(None if already_locked_invoice else goods_return.invoice_id),
             goods_return_id=goods_return.pk,
             receipt_ids=_receipt_ids_for(goods_return),
         )
+        if not already_locked_invoice:
+            invoice = locked_inv
+            items_by_id = locked_items
+        elif items_by_id is None:
+            items_by_id = {}
         if gr is None:
             raise ValidationError("مرتجع الإرسالية غير موجود.")
 
@@ -788,7 +854,7 @@ def void_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
             )
             raise ValidationError("لا يمكن إلغاء مرتجع إرسالية غير مرحّل.")
 
-        if gr.auto_created_by_id is not None:
+        if gr.auto_created_by_id is not None and not allow_auto_created:
             logger.warning("GRR void rejected (auto-created): GOODS_RETURN:%s", gr.id)
             raise ValidationError("هذا مرتجع آلي، يُلغى من مستنده الأصلي.")
 
@@ -899,5 +965,167 @@ def void_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
         gr.status = GoodsReturn.STATUS_VOID
         gr.save(update_fields=['journal', 'status', 'updated_at'])
 
-    logger.info("GRR voided: GOODS_RETURN:%s", gr.id)
+    if gr.auto_created_by_id:
+        logger.info(
+            "Auto GRR voided: GOODS_RETURN:%s parent=PURCHASE_RETURN:%s",
+            gr.id, gr.auto_created_by_id,
+        )
+    else:
+        logger.info("GRR voided: GOODS_RETURN:%s", gr.id)
+    return gr
+
+
+def void_goods_return(goods_return: GoodsReturn, *, user=None) -> GoodsReturn:
+    """يلغي مرتجع إرسالية مرحّلاً: يعكس حركاته (يستعيد الطبقات) وقيده وكميات R والسيريلات."""
+    return _void_goods_return_core(goods_return, user=user, allow_auto_created=False)
+
+
+def create_and_post_auto_grrs_for_excess(
+    *,
+    locked_ret: PurchaseInvoice,
+    original: PurchaseInvoice,
+    orig_items_by_id: dict[int, PurchaseInvoiceItem],
+    excess_by_orig_id: dict[int, Decimal],
+    return_date,
+    user=None,
+) -> list[GoodsReturn]:
+    """ينشئ ويرحّل مرتجعات الإرسالية التلقائية للكمية المستلمة الزائدة (الأحدث أولاً، GRR لكل إرسالية)."""
+    from logistics.services import _resolve_default_warehouse, next_goods_return_number
+
+    if not excess_by_orig_id:
+        return []
+
+    user_obj = user if getattr(user, 'is_authenticated', False) else None
+    lines_by_receipt: dict[int, list[tuple[GoodsReceiptLine, Decimal]]] = {}
+    receipt_order: list[int] = []
+
+    for orig_id, excess in excess_by_orig_id.items():
+        if excess <= 0:
+            continue
+        orig_item = orig_items_by_id[orig_id]
+        rls = list(
+            GoodsReceiptLine.objects.select_related('receipt', 'receipt__branch', 'warehouse', 'product')
+            .filter(tenant_id=original.tenant_id, item_id=orig_id)
+            .order_by('-receipt__receipt_date', '-receipt_id', '-id')
+        )
+        already_by_rl = _posted_returned_by_receipt_line(
+            [rl.id for rl in rls], tenant_id=original.tenant_id,
+        )
+        rem = Decimal(str(excess)).quantize(QTY)
+        for rl in rls:
+            if rem <= 0:
+                break
+            avail_rl = (
+                Decimal(str(rl.quantity or 0)) - already_by_rl.get(rl.id, Decimal('0'))
+            ).quantize(QTY)
+            if avail_rl <= 0:
+                continue
+            take = min(rem, avail_rl).quantize(QTY)
+            rid = rl.receipt_id
+            if rid not in lines_by_receipt:
+                lines_by_receipt[rid] = []
+                receipt_order.append(rid)
+            lines_by_receipt[rid].append((rl, take))
+            rem = (rem - take).quantize(QTY)
+
+        if rem > 0:
+            logger.warning(
+                "Auto GRR rejected (receipt lines do not cover excess): "
+                "PURCHASE_RETURN:%s item=%s excess=%s uncovered=%s",
+                locked_ret.id, orig_id, excess, rem,
+            )
+            raise ValidationError(
+                f"البند «{orig_item.name}»: الكمية المطلوبة ({_fmt_qty(excess)}) "
+                "لا تغطيها أسطر الاستلام المتاحة."
+            )
+
+    created_grrs: list[GoodsReturn] = []
+    for rid in receipt_order:
+        entries = lines_by_receipt[rid]
+        receipt_obj = entries[0][0].receipt
+        gr = GoodsReturn.objects.create(
+            tenant_id=original.tenant_id,
+            branch=receipt_obj.branch,
+            return_number=next_goods_return_number(original.tenant_id, receipt_obj.branch),
+            return_date=return_date,
+            partner=original.partner,
+            invoice=original,
+            receipt=receipt_obj,
+            status=GoodsReturn.STATUS_DRAFT,
+            auto_created_by=locked_ret,
+            notes=f"مرتجع إرسالية تلقائي — {locked_ret.invoice_number}"[:500],
+            created_by=user_obj,
+        )
+        for rl, take in entries:
+            orig_item = orig_items_by_id[rl.item_id]
+            wh = rl.warehouse or _resolve_default_warehouse(original.tenant)
+            GoodsReturnLine.objects.create(
+                tenant_id=original.tenant_id,
+                goods_return=gr,
+                receipt_line=rl,
+                item=orig_item,
+                product=rl.product or orig_item.product,
+                warehouse=wh,
+                quantity=take,
+            )
+        logger.info(
+            "Auto GRR created: GOODS_RETURN:%s parent=PURCHASE_RETURN:%s receipt=GOODS_RECEIPT:%s",
+            gr.id, locked_ret.id, receipt_obj.id,
+        )
+        _post_goods_return_core(
+            gr, user=user_obj, invoice=original, items_by_id=orig_items_by_id,
+        )
+        created_grrs.append(gr)
+    return created_grrs
+
+
+def create_and_post_auto_grr_for_free_return(
+    *,
+    locked_ret: PurchaseInvoice,
+    line_specs: list[dict],
+    return_date,
+    user=None,
+) -> GoodsReturn | None:
+    """ينشئ ويرحّل مرتجع إرسالية تلقائي لمرتجع حرّ (بلا أصل وبأسطر دون `receipt_line`)."""
+    from logistics.services import next_goods_return_number
+
+    if not line_specs:
+        return None
+    user_obj = user if getattr(user, 'is_authenticated', False) else None
+    gr = GoodsReturn.objects.create(
+        tenant_id=locked_ret.tenant_id,
+        branch=None,
+        return_number=next_goods_return_number(locked_ret.tenant_id),
+        return_date=return_date,
+        partner=locked_ret.partner,
+        invoice=None,
+        receipt=None,
+        status=GoodsReturn.STATUS_DRAFT,
+        auto_created_by=locked_ret,
+        notes=f"مرتجع إرسالية تلقائي — {locked_ret.invoice_number}"[:500],
+        created_by=user_obj,
+    )
+    cost_overrides: dict[int, Decimal] = {}
+    for spec in line_specs:
+        grl = GoodsReturnLine.objects.create(
+            tenant_id=locked_ret.tenant_id,
+            goods_return=gr,
+            receipt_line=None,
+            item=None,
+            product=spec['product'],
+            warehouse=spec['warehouse'],
+            quantity=spec['quantity'],
+            serials=list(spec.get('serials') or []),
+        )
+        cost_overrides[grl.id] = spec['unit_clearing_cost']
+    logger.info(
+        "Auto GRR created (free return): GOODS_RETURN:%s parent=PURCHASE_RETURN:%s lines=%d",
+        gr.id, locked_ret.id, len(line_specs),
+    )
+    _post_goods_return_core(
+        gr,
+        user=user_obj,
+        allow_without_receipt_line=True,
+        clearing_unit_cost_overrides=cost_overrides,
+    )
     return gr

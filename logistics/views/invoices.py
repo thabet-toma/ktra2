@@ -571,9 +571,11 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
     def create_return(self, request):
         """مرتجع شراء: إنشاء فاتورة إرجاع للمورد كمسودة (بلا ترحيل).
 
-        لفاتورة محلية بأصلٍ يُنشئ مرتجع فاتورة (`return_mode='invoice'`) بسعرٍ مقفل
-        وبلا حركة مخزون، ويقبل `return_of_item` (أو `product` إن كان فريداً)؛
-        أما المرتجع الدوليّ أو الحرّ (بلا أصل) فيبقى على `legacy_combined`.
+        لفاتورة محلية بأصلٍ (لبنود GR/IR) أو لمرتجعٍ حرّ محليّ بالعملة الأساسية يُنشئ
+        مرتجع فاتورة (`return_mode='invoice'`) يتيح الإخراج التلقائي عند الترحيل
+        عبر `ship_goods_on_post`؛ ويقبل في المسار بأصل `return_of_item` (أو `product`
+        إن كان فريداً) بسعرٍ مقفل. أمّا المرتجع الدوليّ وما قبل GR/IR والحرّ بعملة
+        أجنبية فتبقى على `legacy_combined`.
 
         Body: {
           "original_invoice": int (اختياري),
@@ -605,6 +607,17 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
             if not original:
                 return Response({'error': 'الفاتورة الأصلية غير موجودة.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        ret_currency = None
+        if original is None and data.get('currency'):
+            cur_val = data.get('currency')
+            ret_currency = (
+                Currency.objects.filter(pk=cur_val).first()
+                if str(cur_val).isdigit()
+                else Currency.objects.filter(Code=str(cur_val).strip()).first()
+            )
+            if ret_currency is None:
+                return Response({'error': 'العملة غير موجودة.'}, status=status.HTTP_400_BAD_REQUEST)
+
         try:
             ret = create_purchase_return(
                 tenant,
@@ -613,7 +626,9 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 return_date=data.get('return_date') or None,
                 lines=data.get('lines') or [],
                 notes=data.get('reason') or '',
-                exchange_rate=(original.exchange_rate if original else None),
+                currency=ret_currency,
+                exchange_rate=(original.exchange_rate if original else data.get('exchange_rate')),
+                ship_goods_on_post=data.get('ship_goods_on_post'),
                 user=request.user,
             )
         except DjangoValidationError as ve:
@@ -1498,11 +1513,25 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # مرتجع الشراء: في وضع الفاتورة (`invoice`) يعكس القيد دون حركة مخزون،
+        # مرتجع الشراء: في وضع الفاتورة (`invoice`) يعكس القيد وينشئ/يرحّل GRR تلقائياً
+        # للكمية المستلَمة الزائدة (أو لكامل بنود المرتجع الحرّ المحلي) عند التفعيل،
         # وفي `legacy_combined` يُخرج البضاعة (`RETURN_OUT`) ويعكس القيد — وكلاهما
         # يخرج عبر `post_purchase_return` ولا يمرّ بمنطق ترحيل فاتورة الشراء العادي.
         if getattr(invoice, 'is_return', False):
-            from logistics.services import post_purchase_return
+            from logistics.services import post_purchase_return, resolve_ship_goods_on_post
+            if not invoice.is_posted and invoice.return_mode == PurchaseInvoice.RETURN_MODE_INVOICE:
+                if invoice.original_invoice_id is None:
+                    resolved_ship = True
+                else:
+                    req_data = request.data if isinstance(request.data, dict) else (request.data or {})
+                    resolved_ship = resolve_ship_goods_on_post(
+                        invoice.tenant or self._get_tenant(),
+                        requested=req_data.get('ship_goods_on_post'),
+                        stored=invoice.ship_goods_on_post,
+                    )
+                if invoice.ship_goods_on_post != resolved_ship:
+                    invoice.ship_goods_on_post = resolved_ship
+                    invoice.save(update_fields=['ship_goods_on_post'])
             try:
                 post_purchase_return(invoice, user=request.user)
             except DjangoValidationError as ve:
@@ -2042,23 +2071,14 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
         تكلفة كل بند = حصته من goods_clearing_amt (توزيع تناسبي بقيمة السطر) حتى
         يتطابق رصيد حساب المخزون مع قيمة المخزون الفعلية (WAC سليم).
         """
-        from inventory.models import Warehouse
         from inventory.services import record_stock_movement
         from core.tenant_utils import get_branch
+        from logistics.services import _resolve_default_warehouse, goods_clearing_unit_costs
 
-        warehouse = (
-            Warehouse.objects.filter(tenant=tenant, is_active=True)
-            .order_by('-is_default', 'name')
-            .first()
-        )
-        if not warehouse:
-            raise DjangoValidationError(
-                "لا يوجد مستودع نشط لاستلام البضاعة. أنشئ مستودعاً (أو اجعله الافتراضي) أولاً."
-            )
+        warehouse = _resolve_default_warehouse(tenant)
 
         # البنود القابلة للتخزين = ذات منتج، بلا حساب مصروف صريح، وكمية موجبة.
         # التوزيع نفسه يخدم الاستلام المؤجَّل (goods_clearing_unit_costs) — مصدر واحد.
-        from logistics.services import goods_clearing_unit_costs
         goods_lines = [
             it for it in invoice.items.all()
             if it.product_id and not it.expense_account_id

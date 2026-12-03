@@ -732,13 +732,17 @@ class ProductSerialFlowTest(APITestCase):
         assert self._standalone_receipt().status_code in (200, 201)
 
     # ── (4) المراجيع تُبقي حالة الوحدة صادقة ──────────────────────────
-    def _purchase_return(self, original, qty=1, product=None):
+    def _purchase_return(self, original, qty=1, product=None, **extra):
+        payload = {
+            'original_invoice': original.pk, 'supplier': self.supplier.pk,
+            'return_date': '2026-06-20',
+            'lines': [{'product': (product or self.product).pk,
+                       'quantity': qty, 'unit_price': 1000}],
+        }
+        payload.update(extra)
         return self.client.post(
             '/api/logistics/purchase-invoices/returns/',
-            {'original_invoice': original.pk, 'supplier': self.supplier.pk,
-             'return_date': '2026-06-20',
-             'lines': [{'product': (product or self.product).pk,
-                        'quantity': qty, 'unit_price': 1000}]},
+            payload,
             format='json', **self._auth())
 
     def _legacy_purchase_return_draft(self, original, qty=1, product=None):
@@ -819,7 +823,7 @@ class ProductSerialFlowTest(APITestCase):
         assert units_before == {s: ProductSerial.STATUS_IN_STOCK for s in ('R1', 'R2', 'R3')}
         returns_before = PurchaseInvoice.objects.filter(tenant=self.tenant, is_return=True).count()
 
-        res = self._purchase_return(purchase, qty=2)
+        res = self._purchase_return(purchase, qty=2, ship_goods_on_post=False)
 
         assert res.status_code == 400, res.content
         assert 'أنشئ مرتجع إرسالية أولاً' in res.json()['error']
