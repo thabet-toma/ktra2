@@ -338,9 +338,36 @@ def _plan_invoice(snapshot: InvoiceSnapshot, *, apply: bool) -> InvoicePlan | No
     return plan
 
 
+def _assert_no_posted_invoice_returns(snapshots: list[InvoiceSnapshot]) -> None:
+    """يرفض تعديل الاستحقاق إن كانت لفاتورةٍ خطّتُها غير فارغة مرتجعاتُ فاتورةٍ مرحَّلة."""
+    if not snapshots:
+        return
+    from logistics.models import PurchaseInvoice
+
+    for snap in snapshots:
+        numbers = list(
+            PurchaseInvoice.objects.filter(
+                tenant_id=snap.tenant_id,
+                original_invoice_id=snap.invoice_id,
+                is_return=True,
+                return_mode=PurchaseInvoice.RETURN_MODE_INVOICE,
+                is_posted=True,
+            ).order_by('id').values_list('invoice_number', flat=True)
+        )
+        if numbers:
+            joined = '، '.join(numbers)
+            raise ValidationError(
+                f'للفاتورة {snap.invoice_number} مرتجع فاتورة مرحَّل ({joined}): '
+                f'ألغِ ترحيل المرتجع أولاً، ثم عدّل الاستحقاق.'
+            )
+
+
 def plan(snapshots: list[InvoiceSnapshot]) -> list[InvoicePlan]:
     """فروق الفواتير المرحّلة بعد تعديل المستند — بلا كتابة."""
-    return [p for p in (_plan_invoice(s, apply=False) for s in snapshots) if p is not None]
+    pairs = [(s, _plan_invoice(s, apply=False)) for s in snapshots]
+    non_empty = [(s, p) for s, p in pairs if p is not None]
+    _assert_no_posted_invoice_returns([s for s, _p in non_empty])
+    return [p for _s, p in non_empty]
 
 
 def apply(snapshots: list[InvoiceSnapshot], *, adjust_date, user=None) -> list[InvoicePlan]:
@@ -350,12 +377,16 @@ def apply(snapshots: list[InvoiceSnapshot], *, adjust_date, user=None) -> list[I
     from inventory.models import Product
     from logistics.landed_cost import _import_row_drifted
     from logistics.models import PurchaseInvoice
+    from logistics.purchase_return_basis import clear_posted_basis
     from tenants.models import Currency
+
+    non_empty_snapshots = [s for s in snapshots if _plan_invoice(s, apply=False) is not None]
+    _assert_no_posted_invoice_returns(non_empty_snapshots)
 
     base_currency = (Currency.objects.filter(IsBaseCurrency=True).first()
                      or Currency.objects.filter(Code__iexact='ILS').first())
     done = []
-    for snapshot in snapshots:
+    for snapshot in non_empty_snapshots:
         p = _plan_invoice(snapshot, apply=True)
         if p is None:
             continue
@@ -399,13 +430,14 @@ def apply(snapshots: list[InvoiceSnapshot], *, adjust_date, user=None) -> list[I
         _store_row(inv, p.row)
         if _import_row_drifted(inv, p.row):
             raise ValidationError(f'تعذّر مطابقة أرقام الفاتورة {inv.invoice_number} بعد التعديل.')
+        clear_posted_basis(inv)
         for pid in {it.product_id for it in inv.items.all() if it.product_id and not it.expense_account_id}:
             prod = Product.objects.select_for_update().get(pk=pid, tenant_id=inv.tenant_id)
             prod.avg_cost = derived_avg_cost(tenant_id=inv.tenant_id, product_id=pid)
             prod.save(update_fields=['avg_cost'])
         p.journal_id = journal.pk if journal else None
         logger.info(
-            'landed revaluation invoice=%s journal=%s amount=%s buckets=%s',
+            'landed revaluation invoice=%s journal=%s amount=%s buckets=%s basis_cleared=True',
             inv.pk, getattr(journal, 'pk', None), p.amount,
             {f'{k}:{a}': str(v) for (k, a), v in p.buckets.items()},
         )
