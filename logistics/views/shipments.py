@@ -134,6 +134,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
     # مرفق «الشحن الدولي» (بوليصة/فاتورة الوكيل) — اختياري، ويُرفق بعد الترحيل أيضاً.
     attachment_table = 'logistics_shipments'
     attachment_entity_type = 'shipment'
+    attachments_write_perm = 'import.shipment.manage'
 
     def attachment_label(self, obj) -> str:
         return obj.display_label
@@ -284,6 +285,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return partner_ids
 
     def perform_create(self, serializer):
+        require_perm(self.request, 'import.shipment.manage')
         tenant = get_tenant(self.request)
         kwargs = {'tenant': tenant}
         num = str(serializer.validated_data.get('shipment_number') or '').strip()
@@ -298,6 +300,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         )
 
     @action(detail=False, methods=['post'], url_path='create-from-deals')
+    @requires_perm('import.shipment.manage')
     def create_from_deals(self, request):
         """M1: create one shipment from many Ready-to-Ship deals (fixes RC-1).
 
@@ -342,6 +345,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return Response(ser.data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['patch'], url_path='freight')
+    @requires_perm('import.shipment.manage')
     def set_freight(self, request, pk=None):
         """M2: set the freight chargeable unit + rate, recompute cleanly.
 
@@ -372,6 +376,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return Response(self.get_serializer(shipment).data)
 
     @action(detail=True, methods=['post'], url_path='recalculate-distribution')
+    @requires_perm('import.shipment.manage')
     def recalculate_distribution(self, request, pk=None):
         """إعادة توزيع تكلفة الشحن الدولي بين الصفقات (حسب CBM أو الوزن) وحفظها في SQL."""
         shipment = self.get_object()
@@ -382,6 +387,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return Response({'updated_links': n})
 
     @action(detail=True, methods=['post'])
+    @requires_perm('import.shipment.manage')
     def add_deal(self, request, pk=None):
         shipment = self.get_object()
         deal_id = request.data.get('deal_id')
@@ -412,6 +418,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=['post'])
+    @requires_perm('import.shipment.manage')
     def remove_deal(self, request, pk=None):
         """task6.1 C-5: detach a deal from the shipment.
 
@@ -457,6 +464,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         methods=['post'],
         url_path=r'post_agent_payment/(?P<payment_id>[^/.]+)',
     )
+    @requires_perm('purchase.payment.post')
     def post_agent_payment_to_accounting(self, request, pk=None, payment_id=None):
         """
         ترحيل دفعة وكيل شحن (بدون صفقة) إلى المحاسبة.
@@ -577,6 +585,8 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
             return Response({'error': 'حدث خطأ غير متوقع أثناء ترحيل دفعة الوكيل.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['post'])
+    @requires_perm('purchase.payment.create')
+    @requires_perm('purchase.payment.post')
     def pay_agent_from_cashbox(self, request, pk=None):
         """دفعة وكيل الشحن من الصندوق بكبسة واحدة — مرآة `pay_from_cashbox` للتخليص والنقل.
 
@@ -654,6 +664,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         methods=['post'],
         url_path=r'link_agent_payment_journal/(?P<payment_id>[^/.]+)',
     )
+    @requires_perm('purchase.payment.post')
     def link_agent_payment_journal(self, request, pk=None, payment_id=None):
         """ربط دفعة وكيل شحن بقيد يومية أنشئ يدوياً."""
         shipment = self.get_object()
@@ -730,6 +741,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         )
 
     @action(detail=True, methods=['post'])
+    @requires_perm('purchase.invoice.post')
     def post_to_accounting(self, request, pk=None):
         """
         ترحيل تكلفة الشحن إلى المحاسبة.
@@ -800,6 +812,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         ).exists()
 
     def perform_update(self, serializer):
+        require_perm(self.request, 'import.shipment.manage')
         instance = serializer.instance
         if instance is not None and self._shipment_is_posted(instance):
             changed_fields = set(serializer.validated_data.keys())
@@ -843,6 +856,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         serializer.save()
 
     def destroy(self, request, *args, **kwargs):
+        require_perm(request, 'import.shipment.manage')
         instance = self.get_object()
         if self._shipment_is_posted(instance):
             return Response(
@@ -884,6 +898,7 @@ class LogisticsShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return Response({'message': 'تم التراجع عن الترحيل وحذف القيد.', 'unpost_result': result})
 
     @action(detail=True, methods=['post'], url_path='post-freight-accrual')
+    @requires_perm('purchase.invoice.post')
     def post_freight_accrual(self, request, pk=None):
         """إثبات استحقاق شحن الوكيل: Dr مصاريف الشحن الدولي / Cr ذمم الوكيل.
 

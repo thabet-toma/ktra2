@@ -49,6 +49,7 @@ class DocumentAttachmentsMixin:
 
     attachment_table = ''
     attachment_entity_type = ''
+    attachments_write_perm: str | None = None
 
     def attachment_label(self, obj) -> str:
         return str(obj.pk)
@@ -79,6 +80,10 @@ class DocumentAttachmentsMixin:
 
         from core.models import SystemAttachment
 
+        if request.method == 'POST' and self.attachments_write_perm:
+            from core.access import require_perm
+
+            require_perm(request, self.attachments_write_perm)
         obj = self.get_object()
         if request.method == 'POST':
             url = str(request.data.get('url') or '').strip()
@@ -103,6 +108,10 @@ class DocumentAttachmentsMixin:
 
         from core.models import SystemAttachment
 
+        if self.attachments_write_perm:
+            from core.access import require_perm
+
+            require_perm(request, self.attachments_write_perm)
         obj = self.get_object()
         deleted, _ = SystemAttachment.objects.filter(
             id=attachment_id, tenant_id=obj.tenant_id,

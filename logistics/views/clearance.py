@@ -138,6 +138,7 @@ class LogisticsClearanceViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
     # مرفق «مطالبة المخلّص» (صورة أو PDF) — اختياري، ويُرفق بعد الترحيل أيضاً.
     attachment_table = 'logistics_clearance'
     attachment_entity_type = 'clearance'
+    attachments_write_perm = 'import.shipment.manage'
 
     def attachment_label(self, obj) -> str:
         return f"تخليص {obj.shipment.display_label}"
@@ -174,7 +175,12 @@ class LogisticsClearanceViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
     #: حقولٌ وصفية لا تمسّ قيد الاستحقاق — تُعدَّل بعد ترحيله.
     POSTED_EDITABLE_FIELDS = frozenset({'broker_claim_number'})
 
+    def perform_create(self, serializer):
+        require_perm(self.request, 'import.shipment.manage')
+        super().perform_create(serializer)
+
     def perform_update(self, serializer):
+        require_perm(self.request, 'import.shipment.manage')
         instance = serializer.instance
         if (instance is not None and self._clearance_is_posted(instance)
                 and not set(self.request.data.keys()) <= self.POSTED_EDITABLE_FIELDS):
@@ -182,6 +188,7 @@ class LogisticsClearanceViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         serializer.save()
 
     def destroy(self, request, *args, **kwargs):
+        require_perm(request, 'import.shipment.manage')
         instance = self.get_object()
         if self._clearance_is_posted(instance) or instance.payments.filter(is_posted=True).exists():
             return Response(
@@ -191,6 +198,7 @@ class LogisticsClearanceViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=['post'], url_path='post-to-accounting')
+    @requires_perm('purchase.invoice.post')
     def post_to_accounting(self, request, pk=None):
         """إثبات استحقاق التخليص: Dr تكاليف/ضريبة، Cr ذمم المخلّص."""
         clearance = self.get_object()
@@ -329,6 +337,7 @@ class LogisticsClearanceViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return Response(data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["patch"], url_path=r"payments/(?P<payment_id>[0-9]+)")
+    @requires_perm('import.shipment.manage')
     def update_payment_text(self, request, pk=None, payment_id=None):
         """ملاحظة دفعة التخليص — وحدها (`core.posted_text`): الدفعة مرحَّلةٌ منذ إنشائها،
         ووصف قيدها لا يحمل الملاحظة."""
@@ -343,6 +352,8 @@ class LogisticsClearanceViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return Response(LogisticsClearancePaymentSerializer(payment).data)
 
     @action(detail=True, methods=["post"])
+    @requires_perm('purchase.payment.create')
+    @requires_perm('purchase.payment.post')
     def pay_from_cashbox(self, request, pk=None):
         """
         دفع تخليص أو شحن من الصندوق:

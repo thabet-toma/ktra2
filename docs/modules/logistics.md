@@ -423,6 +423,21 @@ def build_import_trace(invoice: PurchaseInvoice) -> Dict[str, Any]:     # تتب
   `pending_payment_total` في الزوج الواجب اتفاقه (Python + SQL) وفي المُسلسِلين
   معاً، خارج «المدفوع» وخارج `payment_status`.
 - **العزل بالشركة إلزامي** (كل ViewSet يرث `BaseTenantViewSet`، `core/mixins.py`)، و**إلغاء الترحيل يحتاج** `import.doc.unpost` (views.py:760, 2104, 2176, 2275, 2296, 2593).
+- **صلاحيات الكتابة والترحيل والدفع في وحدة الاستيراد (#310)** — كتابة المستند بمفتاح الإدارة، والترحيل والدفع بمفاتيح الشراء المشتركة بين المحاسب والمشتريات (`core/access.py` (`PERMISSIONS`))؛ يسبق الفحص أيّ أثرٍ جانبيّ، ويسبق `get_object()` إلا في دفعات `LogisticsPaymentViewSet` التي تتبع أباها، والتعديل فيها يفحص أيضاً مفتاح الأب الناتج إن تغيّر؛ والمرفقات عبر `core/mixins.py` (`DocumentAttachmentsMixin`, `attachments_write_perm`) في POST وDELETE فقط دون GET:
+
+| الـViewSet / الـMixin | نقاط الدخول | الصلاحية |
+|---|---|---|
+| `logistics/views/deals.py` (`LogisticsDealViewSet`) | `perform_create`، `perform_update`، `destroy`، `add_item`، `create_payment`، `update_payment` (قبل فحص الأرشيف)، `remove_deal_payment` | `import.deal.manage` |
+| `logistics/views/deals.py` (`LogisticsDealViewSet`) | `post_payment_to_accounting`، `link_payment_journal` | `purchase.payment.post` |
+| `logistics/views/deals.py` (`LogisticsPaymentViewSet`) | `perform_create` (حسب `deal`)، و`update` (الأب الحالي والناتج إن تغيّر، ويشمل `core/posted_text.py` (`PostedTextEditMixin`)) و`destroy` (حسب الكائن) | `import.deal.manage` للصفقة · `import.shipment.manage` للوكيل |
+| `logistics/views/shipments.py` (`LogisticsShipmentViewSet`) | `perform_create`، `perform_update`، `destroy`، `create_from_deals`، `set_freight`، `recalculate_distribution`، `add_deal`، `remove_deal`، والمرفقات (`attachments_write_perm`) | `import.shipment.manage` |
+| `logistics/views/shipments.py` (`LogisticsShipmentViewSet`) | `post_agent_payment_to_accounting`، `link_agent_payment_journal` | `purchase.payment.post` |
+| `logistics/views/shipments.py` (`LogisticsShipmentViewSet`) | `pay_agent_from_cashbox` | `purchase.payment.create` ثم `purchase.payment.post` |
+| `logistics/views/shipments.py` (`LogisticsShipmentViewSet`) | `post_to_accounting`، `post_freight_accrual` | `purchase.invoice.post` |
+| `logistics/views/clearance.py` (`LogisticsClearanceViewSet`) | `perform_create`، `perform_update`، `destroy`، `update_payment_text`، والمرفقات (`attachments_write_perm`) | `import.shipment.manage` |
+| `logistics/views/clearance.py` (`LogisticsClearanceViewSet`) | `post_to_accounting` · `pay_from_cashbox` | `purchase.invoice.post` · (`purchase.payment.create` ثم `purchase.payment.post`) |
+| `logistics/views/transport.py` (`LocalShipmentViewSet`) | `perform_create`، `perform_update`، `destroy`، `update_payment_text`، والمرفقات (`attachments_write_perm`) | `import.shipment.manage` |
+| `logistics/views/transport.py` (`LocalShipmentViewSet`) | `post_to_accounting` · `pay_from_cashbox` | `purchase.invoice.post` · (`purchase.payment.create` ثم `purchase.payment.post`) |
 - **ISSUE #112 — الطلبية تسبق عرض المورّد**: `PurchaseRFQ` أبٌ يجمع ردود
   `SupplierQuotation` تحته (`rfq` FK اختياري على العرض — عروضٌ مستقلّة قائمة
   تبقى صحيحة بلا ربط). **بنودها تُقفل عند أوّل إرسال لا عند الترسية** —

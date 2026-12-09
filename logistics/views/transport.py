@@ -100,6 +100,7 @@ class LocalShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
     # مرفق «الناقل» (فاتورة الإرسالية) — اختياري، ويُرفق بعد الترحيل أيضاً.
     attachment_table = 'logistics_local_shipments'
     attachment_entity_type = 'local_shipment'
+    attachments_write_perm = 'import.shipment.manage'
 
     def attachment_label(self, obj) -> str:
         return obj.display_label
@@ -154,6 +155,7 @@ class LocalShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return qs.order_by('-id')
 
     def perform_create(self, serializer):
+        require_perm(self.request, 'import.shipment.manage')
         tenant = get_tenant(self.request)
         payload = serializer.validated_data
         # إن لم تحدَّد العملة نأخذ الافتراضي (ILS أو أول عملة)
@@ -189,6 +191,7 @@ class LocalShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         serializer.save(tenant=tenant)
 
     @action(detail=True, methods=['post'], url_path='post-to-accounting')
+    @requires_perm('purchase.invoice.post')
     def post_to_accounting(self, request, pk=None):
         """ترحيل القيد المحاسبي للشحن المحلي.
 
@@ -225,6 +228,7 @@ class LocalShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return Response(data)
 
     @action(detail=True, methods=['patch'], url_path=r'payments/(?P<payment_id>[0-9]+)')
+    @requires_perm('import.shipment.manage')
     def update_payment_text(self, request, pk=None, payment_id=None):
         """ملاحظة دفعة الناقل — وحدها (`core.posted_text`): وصف قيدها لا يحملها."""
         from django.shortcuts import get_object_or_404
@@ -238,6 +242,8 @@ class LocalShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         return Response(LocalShipmentPaymentSerializer(payment).data)
 
     @action(detail=True, methods=['post'])
+    @requires_perm('purchase.payment.create')
+    @requires_perm('purchase.payment.post')
     def pay_from_cashbox(self, request, pk=None):
         """دفع الناقل: Dr ذمم الناقل / Cr الصندوق، بقيد مستقل عن الاستحقاق."""
         shipment = self.get_object()
@@ -367,12 +373,14 @@ class LocalShipmentViewSet(DocumentAttachmentsMixin, BaseTenantViewSet):
         }, status=status.HTTP_201_CREATED)
 
     def perform_update(self, serializer):
+        require_perm(self.request, 'import.shipment.manage')
         instance = serializer.instance
         if instance is not None and getattr(instance, 'is_posted', False):
             raise ValidationError({'detail': POSTED_DOC_WARNING, 'can_unpost': True})
         serializer.save()
 
     def destroy(self, request, *args, **kwargs):
+        require_perm(request, 'import.shipment.manage')
         instance = self.get_object()
         if getattr(instance, 'is_posted', False) or instance.payments.filter(is_posted=True).exists():
             return Response(

@@ -285,6 +285,7 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
         return deal
 
     def perform_create(self, serializer):
+        require_perm(self.request, 'import.deal.manage')
         tenant = get_tenant(self.request)
         kwargs = {'tenant': tenant}
         if self.request.user.is_authenticated:
@@ -359,6 +360,7 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
         return Response(rows)
 
     @action(detail=True, methods=['post'])
+    @requires_perm('import.deal.manage')
     def add_item(self, request, pk=None):
         deal = self.get_object()
         data = request.data.copy()
@@ -401,6 +403,7 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
         return None
 
     @action(detail=True, methods=['post'], url_path='payments')
+    @requires_perm('import.deal.manage')
     def create_payment(self, request, pk=None):
         """إنشاء دفعة صفقة مباشرة — تعيد المعرّف الحقيقي فوراً (لا tmp-id)."""
         deal = self.get_object()
@@ -442,6 +445,7 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
         )
 
     @action(detail=True, methods=['patch'], url_path=r'payments/(?P<payment_id>[^/.]+)')
+    @requires_perm('import.deal.manage')
     def update_payment(self, request, pk=None, payment_id=None):
         """تحديث دفعة صفقة. المرحّلة: حقولها التوثيقية فقط (تأكيد مورد/سليب/ملاحظات)."""
         deal = self.get_object()
@@ -533,6 +537,7 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
         return Response(LogisticsPaymentSerializer(payment).data)
 
     def perform_update(self, serializer):
+        require_perm(self.request, 'import.deal.manage')
         # الصفقة ليست مستنداً مرحَّلاً؛ الدفعات الفعلية تبقى كما هي عند تعديل البنود.
         # إذا أصبح المدفوع أكبر من الإجمالي فالفرق رصيد للشركة عند المورد.
         with transaction.atomic():
@@ -551,6 +556,7 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
         )
 
     def destroy(self, request, *args, **kwargs):
+        require_perm(request, 'import.deal.manage')
         instance = self.get_object()
         if instance.payments.filter(is_posted=True).exists():
             return Response(
@@ -656,6 +662,7 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
         return Response(build_auto_posting_report(payment.deal, payment))
 
     @action(detail=True, methods=['post'], url_path=r'remove_payment/(?P<payment_id>[^/.]+)')
+    @requires_perm('import.deal.manage')
     def remove_deal_payment(self, request, pk=None, payment_id=None):
         """
         حذف دفعة صفقة من السجل (غير المرحّلة فقط).
@@ -697,6 +704,7 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
         )
 
     @action(detail=True, methods=['post'], url_path='post_payment/(?P<payment_id>[^/.]+)')
+    @requires_perm('purchase.payment.post')
     def post_payment_to_accounting(self, request, pk=None, payment_id=None):
         """
         ترحيل دفعة واحدة إلى المحاسبة.
@@ -844,6 +852,7 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
             return Response({'error': 'حدث خطأ غير متوقع أثناء ترحيل الدفعة.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['post'], url_path=r'link_payment_journal/(?P<payment_id>[^/.]+)')
+    @requires_perm('purchase.payment.post')
     def link_payment_journal(self, request, pk=None, payment_id=None):
         """
         ربط دفعة صفقة بقيد يومية أُنشئ يدوياً (مثلاً بعد «فتح قيد جديد» من المحاسبة دون ربط تلقائي).
@@ -1114,6 +1123,11 @@ class LogisticsPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
         return LogisticsPayment.objects.none()
 
     def perform_create(self, serializer):
+        deal = serializer.validated_data.get('deal')
+        require_perm(
+            self.request,
+            'import.deal.manage' if deal else 'import.shipment.manage',
+        )
         # P-H-9: shared cross-payment-type validation. Routes through
         # core.payments to refuse the same set of malformed inputs that
         # customer / clearance / shipment-agent payments refuse.
@@ -1126,5 +1140,27 @@ class LogisticsPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
             errors = validate_payment(ctx)
             if errors:
                 raise DRFValidationError({"payment": errors})
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        current_perm = 'import.deal.manage' if instance.deal_id else 'import.shipment.manage'
+        require_perm(request, current_perm)
+        has_resulting_deal = (
+            bool(request.data.get('deal'))
+            if 'deal' in request.data
+            else bool(instance.deal_id)
+        )
+        resulting_perm = 'import.deal.manage' if has_resulting_deal else 'import.shipment.manage'
+        if resulting_perm != current_perm:
+            require_perm(request, resulting_perm)
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        require_perm(
+            request,
+            'import.deal.manage' if instance.deal_id else 'import.shipment.manage',
+        )
+        return super().destroy(request, *args, **kwargs)
 
 
