@@ -20,9 +20,12 @@ from core.payments import (
 from core.tenant_utils import get_tenant
 
 from logistics.services import (
+    purchase_invoice_due_from_supplier,
     purchase_invoice_payment_summary,
     purchase_invoice_receipt_summary,
+    purchase_invoice_returns_allocated,
     purchase_item_receipt_quantities,
+    purchase_return_settlement,
 )
 from logistics.text_utils import has_arabic as _has_arabic
 from logistics.text_utils import (
@@ -487,6 +490,9 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
     import_payment = serializers.SerializerMethodField()
     fees_total = serializers.SerializerMethodField()
     payable_total = serializers.SerializerMethodField()
+    return_settlement = serializers.SerializerMethodField()
+    returns_allocated = serializers.SerializerMethodField()
+    due_from_supplier = serializers.SerializerMethodField()
     # أساس دفع المورد: للمسودة الدولية حصّته التي سيدائنه بها الترحيل.
     supplier_payable_total = serializers.SerializerMethodField()
     supplier_balance_current = serializers.DecimalField(
@@ -552,6 +558,7 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
             'supplier_balance_current', 'supplier_balance_before_invoice',
             'supplier_balance_after_invoice', 'payment_details',
             'fees_total', 'payable_total', 'supplier_payable_total',
+            'return_settlement', 'returns_allocated', 'due_from_supplier',
             'supplier_invoice_number', 'factory_name',
             'is_posted', 'is_return', 'original_invoice', 'original_invoice_number',
             'journal', 'journal_id_display',
@@ -667,6 +674,26 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
 
     def get_payment_status_display(self, obj):
         return purchase_invoice_payment_summary(obj)['payment_status_display']
+
+    def get_return_settlement(self, obj):
+        data = purchase_return_settlement(obj)
+        if data is None:
+            return None
+        return {
+            'total': str(data['total']),
+            'allocated': str(data['allocated']),
+            'refunded': str(data['refunded']),
+            'open_balance': str(data['open_balance']),
+            'status': data['status'],
+        }
+
+    def get_returns_allocated(self, obj):
+        if getattr(obj, 'is_return', False):
+            return '0.00'
+        return str(purchase_invoice_returns_allocated(obj))
+
+    def get_due_from_supplier(self, obj):
+        return str(purchase_invoice_due_from_supplier(obj))
 
     def get_import_payment(self, obj):
         payload = _import_payment_payload(obj)

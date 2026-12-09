@@ -1251,6 +1251,22 @@ def purchase_invoice_note_totals(invoice) -> tuple[Decimal, Decimal]:
     return Decimal(str(debit or 0)), Decimal(str(credit or 0))
 
 
+def purchase_invoice_returns_allocated(invoice) -> Decimal:
+    """مجموع تخصيصات مرتجعات الفاتورة المرحّلة المطبَّقة على هذه الفاتورة."""
+    return sum(
+        (
+            Decimal(str(alloc.amount or 0))
+            for alloc in invoice.purchase_return_allocations.all()
+            if (
+                alloc.tenant_id == invoice.tenant_id
+                and alloc.purchase_return.is_posted
+                and alloc.purchase_return.tenant_id == invoice.tenant_id
+            )
+        ),
+        Decimal("0"),
+    ).quantize(DEC)
+
+
 def purchase_invoice_recorded_paid(invoice) -> Decimal:
     """المدفوع عبر سندات الفاتورة نفسها (غير مسقوف) — بلا دفعات الصفقة."""
     # T-ONACC: السند الموزَّع يُحسب بمبالغ توزيعه على هذه الفاتورة فقط؛ والسند
@@ -1287,10 +1303,11 @@ def purchase_invoice_recorded_paid(invoice) -> Decimal:
     # بالكامل» وذمم المورد دائنة. ما يُحتسب اليوم شيئان فقط، وكلاهما قيدٌ في
     # الدفاتر: سنداتٌ مرحّلة، وتسويةٌ داخل قيد الفاتورة نفسه (فواتير ما قبل
     # Feature 2). النسخة الـSQL أدناه تطبّق القاعدة نفسها حرفاً بحرف.
-    # والإشعار المدين المربوط تسويةٌ كالسند.
+    # والإشعار المدين المربوط وتخصيصات مرتجعات الفاتورة المرحّلة تسويةٌ كالسند.
     return (
         linked_paid + legacy_paid + purchase_journal_settlement_debit(invoice)
         + purchase_invoice_note_totals(invoice)[0]
+        + purchase_invoice_returns_allocated(invoice)
     )
 
 
@@ -1320,6 +1337,67 @@ def purchase_invoice_payment_summary(invoice):
     }
     invoice._payment_summary_cache = summary
     return summary
+
+
+def purchase_return_settlement(ret) -> dict | None:
+    """حالة تسوية مرتجع الفاتورة المرحَّل (`return_mode='invoice'`). None لغيره."""
+    from logistics.models import PurchaseInvoice
+
+    if (
+        not getattr(ret, "is_return", False)
+        or not ret.is_posted
+        or ret.return_mode != PurchaseInvoice.RETURN_MODE_INVOICE
+    ):
+        return None
+    total = Decimal(str(ret.grand_total or 0)).quantize(DEC)
+    allocated = sum(
+        (
+            Decimal(str(alloc.amount or 0))
+            for alloc in ret.return_allocations.all()
+            if alloc.tenant_id == ret.tenant_id
+        ),
+        Decimal("0"),
+    ).quantize(DEC)
+    refunded = sum(
+        (
+            Decimal(str(r.amount or 0))
+            for r in ret.refunds.all()
+            if (
+                r.tenant_id == ret.tenant_id
+                and r.refund.is_posted
+                and r.refund.tenant_id == ret.tenant_id
+            )
+        ),
+        Decimal("0"),
+    ).quantize(DEC)
+    open_balance = max((total - allocated - refunded).quantize(DEC), Decimal("0.00"))
+    if open_balance == Decimal("0.00"):
+        status = "settled"
+    elif (allocated + refunded) == Decimal("0.00"):
+        status = "unsettled"
+    else:
+        status = "partially_settled"
+    return {
+        "total": total,
+        "allocated": allocated,
+        "refunded": refunded,
+        "open_balance": open_balance,
+        "status": status,
+    }
+
+
+def purchase_invoice_due_from_supplier(invoice) -> Decimal:
+    """«مستحق من المورد» على الأصلية = مجموع الأرصدة المفتوحة لمرتجعاتها المرحّلة."""
+    if getattr(invoice, "is_return", False):
+        return Decimal("0.00")
+    total = Decimal("0.00")
+    for ret in invoice.return_invoices.all():
+        if ret.tenant_id != invoice.tenant_id:
+            continue
+        settlement = purchase_return_settlement(ret)
+        if settlement is not None:
+            total += settlement["open_balance"]
+    return total.quantize(DEC)
 
 
 def purchase_invoice_supplier_payable(invoice, *, warn_unaccrued=True) -> Decimal:
@@ -1561,7 +1639,12 @@ def annotate_purchase_invoice_payment_summary(queryset):
     from django.db.models.functions import Coalesce, Greatest
     from accounting.models import JournalLine
     from django.db.models import Q
-    from logistics.models import PurchaseInvoice, PurchaseInvoiceFee, PurchaseInvoicePayment
+    from logistics.models import (
+        PurchaseInvoice,
+        PurchaseInvoiceFee,
+        PurchaseInvoicePayment,
+        PurchaseReturnAllocation,
+    )
     from sales.models import CreditDebitNote, CreditDebitNoteAllocation, SupplierPayment, SupplierPaymentAllocation
 
     money = DecimalField(max_digits=18, decimal_places=2)
@@ -1595,6 +1678,12 @@ def annotate_purchase_invoice_payment_summary(queryset):
         .values("total")[:1]
     )
     legacy_paid = total_subquery(PurchaseInvoicePayment, is_posted=True)
+    return_allocated_paid = total_subquery(
+        PurchaseReturnAllocation,
+        tenant_id=OuterRef("tenant_id"),
+        purchase_return__tenant_id=OuterRef("tenant_id"),
+        purchase_return__is_posted=True,
+    )
 
     # نفس `purchase_invoice_note_totals`: المدين الموزَّع مع المدفوع، والدائن المربوط على المستحق.
     note_debit = (
@@ -1675,6 +1764,7 @@ def annotate_purchase_invoice_payment_summary(queryset):
         list_legacy_paid=Coalesce(Subquery(legacy_paid, output_field=money), zero),
         list_note_debit=Coalesce(Subquery(note_debit, output_field=money), zero),
         list_note_credit=Coalesce(Subquery(note_credit, output_field=money), zero),
+        list_return_allocated_paid=Coalesce(Subquery(return_allocated_paid, output_field=money), zero),
         list_journal_settled=Case(
             When(is_return=True, then=zero),
             default=Coalesce(Subquery(journal_settled, output_field=money), zero),
@@ -1691,7 +1781,8 @@ def annotate_purchase_invoice_payment_summary(queryset):
         ),
         list_recorded_paid=ExpressionWrapper(
             F("list_linked_paid") + F("list_allocated_paid") + F("list_legacy_paid")
-            + F("list_journal_settled") + F("list_deal_paid") + F("list_note_debit"),
+            + F("list_journal_settled") + F("list_deal_paid") + F("list_note_debit")
+            + F("list_return_allocated_paid"),
             output_field=money,
         ),
     ).annotate(
@@ -5194,6 +5285,53 @@ def _post_free_invoice_mode_return(locked_ret, invoice, *, return_date, user_obj
     return locked_ret
 
 
+def _auto_allocate_invoice_return(locked_ret, original):
+    """تخصيص مرتجع الفاتورة تلقائياً على رصيد الأصلية المفتوح (min(قيمة المرتجع، المتبقّي))."""
+    from .models import PurchaseInvoice, PurchaseReturnAllocation
+
+    if (
+        locked_ret.return_mode != PurchaseInvoice.RETURN_MODE_INVOICE
+        or not locked_ret.original_invoice_id
+        or original is None
+    ):
+        return None
+    if locked_ret.original_invoice_id != original.id:
+        raise ValidationError("المرتجع لا يتبع الفاتورة الأصلية المحدّدة.")
+    if locked_ret.tenant_id != original.tenant_id:
+        raise ValidationError("شركة المرتجع لا تطابق شركة الفاتورة الأصلية.")
+    if locked_ret.partner_id != original.partner_id:
+        raise ValidationError("مورد المرتجع لا يطابق مورد الفاتورة الأصلية.")
+    if not original.is_posted or original.is_return:
+        raise ValidationError("الفاتورة الأصلية غير صالحة لتخصيص المرتجع.")
+    if locked_ret.currency_id != original.currency_id:
+        raise ValidationError("عملة المرتجع لا تطابق عملة الفاتورة الأصلية.")
+
+    original._payment_summary_cache = None
+    remaining = Decimal(
+        str(purchase_invoice_payment_summary(original)["remaining_balance"])
+    ).quantize(DEC)
+    ret_total = Decimal(str(locked_ret.grand_total or 0)).quantize(DEC)
+    amount = min(ret_total, remaining).quantize(DEC)
+    if amount <= Decimal("0.00"):
+        return None
+
+    rate = _invoice_effective_exchange_rate(original)
+    amount_base = (amount * rate).quantize(DEC, rounding=ROUND_HALF_UP)
+    alloc = PurchaseReturnAllocation.objects.create(
+        tenant_id=original.tenant_id,
+        purchase_return=locked_ret,
+        invoice=original,
+        amount=amount,
+        amount_base=amount_base,
+    )
+    original._payment_summary_cache = None
+    logger.info(
+        "Purchase return auto-allocated: PURCHASE_RETURN:%s PURCHASE_INVOICE:%s amount=%s amount_base=%s",
+        locked_ret.id, original.id, amount, amount_base,
+    )
+    return alloc
+
+
 def _post_invoice_mode_return(invoice, *, user=None):
     """ترحيل مرتجع فاتورة (`return_mode='invoice'`) — مع إخراج تلقائي عند الحاجة.
 
@@ -5553,6 +5691,7 @@ def _post_invoice_mode_return(invoice, *, user=None):
         locked_ret.save(update_fields=[
             'subtotal', 'tax_amount', 'grand_total', 'is_posted', 'journal', 'status',
         ])
+        _auto_allocate_invoice_return(locked_ret, original)
         invoice.subtotal = locked_ret.subtotal
         invoice.tax_amount = locked_ret.tax_amount
         invoice.grand_total = locked_ret.grand_total
@@ -5572,7 +5711,8 @@ def unpost_purchase_return(invoice, *, user=None) -> dict:
     from accounting.services import assert_dates_open_for_unpost, unpost_document
     from logistics import purchase_return_basis as prb
     from logistics.domain.goods_returns import _void_goods_return_core
-    from .models import GoodsReturn, PurchaseInvoice
+    from sales.models import CustomerPayment, PartyRefundAllocation
+    from .models import GoodsReturn, PurchaseInvoice, PurchaseReturnAllocation
 
     user_obj = user if user and not getattr(user, 'is_anonymous', False) else None
 
@@ -5600,6 +5740,51 @@ def unpost_purchase_return(invoice, *, user=None) -> dict:
                     )
 
         guard_purchase_invoice_payments_before_unpost(locked_ret)
+
+        refund_rows = list(
+            PartyRefundAllocation.objects.select_for_update()
+            .filter(tenant_id=locked_ret.tenant_id, source_purchase_return=locked_ret)
+            .order_by('id')
+        )
+        refund_ids = [r.refund_id for r in refund_rows]
+        locked_refunds = (
+            list(
+                CustomerPayment.objects.select_for_update()
+                .filter(tenant_id=locked_ret.tenant_id, id__in=refund_ids)
+                .order_by('id')
+            )
+            if refund_ids else []
+        )
+        posted_refund_ids = [r.id for r in locked_refunds if r.is_posted]
+        other_alloc_qs = PurchaseReturnAllocation.objects.select_for_update().filter(
+            tenant_id=locked_ret.tenant_id,
+            purchase_return=locked_ret,
+        )
+        if locked_ret.original_invoice_id is not None:
+            other_alloc_qs = other_alloc_qs.exclude(invoice_id=locked_ret.original_invoice_id)
+        other_invoice_ids = list(other_alloc_qs.order_by('id').values_list('invoice_id', flat=True))
+
+        blockers: list[str] = []
+        if posted_refund_ids:
+            refund_nums = "، ".join(f"#{rid}" for rid in posted_refund_ids)
+            blockers.append(f"احذف الاسترداد {refund_nums} أولاً.")
+        if other_invoice_ids:
+            other_numbers = list(
+                PurchaseInvoice.objects.filter(
+                    tenant_id=locked_ret.tenant_id,
+                    pk__in=other_invoice_ids,
+                )
+                .order_by('id')
+                .values_list('invoice_number', flat=True)
+            )
+            inv_nums = "، ".join(other_numbers)
+            blockers.append(f"احذف تخصيص المرتجع على الفاتورة {inv_nums} أولاً.")
+        if blockers:
+            logger.warning(
+                "Purchase return unpost blocked: PURCHASE_RETURN:%s refunds=%s other_allocs=%s",
+                locked_ret.id, posted_refund_ids, other_invoice_ids,
+            )
+            raise ValidationError(" ".join(blockers))
 
         if not locked_ret.journal_id and locked_ret.invoice_date:
             assert_dates_open_for_unpost(
@@ -5673,6 +5858,20 @@ def unpost_purchase_return(invoice, *, user=None) -> dict:
         locked_ret.journal = None
         locked_ret.status = 'draft'
         locked_ret.save(update_fields=['is_posted', 'journal', 'status'])
+
+        if locked_ret.original_invoice_id is not None:
+            deleted_count, _ = PurchaseReturnAllocation.objects.filter(
+                tenant_id=locked_ret.tenant_id,
+                purchase_return=locked_ret,
+                invoice_id=locked_ret.original_invoice_id,
+            ).delete()
+            if original is not None:
+                original._payment_summary_cache = None
+            if deleted_count:
+                logger.info(
+                    "Purchase return auto-allocation deleted on unpost: PURCHASE_RETURN:%s PURCHASE_INVOICE:%s",
+                    locked_ret.id, locked_ret.original_invoice_id,
+                )
 
         # 2) ثانياً: إلغاء مرتجعات الإرسالية التلقائية المرتبطة (بحالة posted) عبر المسار الداخلي
         auto_grrs = list(

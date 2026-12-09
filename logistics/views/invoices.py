@@ -254,6 +254,11 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                         'currency', 'cash_or_bank_account', 'journal',
                     ),
                 ),
+                'purchase_return_allocations__purchase_return',
+                'return_allocations',
+                'refunds__refund',
+                'return_invoices__return_allocations',
+                'return_invoices__refunds__refund',
             )
         tenant = self._get_tenant()
         if tenant:
