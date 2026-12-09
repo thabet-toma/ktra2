@@ -8,7 +8,9 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from accounting.models import Account
+from partners.models import Partner
 from sales.models import SupplierPayment, SupplierPaymentAllocation
+from core.api_defaults import TenantScopedPrimaryKeyRelatedField
 from core.payments import (
     apply_default_cash_account,
     document_partner_balance_summary,
@@ -123,6 +125,41 @@ logger = logging.getLogger("logistics.serializers")
 
 class LocalShipmentSerializer(serializers.ModelSerializer):
     """شحن محلي — بين التخليص الجمركي وفاتورة المشتريات."""
+
+    clearance = TenantScopedPrimaryKeyRelatedField(
+        queryset=LogisticsClearance.objects.all(),
+        required=False,
+        allow_null=True,
+        help_text='التخليص الجمركي المصدر — اختياري إن كانت البضاعة خارج دورة الاستيراد',
+    )
+    shipment = TenantScopedPrimaryKeyRelatedField(
+        queryset=LogisticsShipment.objects.all(),
+        required=False,
+        allow_null=True,
+        help_text='الشحنة الدولية المرتبطة — يُملأ من التخليص تلقائياً',
+    )
+    carrier = TenantScopedPrimaryKeyRelatedField(
+        queryset=Partner.objects.all(),
+        help_text='الناقل المحلي (شركة النقل أو السائق)',
+    )
+    expense_account = TenantScopedPrimaryKeyRelatedField(
+        queryset=Account.objects.all(),
+        required=False,
+        allow_null=True,
+        help_text='حساب مصروف الشحن (مثلاً 5301 أو 5310 شحن محلي)',
+    )
+    cash_or_bank_account = TenantScopedPrimaryKeyRelatedField(
+        queryset=Account.objects.all(),
+        required=False,
+        allow_null=True,
+        help_text='الصندوق أو البنك (في الدفع النقدي)',
+    )
+    purchase_invoice = TenantScopedPrimaryKeyRelatedField(
+        queryset=PurchaseInvoice.objects.all(),
+        required=False,
+        allow_null=True,
+        help_text='الفاتورة التي نُقلت تكلفتها إليها (عند الاستيراد)',
+    )
 
     carrier_name = serializers.CharField(source='carrier.name', read_only=True)
     clearance_number = serializers.CharField(
