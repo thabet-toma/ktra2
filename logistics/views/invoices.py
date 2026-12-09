@@ -605,6 +605,7 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
         }, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=['post'], url_path='returns')
+    @requires_perm('purchase.invoice.create')
     def create_return(self, request):
         """مرتجع شراء: إنشاء فاتورة إرجاع للمورد كمسودة (بلا ترحيل).
 

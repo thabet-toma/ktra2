@@ -1548,6 +1548,7 @@ class DeliveryOrderViewSet(OptimisticConcurrencyMixin, viewsets.ModelViewSet):
 class CustomerPaymentViewSet(OptimisticConcurrencyMixin, PostedTextEditMixin, viewsets.ModelViewSet):
     # المرحَّل: ملاحظته وحدها تُعدَّل — وأوّل وصف قيده يتبعها (`customer_payment_note_text`).
     posted_text_entity_type = "customer_payment"
+    posted_text_perm = "sales.payment.create"
 
     def posted_text_label(self, instance) -> str:
         return getattr(instance, "payment_number", "") or f"#{instance.pk}"
@@ -1657,6 +1658,7 @@ class CustomerPaymentViewSet(OptimisticConcurrencyMixin, PostedTextEditMixin, vi
                     e, document_label="سند القبض")
 
     def perform_update(self, serializer):
+        require_perm(self.request, "sales.payment.create")
         payment = serializer.save()
         log_activity(
             action="update", entity_type="customer_payment", entity_id=payment.id,
@@ -1668,6 +1670,7 @@ class CustomerPaymentViewSet(OptimisticConcurrencyMixin, PostedTextEditMixin, vi
         drop_approval_if_changed(payment, request=self.request)
 
     def destroy(self, request, *args, **kwargs):
+        require_perm(request, "sales.payment.create")
         payment = self.get_object()
         payment_id, partner_id = payment.id, payment.partner_id
         # T-ARINT: حذف سند مرحّل كان يترك قيوده (دائن ذمم العميل) يتيمة وفواتيره
@@ -1749,6 +1752,7 @@ class CustomerPaymentViewSet(OptimisticConcurrencyMixin, PostedTextEditMixin, vi
         return _customer_approval_action(self, request, perm="sales.payment.create")
 
     @action(detail=True, methods=["post"], url_path="allocate")
+    @requires_perm("sales.payment.create")
     def allocate(self, request, pk=None):
         """T-ONACC: توزيع سند قبض على فواتير — يعمل قبل الترحيل وبعده.
 
@@ -1771,6 +1775,7 @@ class CustomerPaymentViewSet(OptimisticConcurrencyMixin, PostedTextEditMixin, vi
         return Response(CustomerPaymentSerializer(payment).data)
 
     @action(detail=True, methods=["post"], url_path="deallocate")
+    @requires_perm("sales.payment.create")
     def deallocate(self, request, pk=None):
         """A1-3: فكّ توزيعٍ واحد عن فاتورته — المبلغ يعود «على الحساب» بلا قيد.
 

@@ -117,6 +117,7 @@ class SupplierPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
     # المرحَّل: ملاحظته وحدها تُعدَّل (`core.posted_text`) — كان التعديل بلا حارسٍ يغيّر مبلغه
     # وقيدُه كما هو. وصف قيده لا يحمل الملاحظة.
     posted_text_entity_type = 'supplier_payment'
+    posted_text_perm = 'purchase.payment.create'
 
     def get_queryset(self):
         qs = SupplierPayment.objects.all().select_related(
@@ -142,6 +143,7 @@ class SupplierPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
         return qs
 
     def perform_create(self, serializer):
+        require_perm(self.request, 'purchase.payment.create')
         tenant = get_tenant(self.request)
         # T-AUTOPOST: القرار قبل الحفظ — رفض الراية الصريحة بلا صلاحية لا يترك سنداً.
         from core.payments import describe_auto_post_failure, should_auto_post_payment
@@ -191,6 +193,7 @@ class SupplierPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
         return Response(data, status=status.HTTP_201_CREATED, headers=headers)
 
     def perform_update(self, serializer):
+        require_perm(self.request, 'purchase.payment.create')
         payment = serializer.save()
         log_activity(
             action='update', entity_type='supplier_payment', entity_id=payment.id,
@@ -199,6 +202,7 @@ class SupplierPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
         )
 
     def destroy(self, request, *args, **kwargs):
+        require_perm(request, 'purchase.payment.create')
         payment = self.get_object()
         payment_id, partner_id = payment.id, payment.partner_id
         # T-ARINT (مرآة المورد): حذف سند مرحّل كان يترك قيوده (مدين ذمم المورد)
@@ -252,6 +256,7 @@ class SupplierPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
         })
 
     @action(detail=True, methods=['post'], url_path='allocate')
+    @requires_perm('purchase.payment.create')
     def allocate(self, request, pk=None):
         """T-ONACC: توزيع سند صرف على فواتير شراء — يعمل قبل الترحيل وبعده.
 
@@ -274,6 +279,7 @@ class SupplierPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
         return Response(SupplierPaymentSerializer(payment).data)
 
     @action(detail=True, methods=['post'], url_path='deallocate')
+    @requires_perm('purchase.payment.create')
     def deallocate(self, request, pk=None):
         """A1-3: فكّ توزيعٍ واحد عن فاتورة الشراء — مرآة نظيره في سند القبض.
 
@@ -352,6 +358,7 @@ class SupplierPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
         return Response({'allocations': suggest_accrual_fifo(tenant.TenantID, partner_id, amount)})
 
     @action(detail=True, methods=['post'], url_path='allocate-accruals')
+    @requires_perm('purchase.payment.create')
     def allocate_accruals(self, request, pk=None):
         """توزيع سند مرحَّل على مستحقّات لوجستية — ربطٌ بلا قيد.
 
@@ -373,6 +380,7 @@ class SupplierPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
         return Response(SupplierPaymentSerializer(payment).data)
 
     @action(detail=True, methods=['post'], url_path='deallocate-accrual')
+    @requires_perm('purchase.payment.create')
     def deallocate_accrual(self, request, pk=None):
         """فكّ توزيعٍ واحد عن مستحقٍّ لوجستي — المبلغ يعود «تحت الحساب»."""
         from logistics.domain.party_accruals import deallocate_voucher_accrual
