@@ -366,6 +366,25 @@ def basis_matches_journal(
     return True, ""
 
 
+def find_international_supplier_credit_line(invoice: PurchaseInvoice) -> dict | None:
+    """يعيد آخر سطر دائن للمورد في قيد الفاتورة الدولية (`base_credit`, `amount_currency`, `currency_code`)."""
+    linked_account_id = invoice.partner.linked_account_id if invoice.partner_id else None
+    if not invoice.journal_id or not invoice.partner_id or not linked_account_id:
+        return None
+    return (
+        JournalLine.objects.filter(
+            tenant_id=invoice.tenant_id,
+            journal_id=invoice.journal_id,
+            partner_id=invoice.partner_id,
+            account_id=linked_account_id,
+            credit__gt=0,
+        )
+        .order_by("-id")
+        .values("base_credit", "amount_currency", "currency_code")
+        .first()
+    )
+
+
 def _compute_international_supplier_shares(
     invoice: PurchaseInvoice,
     items: list[PurchaseInvoiceItem],
@@ -376,21 +395,7 @@ def _compute_international_supplier_shares(
     if invoice.invoice_type != PurchaseInvoice.INVOICE_TYPE_INTERNATIONAL:
         return empty, list(empty)
 
-    linked_account_id = invoice.partner.linked_account_id if invoice.partner_id else None
-    supplier_row = None
-    if invoice.partner_id and linked_account_id:
-        supplier_row = (
-            JournalLine.objects.filter(
-                tenant_id=invoice.tenant_id,
-                journal_id=invoice.journal_id,
-                partner_id=invoice.partner_id,
-                account_id=linked_account_id,
-                credit__gt=0,
-            )
-            .order_by("-id")
-            .values("base_credit", "amount_currency")
-            .first()
-        )
+    supplier_row = find_international_supplier_credit_line(invoice)
     if supplier_row is None or _q2(supplier_row["base_credit"]) <= ZERO:
         logger.warning(
             "PURCHASE_INVOICE:%s تعذّر تحديد سطر المورد لتجميد حصّة البنود.",

@@ -4,7 +4,8 @@
 ووسيط الاستلام (2110) وفروق العملة والاستثناءات قبل ترحيل أيّ بنية جديدة:
   S1: أعداد PRET (مرحّل / مسودّة، بأصل / حرّ).
   S2: دائن المخزون في قيد `PURCHASE_RETURN` مقابل كلفة حركات `RETURN_OUT`.
-  S3: الحصة المنزاحة من المرتجعات الدولية نحو 1104 مقابل الرصيد المفتوح في 2110.
+  S3: الحصة المنزاحة من المرتجعات الدولية **القديمة** (`legacy_combined`) وحدها نحو 1104
+      مقابل الرصيد المفتوح في 2110 (مرتجع الفاتورة الدولي `return_mode='invoice'` لا يُنتج هذا الانزياح).
   S4: فواتير أصلية بلا مدين 2110 ولها كمية غير مستلمة ومرتجع مرحّل.
   S5: المرتجعات المحلية بعملة أجنبية التي تحوّلت مرّتين قبل إصلاح B1.
   S6: استثناءات الإسناد الخلفي لكل زوج (فاتورة أصلية، منتج).
@@ -213,7 +214,7 @@ class Command(BaseCommand):
         )
         m.s3_count = len(s3_rows)
         self.stdout.write(
-            f"  S3: دولية مرحّلة={intl_total} · فواتير_متأثرة={m.s3_count} · "
+            f"  S3: دولية قديمة (legacy_combined) مرحّلة={intl_total} · فواتير_متأثرة={m.s3_count} · "
             f"سعر≠1={m.s3_rate_ne1} · "
             f"مؤكّد={_fmt(m.s3_confirmed)} · حدّ_أعلى={_fmt(m.s3_upper)}"
         )
@@ -440,7 +441,11 @@ class Command(BaseCommand):
     ):
         # المنزاح هنا يقع أيضاً ضمن فرق S2 للمرتجعات الدولية (دائن 1104 مقابل كلفة الحركة)؛
         # لكنهما حسابان مختلفان في S8 (1104 مقابل 2110) فلا ازدواج في أيّ مجموع.
-        intl = [r for r in posted_returns if self._is_international(r)]
+        intl = [
+            r for r in posted_returns
+            if r.return_mode == PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED
+            and self._is_international(r)
+        ]
         if not intl or gr_ir_acc is None:
             return len(intl), [], ZERO, ZERO, 0
 

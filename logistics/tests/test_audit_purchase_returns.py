@@ -1,6 +1,7 @@
 """اختبارات أمر القراءة فقط `audit_purchase_returns` (تذكرة PRET-M0-AUDIT)."""
 from decimal import Decimal
 from io import StringIO
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import User
@@ -109,6 +110,23 @@ def _create_legacy_return(tenant, *, original_invoice, partner, return_date, inv
         exchange_rate=original_invoice.exchange_rate,
     )
     ret.refresh_from_db()
+    return ret
+
+
+def _create_and_post_legacy_intl_return(
+    tenant, *, original_invoice, partner, return_date, invoice_number, lines,
+):
+    """يحاكي مرتجعاً دولياً قديماً (`legacy_combined`) على أصلٍ بوسيط 2110 لاختبارات S3 التاريخية."""
+    with patch("logistics.services._international_invoice_mode_eligible", return_value=False):
+        ret = create_purchase_return(
+            tenant,
+            original_invoice=original_invoice,
+            partner=partner,
+            return_date=return_date,
+            invoice_number=invoice_number,
+            lines=lines,
+        )
+        post_purchase_return(ret, user=None)
     return ret
 
 
@@ -338,16 +356,15 @@ def test_audit_purchase_returns_s3_unreceived_international_confirmed(env):
         qty=Decimal("10"), unit_cost_ils=Decimal("100"), receive_on_post=False,
     )
 
-    ret = create_purchase_return(
+    _create_and_post_legacy_intl_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-INT-UNRECV",
         lines=[{"product": product.id, "quantity": 3, "unit_price": 100}],
     )
-    post_purchase_return(ret, user=None)
 
     out = _run_audit(tenant=tenant.TenantID)
     s3 = _section_block(out, "S3:", "S4:")
-    assert "دولية مرحّلة=1 " in s3
+    assert "دولية قديمة (legacy_combined) مرحّلة=1 " in s3
     assert "فواتير_متأثرة=1 " in s3
     assert "سعر≠1=0 " in s3
     assert "مؤكّد=300.00 " in s3
@@ -374,16 +391,15 @@ def test_audit_purchase_returns_s3_fully_received_via_grn_not_listed(env):
         user=tenant._owner,
     )
 
-    ret = create_purchase_return(
+    _create_and_post_legacy_intl_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-INT-FULLGRN",
         lines=[{"product": product.id, "quantity": 3, "unit_price": 100}],
     )
-    post_purchase_return(ret, user=None)
 
     out = _run_audit(tenant=tenant.TenantID)
     s3 = _section_block(out, "S3:", "S4:")
-    assert "دولية مرحّلة=1 " in s3
+    assert "دولية قديمة (legacy_combined) مرحّلة=1 " in s3
     assert "فواتير_متأثرة=0 " in s3
     assert "مؤكّد=0.00 " in s3
     assert "حدّ_أعلى=0.00\n" in s3
@@ -405,16 +421,15 @@ def test_audit_purchase_returns_s3_partially_received_upper_bound(env):
         user=tenant._owner,
     )
 
-    ret = create_purchase_return(
+    _create_and_post_legacy_intl_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-INT-PARTIAL",
         lines=[{"product": product.id, "quantity": 7, "unit_price": 100}],
     )
-    post_purchase_return(ret, user=None)
 
     out = _run_audit(tenant=tenant.TenantID)
     s3 = _section_block(out, "S3:", "S4:")
-    assert "دولية مرحّلة=1 " in s3
+    assert "دولية قديمة (legacy_combined) مرحّلة=1 " in s3
     assert "فواتير_متأثرة=1 " in s3
     assert "مؤكّد=0.00 " in s3
     assert "حدّ_أعلى=600.00\n" in s3
@@ -714,12 +729,11 @@ def test_audit_purchase_returns_no_writes_and_s8_totals(env):
         tenant, supplier, product_s3, number="PI-S8-INT",
         qty=Decimal("4"), unit_cost_ils=Decimal("100"), receive_on_post=False,
     )
-    ret_s3 = create_purchase_return(
+    _create_and_post_legacy_intl_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-16",
         invoice_number="PRET-S8-S3",
         lines=[{"product": product_s3.id, "quantity": 2, "unit_price": 100}],
     )
-    post_purchase_return(ret_s3, user=None)
 
     # مرتجع S5 متضاعف (فائض أساس 999.00): يُستثنى من Σ S2 فيجب أن يظهر في سطر S8 مستقل.
     _fx_doubled_return(tenant, supplier, product, ap, inv, usd, number="PRET-S8-S5")
@@ -899,7 +913,7 @@ def test_audit_purchase_returns_s3_counts_only_returns_whose_original_is_interna
 
     out = _run_audit(tenant=tenant.TenantID)
     s3 = _section_block(out, "S3:", "S4:")
-    assert "دولية مرحّلة=0 " in s3
+    assert "دولية قديمة (legacy_combined) مرحّلة=0 " in s3
     assert "فواتير_متأثرة=0 " in s3
     s5 = _section_block(out, "S5:", "S6:")
     assert "العدد=1 " in s5
@@ -917,12 +931,11 @@ def test_audit_purchase_returns_s3_shipment_synced_receipt_is_upper_bound(env):
     # الحالية، فنصوغ أثره مباشرةً: `received_quantity` مضبوطة وبلا قيد PURCHASE_GRN و2110 مفتوح.
     orig.items.update(received_quantity=Decimal("10"))
 
-    ret = create_purchase_return(
+    _create_and_post_legacy_intl_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-INT-SYNCED",
         lines=[{"product": product.id, "quantity": 3, "unit_price": 100}],
     )
-    post_purchase_return(ret, user=None)
 
     out = _run_audit(tenant=tenant.TenantID)
     s3 = _section_block(out, "S3:", "S4:")
@@ -941,12 +954,11 @@ def test_audit_purchase_returns_s3_counts_originals_with_exchange_rate_not_one(e
         qty=Decimal("10"), unit_cost_ils=Decimal("100"), receive_on_post=False,
     )
     JournalHeader.objects.filter(pk=orig.journal_id).update(exchange_rate=Decimal("3.700000"))
-    ret = create_purchase_return(
+    _create_and_post_legacy_intl_return(
         tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
         invoice_number="PRET-INT-RATE",
         lines=[{"product": product.id, "quantity": 3, "unit_price": 100}],
     )
-    post_purchase_return(ret, user=None)
 
     out = _run_audit(tenant=tenant.TenantID)
     s3 = _section_block(out, "S3:", "S4:")
@@ -1116,3 +1128,27 @@ def test_audit_purchase_returns_closing_line_and_inventory_account_warning(env, 
     assert block.count("تحذير") == 1
     assert "حساب المخزون" in block
     assert warned.rstrip().endswith("تقرير فقط — لم يُكتب شيء في قاعدة البيانات.")
+
+
+def test_audit_purchase_returns_s3_excludes_invoice_mode_international_return(env):
+    tenant, supplier, product, _ap, _inv = env
+    orig = _post_international_via_api(
+        tenant, supplier, product, number="PI-INT-INVMODE",
+        qty=Decimal("10"), unit_cost_ils=Decimal("100"), receive_on_post=False,
+    )
+    orig_item = orig.items.get()
+
+    ret = create_purchase_return(
+        tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
+        invoice_number="PRET-INT-INVMODE",
+        lines=[{"return_of_item": orig_item.id, "quantity": 3}],
+    )
+    assert ret.return_mode == PurchaseInvoice.RETURN_MODE_INVOICE
+    post_purchase_return(ret, user=None)
+
+    out = _run_audit(tenant=tenant.TenantID)
+    s3 = _section_block(out, "S3:", "S4:")
+    assert "دولية قديمة (legacy_combined) مرحّلة=0 " in s3
+    assert "فواتير_متأثرة=0 " in s3
+    assert "مؤكّد=0.00 " in s3
+    assert "PI-INT-INVMODE" not in s3

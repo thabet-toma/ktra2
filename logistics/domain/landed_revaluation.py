@@ -381,6 +381,19 @@ def apply(snapshots: list[InvoiceSnapshot], *, adjust_date, user=None) -> list[I
     from tenants.models import Currency
 
     non_empty_snapshots = [s for s in snapshots if _plan_invoice(s, apply=False) is not None]
+    if non_empty_snapshots:
+        by_tenant: dict[int, list[int]] = {}
+        for snap in non_empty_snapshots:
+            by_tenant.setdefault(snap.tenant_id, []).append(snap.invoice_id)
+        for t_id in sorted(by_tenant):
+            pks = sorted(set(by_tenant[t_id]))
+            # قفلٌ لا قراءة: يمنع سباقاً مع ترحيل مرتجع الفاتورة (`_post_invoice_mode_return`
+            # يقفل الأصل أولاً) فلا يُعاد التقييم والمرتجع يُرحَّل على الأساس نفسه.
+            list(
+                PurchaseInvoice.objects.select_for_update()
+                .filter(tenant_id=t_id, pk__in=pks)
+                .order_by('pk')
+            )
     _assert_no_posted_invoice_returns(non_empty_snapshots)
 
     base_currency = (Currency.objects.filter(IsBaseCurrency=True).first()

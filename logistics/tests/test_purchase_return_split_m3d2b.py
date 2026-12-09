@@ -31,8 +31,8 @@ ALL_NINE_BASIS_FIELDS = (
 SEVEN_BASIS_FIELDS = ALL_NINE_BASIS_FIELDS[:7]
 
 
-class InternationalSupplierShareBasisTest(_AccrualAdjustBase):
-    """اختبارات تجميد حصّة المورد لكل بند على الفاتورة الدولية ومسحها عند الإلغاء."""
+class _TwoItemInternationalMixin:
+    """مساعد مشترك لبناء صفقة بصنفين وقراءة أسطر المورد من قيد الفاتورة."""
 
     def _prepare_two_item_deal(self):
         product2 = Product.objects.create(
@@ -64,6 +64,10 @@ class InternationalSupplierShareBasisTest(_AccrualAdjustBase):
                 credit__gt=0,
             ).order_by("id")
         )
+
+
+class InternationalSupplierShareBasisTest(_TwoItemInternationalMixin, _AccrualAdjustBase):
+    """اختبارات تجميد حصّة المورد لكل بند على الفاتورة الدولية ومسحها عند الإلغاء."""
 
     def test_01_international_two_items_supplier_base_sums_to_supplier_line(self):
         self._prepare_two_item_deal()
