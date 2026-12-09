@@ -6,9 +6,12 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
 
 from accounting.models import Account
-from sales.models import SupplierPayment, SupplierPaymentAllocation
+from partners.models import Partner
+from sales.models import SupplierPayment, SupplierPaymentAllocation, VatStatement
+from core.api_defaults import TenantScopedPrimaryKeyRelatedField
 from core.payments import (
     apply_default_cash_account,
     document_partner_balance_summary,
@@ -171,6 +174,22 @@ class ClearanceItemTypeSerializer(serializers.ModelSerializer):
         return value
 
 class LogisticsClearanceSerializer(serializers.ModelSerializer):
+    shipment = TenantScopedPrimaryKeyRelatedField(
+        queryset=LogisticsShipment.objects.all(),
+        validators=[
+            UniqueValidator(
+                queryset=LogisticsClearance.objects.all(),
+                message="لهذه الشحنة تخليصٌ جمركي مسجَّل مسبقاً.",
+            )
+        ],
+    )
+    customs_broker = TenantScopedPrimaryKeyRelatedField(
+        queryset=Partner.objects.all(), required=False, allow_null=True,
+    )
+    vat_statement = TenantScopedPrimaryKeyRelatedField(
+        queryset=VatStatement.objects.all(), required=False, allow_null=True,
+        help_text="كشف الضريبة",
+    )
     broker_name = serializers.CharField(source="customs_broker.name", read_only=True)
     shipment_number = serializers.CharField(
         source="shipment.shipment_number", read_only=True
@@ -196,7 +215,7 @@ class LogisticsClearanceSerializer(serializers.ModelSerializer):
     class Meta:
         model = LogisticsClearance
         fields = "__all__"
-        read_only_fields = ["id", "tenant"]
+        read_only_fields = ["id", "tenant", "journal"]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

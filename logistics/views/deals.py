@@ -366,7 +366,9 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
         data = request.data.copy()
         data['deal'] = deal.id
 
-        serializer = LogisticsDealItemSerializer(data=data)
+        serializer = LogisticsDealItemSerializer(
+            data=data, context=self.get_serializer_context()
+        )
         if serializer.is_valid():
             serializer.save(deal=deal)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -379,7 +381,7 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
         'amount', 'amount_local', 'usd_to_ils', 'transfer_cost',
         'percentage', 'payment_number', 'bank_account',
     })
-    _PAYMENT_PROTECTED_KEYS = ('id', 'deal', 'shipment', 'is_posted', 'journal')
+    _PAYMENT_PROTECTED_KEYS = ('id', 'tenant', 'deal', 'shipment', 'is_posted', 'journal')
 
     def _deal_payments_cap_error(self, deal, new_amount, exclude_payment_pk=None):
         """الدفع الزائد للمورد مسموح — الفائض دفعة مقدمة تجعله مديناً لنا.
@@ -411,7 +413,9 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
             k: v for k, v in request.data.items()
             if k not in self._PAYMENT_PROTECTED_KEYS
         }
-        serializer = LogisticsPaymentSerializer(data=data)
+        serializer = LogisticsPaymentSerializer(
+            data=data, context=self.get_serializer_context()
+        )
         serializer.is_valid(raise_exception=True)
 
         cap_err = self._deal_payments_cap_error(
@@ -464,7 +468,9 @@ class LogisticsDealViewSet(PagePartnerBalanceMixin, BaseTenantViewSet):
             k: v for k, v in request.data.items()
             if k not in self._PAYMENT_PROTECTED_KEYS
         }
-        serializer = LogisticsPaymentSerializer(payment, data=data, partial=True)
+        serializer = LogisticsPaymentSerializer(
+            payment, data=data, partial=True, context=self.get_serializer_context()
+        )
         serializer.is_valid(raise_exception=True)
 
         archive_rate_edit = False
@@ -1135,7 +1141,7 @@ class LogisticsPaymentViewSet(PostedTextEditMixin, BaseTenantViewSet):
         from core.payments import PaymentContext, validate_payment
         from rest_framework.exceptions import ValidationError as DRFValidationError
         with transaction.atomic():
-            payment = serializer.save()
+            payment = serializer.save(tenant=get_tenant(self.request))
             ctx = PaymentContext.from_deal_payment(payment)
             errors = validate_payment(ctx)
             if errors:

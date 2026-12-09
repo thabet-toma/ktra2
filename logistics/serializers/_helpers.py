@@ -254,7 +254,7 @@ def _sync_shipment_agent_payments(shipment, payments_data):
         if pay_instance:
             matched_pks.add(pay_instance.pk)
             for attr, value in payment_data.items():
-                if attr in ("id", "deal", "shipment"):
+                if attr in ("id", "tenant", "deal", "shipment"):
                     continue
                 if not pay_instance.is_posted or attr == "notes":
                     setattr(pay_instance, attr, value)
@@ -266,7 +266,7 @@ def _sync_shipment_agent_payments(shipment, payments_data):
             create_data = {
                 k: v
                 for k, v in payment_data.items()
-                if k not in ("id", "deal", "shipment")
+                if k not in ("id", "tenant", "deal", "shipment")
             }
             pn_c = create_data.get("payment_number")
             if pn_c is not None:
@@ -282,7 +282,7 @@ def _sync_shipment_agent_payments(shipment, payments_data):
                         }
                     )
             new_pay = LogisticsPayment.objects.create(
-                shipment=shipment, deal=None, **create_data
+                tenant_id=shipment.tenant_id, shipment=shipment, deal=None, **create_data
             )
             logger.info(
                 'shipment agent payment created shipment=%s payment=%s amount=%s',

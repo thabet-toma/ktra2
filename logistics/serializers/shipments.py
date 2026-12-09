@@ -8,7 +8,9 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from accounting.models import Account
-from sales.models import SupplierPayment, SupplierPaymentAllocation
+from partners.models import Partner
+from sales.models import SupplierPayment, SupplierPaymentAllocation, VatStatement
+from core.api_defaults import TenantScopedPrimaryKeyRelatedField
 from core.payments import (
     apply_default_cash_account,
     document_partner_balance_summary,
@@ -127,6 +129,13 @@ from .deals import LogisticsDealShipmentSummarySerializer, LogisticsPaymentSeria
 
 class LogisticsShipmentSerializer(serializers.ModelSerializer):
     shipment_number = serializers.CharField(required=False, allow_blank=True)
+    shipping_agent = TenantScopedPrimaryKeyRelatedField(
+        queryset=Partner.objects.all(), required=False, allow_null=True,
+    )
+    vat_statement = TenantScopedPrimaryKeyRelatedField(
+        queryset=VatStatement.objects.all(), required=False, allow_null=True,
+        help_text="كشف الضريبة",
+    )
     # «SH-0017 — شحنة رقع» من `LogisticsShipment.display_label` — الواجهة لا تحسبه.
     shipment_label = serializers.CharField(source='display_label', read_only=True)
     # الاسم وحده لعمود «اسم الشحنة» — `shipment_name` أو المشتقّ من الصفقات/المورد.
@@ -170,7 +179,7 @@ class LogisticsShipmentSerializer(serializers.ModelSerializer):
         # شاشة الشحنة تُرسل النموذج كاملاً عند «تخزين»، فلو بقيت قابلة للكتابة
         # لمسح أي حفظ لاحق قيدَ الاستحقاق من السجل بينما القيد باقٍ في اليومية.
         read_only_fields = [
-            "id", "tenant",
+            "id", "tenant", "transit_journal",
             "freight_is_posted", "freight_journal", "freight_exchange_rate",
         ]
 

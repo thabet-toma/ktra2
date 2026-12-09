@@ -14,6 +14,7 @@ from core.payments import (
     document_partner_balance_summary,
     document_payment_summary,
 )
+from core.api_defaults import TenantScopedPrimaryKeyRelatedField
 from core.tenant_utils import get_tenant
 
 from logistics.services import purchase_invoice_payment_summary
@@ -127,11 +128,20 @@ from ._helpers import _apply_lines_subtotal_and_grand_total, _to_decimal
 class LogisticsPaymentSerializer(serializers.ModelSerializer):
     journal_id_display = serializers.IntegerField(source='journal.id', read_only=True)
     shipment_label = serializers.CharField(source='shipment.display_label', read_only=True, default=None)
-    
+    deal = TenantScopedPrimaryKeyRelatedField(
+        queryset=LogisticsDeal.objects.all(), required=False, allow_null=True,
+    )
+    shipment = TenantScopedPrimaryKeyRelatedField(
+        queryset=LogisticsShipment.objects.all(), required=False, allow_null=True,
+    )
+    bank_account = TenantScopedPrimaryKeyRelatedField(
+        queryset=Account.objects.all(), required=False, allow_null=True,
+    )
+
     class Meta:
         model = LogisticsPayment
         fields = '__all__'
-        read_only_fields = ['id', 'created_at', 'is_posted', 'journal']
+        read_only_fields = ['id', 'tenant', 'created_at', 'is_posted', 'journal']
 
 def quotation_already_claimed_message(quotation, deal):
     """رسالة «العرض محجوز» الواحدة — يشترك فيها تحقّق الـserializer وحارس القفل.
@@ -146,6 +156,7 @@ def quotation_already_claimed_message(quotation, deal):
 
 
 class LogisticsDealItemSerializer(serializers.ModelSerializer):
+    product = TenantScopedPrimaryKeyRelatedField(queryset=Product.objects.all())
     product_name = serializers.CharField(source='product.name_ar', read_only=True)
     total_price = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True)
     image_urls = serializers.SerializerMethodField()
