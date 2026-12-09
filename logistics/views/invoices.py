@@ -560,6 +560,7 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
         })
 
     @action(detail=True, methods=['post'], url_path='receive')
+    @requires_perm('purchase.invoice.post')
     def receive(self, request, pk=None):
         """استلام بضاعة فاتورة شراء إلى المخزن (انعكاس على المستودع + قيد).
 
@@ -886,6 +887,7 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
         return Response(data)
 
     @action(detail=False, methods=['post'], url_path='recalculate-landed-cost')
+    @requires_perm('purchase.invoice.post')
     def recalculate_landed_cost(self, request):
         """إعادة حساب تكلفة الاستيراد مع حفظ حالة المسودة وإعادة ترحيل المرحّل."""
         tenant = self._get_tenant()

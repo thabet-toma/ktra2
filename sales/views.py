@@ -580,6 +580,7 @@ class SalesInvoiceViewSet(
         })
 
     @action(detail=True, methods=["post"], url_path="duplicate")
+    @requires_perm("sales.invoice.create")
     def duplicate_invoice(self, request, pk=None):
         """نسخ فاتورة كمسودة جديدة (نفس الأسطر والعميل)."""
         src = self.get_object()
@@ -1999,6 +2000,7 @@ class CustomerPriceListViewSet(viewsets.ViewSet):
         return Response(rows)
 
     @action(detail=False, methods=["put", "post"], url_path="save")
+    @requires_perm("sales.quotation.manage")
     def save(self, request):
         tenant = get_tenant(request)
         if not tenant:
@@ -2160,13 +2162,19 @@ class SalesQuotationViewSet(viewsets.ModelViewSet):
         return qs.order_by("-quotation_date", "-id")
 
     def perform_create(self, serializer):
+        require_perm(self.request, "sales.quotation.manage")
         tenant = get_tenant(self.request)
         if not tenant:
             raise DRFValidationError({"tenant": "لا يوجد شركة محددة لهذا الطلب."})
         serializer.save(tenant=tenant, created_by=self.request.user)
 
+    def perform_update(self, serializer):
+        require_perm(self.request, "sales.quotation.manage")
+        super().perform_update(serializer)
+
     def destroy(self, request, *args, **kwargs):
         """T-ORDERS: الحذف خلف إعداد الشركة — «إلغاء» هو المسار الافتراضي."""
+        require_perm(request, "sales.quotation.manage")
         quotation = self.get_object()
         if not document_delete_allowed(quotation.tenant_id):
             return Response(
@@ -2176,10 +2184,13 @@ class SalesQuotationViewSet(viewsets.ModelViewSet):
         return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["post"], url_path="convert")
+    @requires_perm("sales.quotation.manage")
     def convert(self, request, pk=None):
         """تحويل العرض — `target=invoice` (افتراضي) أو `target=order` (طلبية)."""
-        quotation = self.get_object()
         target = (request.data.get("target") or "invoice").strip()
+        if target != "order":
+            require_perm(request, "sales.invoice.create")
+        quotation = self.get_object()
         try:
             if target == "order":
                 order = convert_quotation_to_order(quotation, user=request.user)
@@ -2212,6 +2223,7 @@ class SalesQuotationViewSet(viewsets.ModelViewSet):
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=["post"], url_path="cancel")
+    @requires_perm("sales.quotation.manage")
     def cancel(self, request, pk=None):
         """إلغاء العرض — بديل الحذف، يُبقي المستند وسجلّه."""
         quotation = self.get_object()
@@ -2263,13 +2275,19 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         return qs.prefetch_related("lines__product").order_by("-order_date", "-id")
 
     def perform_create(self, serializer):
+        require_perm(self.request, "sales.quotation.manage")
         tenant = get_tenant(self.request)
         if not tenant:
             raise DRFValidationError({"tenant": "لا يوجد شركة محددة لهذا الطلب."})
         order = serializer.save(tenant=tenant, created_by=self.request.user)
         log_order_activity(order, action="create", description="إنشاء طلبية", user=self.request.user)
 
+    def perform_update(self, serializer):
+        require_perm(self.request, "sales.quotation.manage")
+        super().perform_update(serializer)
+
     def destroy(self, request, *args, **kwargs):
+        require_perm(request, "sales.quotation.manage")
         order = self.get_object()
         if not document_delete_allowed(order.tenant_id):
             return Response(
@@ -2285,6 +2303,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["post"], url_path="confirm")
+    @requires_perm("sales.quotation.manage")
     def confirm(self, request, pk=None):
         """تأكيد الطلبية — يبدأ الحجز حتى `reserved_until`."""
         order = self.get_object()
@@ -2295,6 +2314,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         return Response(SalesOrderSerializer(order).data)
 
     @action(detail=True, methods=["post"], url_path="cancel")
+    @requires_perm("sales.quotation.manage")
     def cancel(self, request, pk=None):
         order = self.get_object()
         try:
@@ -2306,6 +2326,8 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         return Response(SalesOrderSerializer(order).data)
 
     @action(detail=True, methods=["post"], url_path="convert")
+    @requires_perm("sales.quotation.manage")
+    @requires_perm("sales.invoice.create")
     def convert(self, request, pk=None):
         """تحويل الطلبية إلى فاتورة بيع (مسودة) — ينهي الحجز."""
         order = self.get_object()
@@ -2319,6 +2341,9 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         })
 
     @action(detail=True, methods=["post"], url_path="deposit")
+    @requires_perm("sales.quotation.manage")
+    @requires_perm("sales.payment.create")
+    @requires_perm("sales.payment.post")
     def deposit(self, request, pk=None):
         """تسجيل عربون — سند قبض مرحَّل «على الحساب» مربوط بالطلبية."""
         order = self.get_object()
