@@ -5746,6 +5746,19 @@ def unpost_purchase_return(invoice, *, user=None) -> dict:
     user_obj = user if user and not getattr(user, 'is_anonymous', False) else None
 
     with transaction.atomic():
+        # ترتيب الأقفال العامّ: سند الاسترداد CustomerPayment ← PurchaseInvoice (الأصل ثم المرتجع)
+        pre_refund_ids = sorted(set(
+            PartyRefundAllocation.objects
+            .filter(tenant_id=invoice.tenant_id, source_purchase_return_id=invoice.pk)
+            .values_list('refund_id', flat=True)
+        ))
+        if pre_refund_ids:
+            list(
+                CustomerPayment.objects.select_for_update()
+                .filter(tenant_id=invoice.tenant_id, id__in=pre_refund_ids)
+                .order_by('id')
+            )
+
         original, orig_items_by_id, locked_ret = _lock_invoice_return_context(
             tenant_id=invoice.tenant_id,
             original_id=invoice.original_invoice_id,
@@ -5775,16 +5788,7 @@ def unpost_purchase_return(invoice, *, user=None) -> dict:
             .filter(tenant_id=locked_ret.tenant_id, source_purchase_return=locked_ret)
             .order_by('id')
         )
-        refund_ids = [r.refund_id for r in refund_rows]
-        locked_refunds = (
-            list(
-                CustomerPayment.objects.select_for_update()
-                .filter(tenant_id=locked_ret.tenant_id, id__in=refund_ids)
-                .order_by('id')
-            )
-            if refund_ids else []
-        )
-        posted_refund_ids = [r.id for r in locked_refunds if r.is_posted]
+        blocking_refund_ids = sorted({r.refund_id for r in refund_rows})
         other_alloc_qs = PurchaseReturnAllocation.objects.select_for_update().filter(
             tenant_id=locked_ret.tenant_id,
             purchase_return=locked_ret,
@@ -5794,8 +5798,8 @@ def unpost_purchase_return(invoice, *, user=None) -> dict:
         other_invoice_ids = list(other_alloc_qs.order_by('id').values_list('invoice_id', flat=True))
 
         blockers: list[str] = []
-        if posted_refund_ids:
-            refund_nums = "، ".join(f"#{rid}" for rid in posted_refund_ids)
+        if blocking_refund_ids:
+            refund_nums = "، ".join(f"#{rid}" for rid in blocking_refund_ids)
             blockers.append(f"احذف الاسترداد {refund_nums} أولاً.")
         if other_invoice_ids:
             other_numbers = list(
@@ -5811,7 +5815,7 @@ def unpost_purchase_return(invoice, *, user=None) -> dict:
         if blockers:
             logger.warning(
                 "Purchase return unpost blocked: PURCHASE_RETURN:%s refunds=%s other_allocs=%s",
-                locked_ret.id, posted_refund_ids, other_invoice_ids,
+                locked_ret.id, blocking_refund_ids, other_invoice_ids,
             )
             raise ValidationError(" ".join(blockers))
 

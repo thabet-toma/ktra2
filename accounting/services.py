@@ -4514,10 +4514,11 @@ def _attach_statement_document_links(rows: list, *, is_supplier: bool, tenant_id
             from sales.models import PartyRefundAllocation
             for alloc in PartyRefundAllocation.objects.filter(
                 refund_id__in=receipt_ids, refund__tenant_id=tenant_id,
-            ).select_related("source_note").order_by("id"):
+            ).select_related("source_note", "source_purchase_return").order_by("id"):
                 source = (
                     f"إشعار {alloc.source_note.note_number}" if alloc.source_note_id
                     else f"سند صرف #{alloc.source_supplier_payment_id}" if alloc.source_supplier_payment_id
+                    else f"مرتجع فاتورة {alloc.source_purchase_return.invoice_number}" if alloc.source_purchase_return_id
                     else f"سند قبض #{alloc.source_customer_payment_id}"
                 )
                 refunds.setdefault(alloc.refund_id, []).append((source, Decimal(str(alloc.amount))))

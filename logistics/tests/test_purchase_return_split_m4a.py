@@ -387,8 +387,8 @@ def test_06_case_19_unpost_deletes_auto_allocation_and_restores_remaining(env):
     _assert_twin_parity([orig])
 
 
-def test_07_case_17_posted_refund_blocks_unpost_and_draft_refund_does_not(env):
-    """الحالة 17: سند استرداد مرحّل يمنع إلغاء الترحيل باسم رقمه ويبقي المرتجع والتخصيص."""
+def test_07_case_17_posted_and_draft_refunds_block_unpost(env):
+    """الحالة 17: سند استرداد (مسوّدة أو مرحّل) يمنع إلغاء الترحيل باسم رقمه بترتيب id ويبقي المرتجع والتخصيص."""
     tenant, supplier, product, _ap, _inv, cash = env
     orig, _item, ret = _setup_std_invoice_and_return(
         tenant, supplier, product, number="PINV-M4A-C17", post_return=True,
@@ -411,7 +411,7 @@ def test_07_case_17_posted_refund_blocks_unpost_and_draft_refund_does_not(env):
         amount=D("50.00"),
         amount_base=D("50.00"),
     )
-    # غير مرحّل لا يُحتسب في settlement ولا يمنع، أمّا المرحّل فيمنع
+    # غير مرحّل لا يُحتسب في settlement، لكنه يمنع إلغاء ترحيل المرتجع (الحالة 17: PRET-M4c)
     assert lsvc.purchase_return_settlement(ret)["refunded"] == D("0.00")
 
     refund_posted = CustomerPayment.objects.create(
@@ -452,21 +452,25 @@ def test_07_case_17_posted_refund_blocks_unpost_and_draft_refund_does_not(env):
         amount_base=D("20.00"),
     )
 
+    expected_ids = "، ".join(f"#{rid}" for rid in sorted([refund_draft.id, refund_posted.id, refund_posted_2.id]))
+
     with pytest.raises(ValidationError) as exc:
         unpost_purchase_return(ret, user=tenant._owner)
     msg = exc.value.messages[0]
     assert "احذف الاسترداد" in msg
+    assert expected_ids in msg
+    assert re.search(rf"#{refund_draft.id}(?!\d)", msg)
     assert re.search(rf"#{refund_posted.id}(?!\d)", msg)
     assert re.search(rf"#{refund_posted_2.id}(?!\d)", msg)
-    assert not re.search(rf"#{refund_draft.id}(?!\d)", msg)
 
     client, headers = _api_client(tenant)
     api_res = client.post(f"/api/logistics/purchase-invoices/{ret.pk}/unpost/", {}, format="json", **headers)
     assert api_res.status_code == 400
     api_err = api_res.json()["error"]
+    assert expected_ids in api_err
+    assert re.search(rf"#{refund_draft.id}(?!\d)", api_err)
     assert re.search(rf"#{refund_posted.id}(?!\d)", api_err)
     assert re.search(rf"#{refund_posted_2.id}(?!\d)", api_err)
-    assert not re.search(rf"#{refund_draft.id}(?!\d)", api_err)
 
     ret.refresh_from_db()
     assert ret.is_posted is True
@@ -836,8 +840,8 @@ def test_13_case_19_repost_after_unpost_recreates_single_allocation(env):
     assert lsvc.purchase_return_settlement(ret)["status"] == "settled"
 
 
-def test_14_case_17_draft_refund_alone_does_not_block_unpost(env):
-    """الحالة 17: سند استرداد مسودة وحده لا يمنع إلغاء الترحيل، ويُحذف التخصيص ويعود المتبقّي إلى 464."""
+def test_14_case_17_draft_refund_alone_blocks_unpost_until_deleted(env):
+    """الحالة 17 (PRET-M4c): سند استرداد مسودة وحده يمنع إلغاء الترحيل، وبعد حذفه يُحذف التخصيص ويعود المتبقّي إلى 464."""
     tenant, supplier, product, _ap, _inv, cash = env
     orig, _item, ret = _setup_std_invoice_and_return(
         tenant, supplier, product, number="PINV-M4A-C17-D", post_return=True,
@@ -864,6 +868,10 @@ def test_14_case_17_draft_refund_alone_does_not_block_unpost(env):
         amount_base=D("50.00"),
     )
 
+    with pytest.raises(ValidationError, match=rf"احذف الاسترداد #{refund_draft.id} أولاً\."):
+        unpost_purchase_return(ret, user=tenant._owner)
+
+    refund_draft.delete()
     unpost_purchase_return(ret, user=tenant._owner)
     ret.refresh_from_db()
     orig = PurchaseInvoice.objects.get(pk=orig.pk)

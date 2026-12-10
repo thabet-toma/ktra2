@@ -493,3 +493,12 @@
 | 2026-12-10 | M4b بوّابة كاملة | المنسّق | 6 فاشلة (البيئية المعروفة) و8756 ناجحاً في 23:52 | | |
 | 2026-12-10 | M4b تصليح 1 | Hydrogen 4 high (agy) | `scratchpad/run-m4b-fix1/`، الموجز `scratchpad/brief-m4b-fix1.txt`؛ البنود الثمانية كما حُسمت؛ 1e26 فشل بـ500 قبل الإصلاح؛ فحص العملة مُثبَت بتعليقه؛ logistics 1370 ناجحاً | | |
 | 2026-12-10 | M4b مراجعة نهائية (Spec+Standards) | Opus (وكيل فرعي) | APPROVE بلا مانع ولا should-fix؛ 5 تجميلية: تنسيق الإشارات في صف الوثيقة يُضمّ إلى M4c، والبقية مُسقَطة؛ سؤال إعادة تقييم التكلفة المضافة منفيّ (المرحّلة تُتخطّى) | | |
+| 2026-12-10 | M4b بوّابة نهائية (إعادة) | المنسّق | الأولى انقطعت بانطفاء الجهاز عند 94%؛ الإعادة: 7 فاشلة = 6 بيئية + `test_generated_blocks_are_current` (كتل AUTO) أُصلح بـ`sync_docs`؛ 8757 ناجحاً في 31:23؛ lint 3/0؛ الهجرات No changes؛ مودَعة `9abcde58` | | |
+| 2026-12-10 | M4c تنفيذ | Hydrogen 4 high (agy) | `scratchpad/run-m4c/`، الموجز `scratchpad/brief-m4c.txt` | | |
+| 2026-12-10 | M4c مراجعة | Opus (general-purpose) | Spec+Standards مدمجة، ~10د: B1 مال: تكرار المصدر في السند يتخطّى السقف (مقبول) · I1 دورة قفل في unpost (مقبول) · N1–N3 تُضمّ · N4/N5 مرفوضة · N6 لـM6 | | |
+| 2026-12-10 | M4c تصليح 1 | Hydrogen 4 high (agy) | B1 (جمع المبالغ لكل مصدر في `_check_against_surplus`) + I1 (منع الحالة 17 من `refund_rows` بلا قفل سندات بعد المرتجع) + N1–N3؛ `scratchpad/brief-m4c-fix1.txt` | | |
+| 2026-12-10 | M4c مراجعة نهائية | Opus (general-purpose) | B1/I1 مغلقان؛ I-1 جديد مالي: الترحيل لا يفحص مجموع التخصيص مقابل مبلغ السند المعدَّل ← جولة 2؛ N-1..N-5 تجميلية (N-5 docstring ضُمّ، N-2 اختبارات الأقفال لاحقاً، SurplusSource لـM6) | | |
+| 2026-12-10 | M4c بوّابة كاملة قبل fix2 | — | 8767 passed؛ 7 failed = الست البيئية + generated_blocks (sync_docs) | | |
+| 2026-12-10 | M4c fix 2 | Sonnet high (sonnet-implementer) | I-1: فحص المجموع مقابل payment.amount في guard_refund_sources + test_11؛ docstring PartyRefundAllocation | | |
+| 2026-12-10 | M4c مراجعة فرق fix2 | Opus (general-purpose) | I-1 مغلق (test_11 يفشل بدون الإصلاح)؛ جديدان قائمان قبل M4c لكل المصادر: F-1 `kind` قابل للـPATCH ولا يُعاد فحصه عند الترحيل، F-2 توزيع سند استرداد مسوّدة على فواتير ← تذكرة PRET-M4c2-REFUND-POST-GUARD | | |
+| 2026-12-10 | M4c بوّابة نهائية | — | 8769 passed؛ 6 failed بيئية فقط؛ lint 3/0 | | |
