@@ -4,7 +4,7 @@
 > `python manage.py sync_docs`
 
 <!-- AUTO:api_index:START -->
-عدد النقاط: **1105**
+عدد النقاط: **1108**
 
 | المسار | الـView | الملف |
 |---|---|---|
@@ -630,15 +630,18 @@
 | `/api/logistics/purchase-invoices/returns/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/shipment-cost-drift/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
+| `/api/logistics/purchase-invoices/{pk}/allocate-return/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/attach-payment/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/attachments/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/attachments/{attachment_id}/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
+| `/api/logistics/purchase-invoices/{pk}/deallocate-return/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/duplicate/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/pay/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/payment-voucher/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/post-to-accounting/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/receivable-lines/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/receive/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
+| `/api/logistics/purchase-invoices/{pk}/return-allocation-targets/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/returnable-lines/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/stock-movements/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |
 | `/api/logistics/purchase-invoices/{pk}/supplier-ledger/` | `PurchaseInvoiceViewSet` | `logistics/views/invoices.py` |

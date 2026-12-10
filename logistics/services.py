@@ -1496,13 +1496,14 @@ def guard_purchase_invoice_payments_before_unpost(
             f"سند #{payment.id} ({Decimal(str(payment.amount or 0)).quantize(DEC)})"
         )
     # الدفعات القديمة (PurchaseInvoicePayment) تحمل قيوداً مرحّلة أيضاً.
-    from logistics.models import PurchaseInvoice, PurchaseInvoicePayment
+    from logistics.models import PurchaseInvoice, PurchaseInvoicePayment, PurchaseReturnAllocation
     for legacy in PurchaseInvoicePayment.objects.filter(invoice=invoice, is_posted=True):
         blockers.append(
             f"دفعة #{legacy.id} ({Decimal(str(legacy.amount or 0)).quantize(DEC)})"
         )
 
     returns_sentence = ""
+    alloc_sentence = ""
     if not getattr(invoice, "is_return", False):
         posted_returns = list(
             PurchaseInvoice.objects.filter(
@@ -1520,7 +1521,35 @@ def guard_purchase_invoice_payments_before_unpost(
             )
             returns_sentence = f"ألغِ ترحيل مرتجع الفاتورة {numbers} أولاً."
 
-    if not blockers and not returns_sentence:
+        alloc_returns = [
+            (rid, num)
+            for rid, num, orig_id in (
+                PurchaseReturnAllocation.objects
+                .filter(
+                    tenant_id=invoice.tenant_id,
+                    invoice=invoice,
+                    purchase_return__tenant_id=invoice.tenant_id,
+                    purchase_return__is_posted=True,
+                )
+                .order_by("id")
+                .values_list(
+                    "purchase_return_id",
+                    "purchase_return__invoice_number",
+                    "purchase_return__original_invoice_id",
+                )
+            )
+            if orig_id != invoice.pk
+        ]
+        if alloc_returns:
+            alloc_numbers = "، ".join(num for _rid, num in alloc_returns)
+            logger.warning(
+                "unpost blocked for purchase invoice: PURCHASE_INVOICE:%s return_allocations=%s",
+                invoice.id, [rid for rid, _num in alloc_returns],
+            )
+            alloc_sentence = f"احذف تخصيص المرتجع {alloc_numbers} على هذه الفاتورة أولاً."
+
+    extra_sentences = [s for s in (returns_sentence, alloc_sentence) if s]
+    if not blockers and not extra_sentences:
         return
     if blockers:
         logger.warning(
@@ -1532,10 +1561,10 @@ def guard_purchase_invoice_payments_before_unpost(
             f"({'، '.join(blockers)}). ألغِ ترحيل هذه السندات (أو احذفها) أولاً ثم "
             f"أعد المحاولة."
         )
-        if returns_sentence:
-            message = f"{message} {returns_sentence}"
+        if extra_sentences:
+            message = f"{message} {' '.join(extra_sentences)}"
         raise ValidationError(message)
-    raise ValidationError(f"تعذّر {action_label} {document_label}: {returns_sentence}")
+    raise ValidationError(f"تعذّر {action_label} {document_label}: {' '.join(extra_sentences)}")
 
 
 def release_auto_cash_purchase_settlement(invoice, *, user=None) -> list[int]:

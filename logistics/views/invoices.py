@@ -1529,6 +1529,81 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
             'payment_id': getattr(payment, 'id', None),
         }, status=status.HTTP_200_OK)
 
+    def _return_allocation_payload(self, ret):
+        from logistics.domain.return_allocations import return_allocation_targets
+        from logistics.services import purchase_return_settlement
+
+        fresh = self.get_queryset().get(pk=ret.pk)
+        payload = return_allocation_targets(fresh)
+        s = purchase_return_settlement(fresh)
+        payload['settlement'] = (
+            {
+                'total': str(s['total']),
+                'allocated': str(s['allocated']),
+                'refunded': str(s['refunded']),
+                'open_balance': str(s['open_balance']),
+                'status': s['status'],
+            }
+            if s is not None
+            else None
+        )
+        return payload
+
+    @action(detail=True, methods=['get'], url_path='return-allocation-targets')
+    @requires_perm('purchase.invoice.view')
+    def return_allocation_targets(self, request, pk=None):
+        """الرصيد المفتوح وتخصيصات المرتجع وفواتير المورد المفتوحة (FIFO)."""
+        return Response(self._return_allocation_payload(self.get_object()))
+
+    @action(detail=True, methods=['post'], url_path='allocate-return')
+    @requires_perm('purchase.payment.create')
+    def allocate_return(self, request, pk=None):
+        """تخصيص مبلغٍ من مرتجع فاتورة مرحَّل على فاتورة شراء للمورد نفسه."""
+        from logistics.domain.return_allocations import allocate_purchase_return
+
+        ret = self.get_object()
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            allocate_purchase_return(
+                ret,
+                invoice_id=data.get('invoice_id'),
+                amount=data.get('amount'),
+                user=request.user,
+            )
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0]}, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            detail = e.detail
+            msg = detail[0] if isinstance(detail, list) and detail else str(detail)
+            return Response({'error': str(msg)}, status=status.HTTP_400_BAD_REQUEST)
+        except (ValueError, TypeError):
+            return Response({'error': 'بيانات التخصيص غير صالحة.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self._return_allocation_payload(ret))
+
+    @action(detail=True, methods=['post'], url_path='deallocate-return')
+    @requires_perm('purchase.payment.create')
+    def deallocate_return(self, request, pk=None):
+        """فكّ تخصيص مرتجع فاتورة وعودة مبلغه رصيداً مفتوحاً للمرتجع."""
+        from logistics.domain.return_allocations import deallocate_purchase_return
+
+        ret = self.get_object()
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            deallocate_purchase_return(
+                ret,
+                allocation_id=data.get('allocation_id'),
+                user=request.user,
+            )
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0]}, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            detail = e.detail
+            msg = detail[0] if isinstance(detail, list) and detail else str(detail)
+            return Response({'error': str(msg)}, status=status.HTTP_400_BAD_REQUEST)
+        except (ValueError, TypeError):
+            return Response({'error': 'معرّف التخصيص غير صالح.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self._return_allocation_payload(ret))
+
     @action(detail=True, methods=['post'], url_path='post-to-accounting')
     @requires_perm('purchase.invoice.post')
     def post_to_accounting(self, request, pk=None):
