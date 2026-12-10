@@ -163,6 +163,17 @@ def _check_against_surplus(payment, rows: list[tuple[str, int, Decimal]]) -> Non
                 f"المسترَدّ من {row['label']} ({amount}) يتجاوز فائضه ({row['unallocated']}).")
 
 
+def _check_refund_shape(payment) -> None:
+    """سند الاسترداد يُطابق اتجاه الطرف ولا يُوزَّع على فواتير."""
+    kind = payment.kind or CustomerPayment.KIND_RECEIPT
+    if kind != _expected_kind(payment.partner):
+        raise ValidationError(
+            "استرداد فائض الدائن بسند قبض، وردّ فائض العميل بسند صرف (ردّ دفعة)."
+        )
+    if payment.allocations.exists():
+        raise ValidationError("سند الاسترداد لا يُوزَّع على فواتير — يُطفئ الفائض وحده.")
+
+
 def attach_refund_sources(payment, sources, *, user=None) -> None:
     """يربط سند الاسترداد الجديد بما يُطفئه من الفائض — داخل معاملة إنشائه.
 
@@ -184,12 +195,7 @@ def attach_refund_sources(payment, sources, *, user=None) -> None:
         return
     if any(amount <= 0 for _s, _i, amount in rows):
         raise ValidationError("المبلغ المسترَدّ من كل مصدرٍ يجب أن يكون أكبر من صفر.")
-    kind = payment.kind or CustomerPayment.KIND_RECEIPT
-    if kind != _expected_kind(payment.partner):
-        raise ValidationError(
-            "استرداد فائض الدائن بسند قبض، وردّ فائض العميل بسند صرف (ردّ دفعة).")
-    if payment.allocations.exists():
-        raise ValidationError("سند الاسترداد لا يُوزَّع على فواتير — يُطفئ الفائض وحده.")
+    _check_refund_shape(payment)
     total = sum((amount for _s, _i, amount in rows), ZERO)
     if total > _money(payment.amount) + DEC:
         raise ValidationError(f"مجموع المسترَدّ ({total}) يتجاوز مبلغ السند ({payment.amount}).")
@@ -220,6 +226,7 @@ def guard_refund_sources(payment) -> None:
         for source, field in SOURCE_FIELDS.items() if getattr(a, f"{field}_id")
     ]
     if rows:
+        _check_refund_shape(payment)
         _lock_purchase_return_sources(payment.tenant_id, rows)
         _check_against_surplus(payment, rows)
         total = sum((amount for _s, _i, amount in rows), ZERO)

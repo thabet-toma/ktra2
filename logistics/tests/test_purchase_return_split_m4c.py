@@ -22,7 +22,7 @@ from logistics.tests.test_purchase_return_split_m4a import (
     _setup_std_invoice_and_return,
 )
 from partners.models import Partner
-from sales.models import CustomerPayment, PartyRefundAllocation
+from sales.models import CustomerPayment, PartyRefundAllocation, PaymentAllocation, SalesInvoice
 from sales.services.party_surplus import party_surplus_rows
 from tenants.models import Currency
 
@@ -478,3 +478,124 @@ def test_11_refund_amount_edited_below_allocations_rejected_at_post(env):
     assert JournalLine.objects.count() == lines_before
     ret.refresh_from_db()
     assert purchase_return_settlement(ret)["open_balance"] == D("68.00")
+
+
+def test_12_refund_kind_patched_rejected_at_post(env):
+    """F-1 (ترحيل): تغيير kind لمسوّدة الاسترداد إلى refund عبر PATCH يُرفض عند الترحيل 400 بلا قيد."""
+    tenant, supplier, _product, cash, _orig, ret = _setup_case_3(env, number="PINV-M4C-12")
+    client, headers = _api_client(tenant)
+
+    create_res = _post_refund_api(
+        client,
+        headers,
+        partner_id=supplier.pk,
+        amount="68",
+        currency_id=tenant._cur.pk,
+        cash_account_id=cash.pk,
+        sources=[{"source": "purchase_return", "id": ret.pk, "amount": "68"}],
+        auto_post=False,
+    )
+    assert create_res.status_code == 201, create_res.content
+    refund_id = create_res.json()["id"]
+
+    patch_res = client.patch(f"/api/sales/payments/{refund_id}/", {"kind": "refund"}, format="json", **headers)
+    assert patch_res.status_code == 200, patch_res.content
+    assert CustomerPayment.objects.get(pk=refund_id).kind == CustomerPayment.KIND_REFUND
+
+    lines_before = JournalLine.objects.count()
+    post_res = client.post(f"/api/sales/payments/{refund_id}/post/", {}, format="json", **headers)
+    assert post_res.status_code == 400, post_res.content
+    assert "بسند قبض" in post_res.content.decode()
+
+    refund_obj = CustomerPayment.objects.get(pk=refund_id)
+    assert refund_obj.is_posted is False
+    assert JournalLine.objects.count() == lines_before
+    ret.refresh_from_db()
+    assert purchase_return_settlement(ret)["open_balance"] == D("68.00")
+
+
+def test_13_refund_draft_allocate_to_invoice_rejected(env):
+    """F-2 (توزيع): توزيع سند استرداد مسوّدة بمصادر فائض على فاتورة يُرفض 400 ولا ينشئ PaymentAllocation."""
+    tenant, supplier, _product, cash, _orig, ret = _setup_case_3(env, number="PINV-M4C-13")
+    client, headers = _api_client(tenant)
+
+    # مبلغ السند أكبر من مصدر الفائض (80 مقابل 68) حتى لا يُرفض بسبب تجاوز المبلغ قبل حارس الاسترداد.
+    create_res = _post_refund_api(
+        client,
+        headers,
+        partner_id=supplier.pk,
+        amount="80",
+        currency_id=tenant._cur.pk,
+        cash_account_id=cash.pk,
+        sources=[{"source": "purchase_return", "id": ret.pk, "amount": "68"}],
+        auto_post=False,
+    )
+    assert create_res.status_code == 201, create_res.content
+    refund_id = create_res.json()["id"]
+
+    inv = SalesInvoice.objects.create(
+        tenant=tenant,
+        invoice_number="SI-M4C-13",
+        customer=supplier,
+        currency=tenant._cur,
+        invoice_date="2026-06-15",
+        invoice_type=SalesInvoice.INVOICE_CREDIT,
+        grand_total=D("100.00"),
+        status=SalesInvoice.STATUS_POSTED,
+    )
+
+    allocs_before = PaymentAllocation.objects.count()
+    alloc_res = client.post(
+        f"/api/sales/payments/{refund_id}/allocate/",
+        {"allocations": [{"invoice": inv.pk, "amount": "10"}]},
+        format="json",
+        **headers,
+    )
+    assert alloc_res.status_code == 400, alloc_res.content
+    assert "لا يُوزَّع على فواتير" in alloc_res.content.decode()
+    assert PaymentAllocation.objects.count() == allocs_before
+
+
+def test_14_invoice_allocation_on_refund_rejected_at_post(env):
+    """F-2 (ترحيل): سند استرداد مسوّدة عليه PaymentAllocation بالـORM يُرفض عند الترحيل 400 بلا قيد."""
+    tenant, supplier, _product, cash, _orig, ret = _setup_case_3(env, number="PINV-M4C-14")
+    client, headers = _api_client(tenant)
+
+    create_res = _post_refund_api(
+        client,
+        headers,
+        partner_id=supplier.pk,
+        amount="68",
+        currency_id=tenant._cur.pk,
+        cash_account_id=cash.pk,
+        sources=[{"source": "purchase_return", "id": ret.pk, "amount": "68"}],
+        auto_post=False,
+    )
+    assert create_res.status_code == 201, create_res.content
+    refund_id = create_res.json()["id"]
+
+    inv = SalesInvoice.objects.create(
+        tenant=tenant,
+        invoice_number="SI-M4C-14",
+        customer=supplier,
+        currency=tenant._cur,
+        invoice_date="2026-06-15",
+        invoice_type=SalesInvoice.INVOICE_CREDIT,
+        grand_total=D("100.00"),
+        status=SalesInvoice.STATUS_POSTED,
+    )
+    PaymentAllocation.objects.create(
+        tenant=tenant,
+        payment_id=refund_id,
+        invoice=inv,
+        amount=D("10.00"),
+    )
+
+    lines_before = JournalLine.objects.count()
+    post_res = client.post(f"/api/sales/payments/{refund_id}/post/", {}, format="json", **headers)
+    assert post_res.status_code == 400, post_res.content
+    assert "لا يُوزَّع على فواتير" in post_res.content.decode()
+
+    refund_obj = CustomerPayment.objects.get(pk=refund_id)
+    assert refund_obj.is_posted is False
+    assert JournalLine.objects.count() == lines_before

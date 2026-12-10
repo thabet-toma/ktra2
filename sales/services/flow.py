@@ -43,6 +43,7 @@ from sales.models import (
     CustomerPayment,
     DeliveryOrder,
     DeliveryOrderLine,
+    PartyRefundAllocation,
     PaymentAllocation,
     SalesInvoice,
     SalesInvoiceLine,
@@ -3438,6 +3439,8 @@ def allocate_customer_payment(
 
     with transaction.atomic():
         payment = _lock_customer_payments([payment.pk])[0]
+        if PartyRefundAllocation.objects.filter(refund=payment).exists():
+            raise ValidationError("سند الاسترداد لا يُوزَّع على فواتير — يُطفئ الفائض وحده.")
         is_refund = (
             (getattr(payment, "kind", None) or CustomerPayment.KIND_RECEIPT)
             == CustomerPayment.KIND_REFUND

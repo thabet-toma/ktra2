@@ -502,3 +502,6 @@
 | 2026-12-10 | M4c fix 2 | Sonnet high (sonnet-implementer) | I-1: فحص المجموع مقابل payment.amount في guard_refund_sources + test_11؛ docstring PartyRefundAllocation | | |
 | 2026-12-10 | M4c مراجعة فرق fix2 | Opus (general-purpose) | I-1 مغلق (test_11 يفشل بدون الإصلاح)؛ جديدان قائمان قبل M4c لكل المصادر: F-1 `kind` قابل للـPATCH ولا يُعاد فحصه عند الترحيل، F-2 توزيع سند استرداد مسوّدة على فواتير ← تذكرة PRET-M4c2-REFUND-POST-GUARD | | |
 | 2026-12-10 | M4c بوّابة نهائية | — | 8769 passed؛ 6 failed بيئية فقط؛ lint 3/0 | | |
+| 2026-12-10 | M4c2 تنفيذ | gemini-4-hydrogen-high via agy (high) | `_check_refund_shape` في `guard_refund_sources` + رفض `allocate_customer_payment` لسندٍ بمصادر فائض؛ test_12–14 (3 فشلت قبل الإصلاح 200≠400)؛ m4c 14 passed، sales+m4a 723 | | |
+| 2026-12-10 | M4c2 مراجعة | Opus (general-purpose) | نظيفة: الحارسان قبل أي كتابة داخل atomic، لا إطلاق خاطئ على المسارات الشرعية، العزل سليم؛ نِتّان تجميليّتان أُسقطتا | | |
+| 2026-12-10 | M4c2 بوّابة | — | 8772 passed؛ 6 failed بيئية فقط؛ lint 3/0؛ الهجرات بلا تغيير | | |
