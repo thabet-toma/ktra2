@@ -523,3 +523,6 @@
 | 2026-12-10 | M5c تنفيذ (تفصيل ملخّص الأصلية: نقد/رصيد مطبّق/مرتجعات/صافي) | gemini-4-hydrogen-high (agy، high) | أُطلق؛ `scratchpad/run-m5c/` | | |
 | 2026-12-10 | M5c مراجعة | Opus (general-purpose) | Major 0 · minor 3 (net_payable الحيّ بلا اختبار، ثابت test_06 تحصيلي والدولية بلا قيم، الوثائق تخالف أساس recorded_paid) · nit 4 بلا إجراء | | |
 | 2026-12-10 | M5c تصليح 1 | gemini-4-hydrogen-high (agy, high) | انتهى بمهلة 60د (exit 3) أثناء تقصّي فشل one_source_of_today البيئي؛ F1 test_06b (مسودة بمخزَّن قديم) · F2 معاملا cash/applied حرفيّان + تثبيت الدولية (cash 1750 بدفعة صفقة) · F3 الوثائق؛ الكود الإنتاجي سليم بقراءتي؛ m5c 10 passed، lint 3 kept، الهجرات لا تغيير | | |
+| 2026-12-10 | M5d تنفيذ | gemini-4-hydrogen-high (agy, high) | اكتمل؛ ثغرة D5: المرتجع لا يحمل shipment فالوسم فارغ — للتصليح 1 | | |
+| 2026-12-10 | M5d مراجعة | Opus (general-purpose) | 0 Major · 2 minor (F1 وسم شحنة المرتجع لا يعمل على بيانات حقيقية؛ F2 مبالغ الاسترداد متعدد المراسي غير مختبرة) · 4 nits (F3 استيراد زائد، F4 مفتاح is_return، F5 تعليق حارسَي الانحدار، F6 تسمية legacy في الواجهة ← M6) | | |
+| 2026-12-10 | M5d تصليح 1 | gemini-4-hydrogen-high (agy, high) | F1 الوسم من original_invoice.shipment ومفتاح بحسب المجموعة المطلوبة (يغلق F4) · F2 test_04c (سعر 2.5، دمج 80، يسقط عند amount/حذف الجمع) · F3/F5؛ m5d 10 passed، logistics 1428، accounting+partners 537 | | |

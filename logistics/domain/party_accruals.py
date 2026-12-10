@@ -498,10 +498,25 @@ def journal_reference_shipment_labels(tenant_id: int, refs) -> dict:
     ).select_related('shipment').prefetch_related(f'shipment__{ship_deals}'):
         out[('LOGISTICS_PAYMENT', p.pk)] = p.shipment.display_label
 
-    for inv in PurchaseInvoice.objects.filter(
-        tenant_id=tenant_id, pk__in=wanted.get('PURCHASE_INVOICE', ()), shipment__isnull=False,
-    ).select_related('shipment').prefetch_related(f'shipment__{ship_deals}'):
-        out[('PURCHASE_INVOICE', inv.pk)] = inv.shipment.display_label
+    inv_ids = wanted.get('PURCHASE_INVOICE', ())
+    ret_ids = wanted.get('PURCHASE_RETURN', ())
+    if inv_ids or ret_ids:
+        for inv in (
+            PurchaseInvoice.objects.filter(
+                tenant_id=tenant_id, pk__in=set(inv_ids) | set(ret_ids),
+            )
+            .filter(Q(shipment__isnull=False) | Q(original_invoice__shipment__isnull=False))
+            .select_related('shipment', 'original_invoice__shipment')
+            .prefetch_related(f'shipment__{ship_deals}', f'original_invoice__shipment__{ship_deals}')
+        ):
+            if inv.pk in inv_ids and inv.shipment_id:
+                out[('PURCHASE_INVOICE', inv.pk)] = inv.shipment.display_label
+            if inv.pk in ret_ids:
+                ship = inv.shipment if inv.shipment_id else (
+                    inv.original_invoice.shipment if inv.original_invoice_id else None
+                )
+                if ship is not None:
+                    out[('PURCHASE_RETURN', inv.pk)] = ship.display_label
 
     for voucher_id, targets in _voucher_accruals(tenant_id, wanted.get('SUPPLIER_PAYMENT', ())).items():
         labels = []

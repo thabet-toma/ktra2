@@ -4428,7 +4428,8 @@ def _attach_statement_document_links(rows: list, *, is_supplier: bool, tenant_id
     المرساة: الفاتورة، أو مستحقٌّ لوجستي للمخلّص/الوكيل/الناقل (التخليص، الإرسالية،
     استحقاق الشحن — `logistics.domain.party_accruals.journal_reference_accrual_links`).
     ينضمّ لمجموعتها: سند القبض/الصرف الموزَّع عليها وحدها، ودفعات المستحق المباشرة
-    (وقيود فصلها وعكسها)، ودفعة الصفقة إلى فاتورتها الدولية.
+    (وقيود فصلها وعكسها)، ودفعة الصفقة إلى فاتورتها الدولية؛ ومرتجع الشراء
+    (`PURCHASE_RETURN`) إلى فاتورته الأصلية (والحرّ على نفسه) وسند استرداده.
 
     سندٌ موزَّع على أكثر من مستند يبقى صفّاً واحداً بلا مرساة (`link_key=None`) — الرصيد
     الجاري لا يتكرّر — ويحمل `link_label` «3 مستحقات: SH-0019، …» و`link_targets`
@@ -4501,11 +4502,17 @@ def _attach_statement_document_links(rows: list, *, is_supplier: bool, tenant_id
     logistics = {"anchors": {}, "vouchers": {}, "notes": {}, "deal_invoices": {}, "details": {}, "origins": {}}
     #: سند قبض الاسترداد من الدائن ← [(وسم المصدر، المبلغ)] — ما أطفأه من فائضه.
     refunds: dict[int, list[tuple[str, Decimal]]] = {}
+    refund_allocs_raw: dict[int, list[tuple[int | None, Decimal]]] = {}
+    purchase_return_ids: set[int] = set()
     if is_supplier and tenant_id is not None:
         from logistics.domain.party_accruals import journal_reference_accrual_links
         logistics = journal_reference_accrual_links(
             tenant_id, [(r["reference_type"], r["reference_id"]) for r in rows])
         invoice_ids.update(i for links in logistics["deal_invoices"].values() for i in links)
+        purchase_return_ids = {
+            r["reference_id"] for r in rows
+            if r["reference_type"] == "PURCHASE_RETURN" and r["reference_id"]
+        }
         receipt_ids = {
             r["reference_id"] for r in rows
             if r["reference_type"] == "CUSTOMER_PAYMENT" and r["reference_id"]
@@ -4522,6 +4529,21 @@ def _attach_statement_document_links(rows: list, *, is_supplier: bool, tenant_id
                     else f"سند قبض #{alloc.source_customer_payment_id}"
                 )
                 refunds.setdefault(alloc.refund_id, []).append((source, Decimal(str(alloc.amount))))
+                refund_allocs_raw.setdefault(alloc.refund_id, []).append(
+                    (alloc.source_purchase_return_id, Decimal(str(alloc.amount_base)))
+                )
+                if alloc.source_purchase_return_id:
+                    purchase_return_ids.add(alloc.source_purchase_return_id)
+
+    purchase_returns: dict[int, tuple[str, str, int | None]] = {}
+    if is_supplier and tenant_id is not None and purchase_return_ids:
+        from logistics.models import PurchaseInvoice
+        for ret_id, number, return_mode, orig_id in PurchaseInvoice.objects.filter(
+            tenant_id=tenant_id, id__in=purchase_return_ids, is_return=True,
+        ).values_list("id", "invoice_number", "return_mode", "original_invoice_id"):
+            purchase_returns[ret_id] = (number, return_mode, orig_id)
+            if orig_id:
+                invoice_ids.add(orig_id)
 
     # ISSUE #167 (قصة ١٢): مرتجعُ البيع ينضمّ إلى مجموعة **فاتورته الأصليّة**، لا
     # يصنع مجموعةً ثانية. وإلّا قرأ صاحبُ الحساب ثلاثةَ مستنداتٍ متفرّقة —
@@ -4542,9 +4564,9 @@ def _attach_statement_document_links(rows: list, *, is_supplier: bool, tenant_id
         invoice_ids.update(return_to_original.values())
 
     numbers: dict[int, str] = {}
-    #: نوعُ المستند الحقيقيُّ لكلّ معرّف — `sale` أو `sale_return` أو `purchase…`.
-    #: فارغةٌ للمورّد: `PurchaseInvoice` نموذجٌ لنوعٍ واحد، ومرتجعُ الشراء مستندٌ
-    #: آخرُ بنقطةٍ أخرى — فلا شيءَ هنا يلتبس باسم غيره.
+    #: نوعُ المستند الحقيقيُّ لكلّ معرّف — `sale` أو `sale_return` لسطور البيع.
+    #: للمورّد يُقرأ نوعُ المرتجع من `purchase_returns` (`purchase_return` أو
+    #: `purchase_return_legacy`) لأنه يردّ بقيد `PURCHASE_RETURN` ويرسو على أصله أو نفسه.
     kinds: dict[int, str] = {}
     if invoice_ids:
         if is_supplier:
@@ -4563,6 +4585,13 @@ def _attach_statement_document_links(rows: list, *, is_supplier: bool, tenant_id
         anchor_id = return_to_original.get(inv_id, inv_id)
         number = numbers.get(anchor_id) or f"#{anchor_id}"
         return {"key": f"{invoice_type}:{anchor_id}", "label": number, "short": number}
+
+    def return_anchor(ret_id: int) -> dict:
+        number, _mode, orig_id = purchase_returns[ret_id]
+        if orig_id:
+            return invoice_anchor(orig_id)
+        label = number or f"#{ret_id}"
+        return {"key": f"PURCHASE_RETURN:{ret_id}", "label": label, "short": label}
 
     def link_to(row: dict, targets: list) -> None:
         row["link_count"] = len(targets)
@@ -4609,6 +4638,14 @@ def _attach_statement_document_links(rows: list, *, is_supplier: bool, tenant_id
             row["reference_kind"] = kinds.get(ref_id)
             # المرتجعُ يرسو على أصله؛ وغيرُه على نفسه كما كان.
             link_to(row, [invoice_anchor(ref_id)])
+        elif is_supplier and row["reference_type"] == "PURCHASE_RETURN" and ref_id in purchase_returns:
+            number, return_mode, _orig_id = purchase_returns[ref_id]
+            row["document_number"] = number or f"#{ref_id}"
+            row["reference_kind"] = {
+                "invoice": "purchase_return",
+                "legacy_combined": "purchase_return_legacy",
+            }.get(return_mode)
+            link_to(row, [return_anchor(ref_id)])
         elif row["reference_type"] == payment_type:
             row["split_origin"] = logistics["origins"].get(ref_id)
             targets = [
@@ -4616,6 +4653,18 @@ def _attach_statement_document_links(rows: list, *, is_supplier: bool, tenant_id
                 for inv_id, amount in by_payment.get(ref_id, [])
             ] + logistics["vouchers"].get(ref_id, [])
             link_to(row, targets)
+        elif is_supplier and row["reference_type"] == "CUSTOMER_PAYMENT" and ref_id in refund_allocs_raw:
+            allocs = refund_allocs_raw[ref_id]
+            if all(ret_id and ret_id in purchase_returns for ret_id, _amt in allocs):
+                merged: dict[str, dict] = {}
+                for ret_id, amt_base in allocs:
+                    anchor = return_anchor(ret_id)
+                    key = anchor["key"]
+                    if key in merged:
+                        merged[key]["amount"] += amt_base
+                    else:
+                        merged[key] = {**anchor, "amount": amt_base}
+                link_to(row, list(merged.values()))
         elif row["reference_type"] == "CREDIT_DEBIT_NOTE" and ref_id in note_rows:
             number, inv_id = note_rows[ref_id]
             row["document_number"] = number
