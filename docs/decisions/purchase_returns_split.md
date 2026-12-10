@@ -20,6 +20,11 @@
 
 كل تشغيلٍ لـ`agy-delegate` يمرّر `--model gemini-4-hydrogen-high --effort high` صراحةً، ويُطابَقان في `result.json`.
 
+**تحديث 2026-12-10 (المالك، بعد نفاد حصة Hydrogen في M5e):** القارئ والمنفّذ وجولة التصليح الأولى صاروا
+`opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash) عبر `opencode-delegate` بجهد `max`: كل تشغيلٍ يمرّر
+`--model opencode-go/deepseek-v4.1-flash --variant max` صراحةً (والقارئ بـ`--read-only`)، ويُطابَق الموديل والـvariant
+في `result.json`. التصليح الثاني لـSonnet والثالث فما بعد لـOpus كما أدناه، والمراجعان بلا تغيير.
+
 **تصعيد جولات التصليح (قاعدة المالك 2026-11-25، تحلّ محلّ قاعدة 2026-11-18):** التصليح الأول لـHydrogen، والثاني
 لـSonnet 5.5 (وكيل `sonnet-implementer`، جهد `high`)، والثالث فما بعد لـOpus 5.5 (وكيل فرعي، جهد `high`)، وبعد كل
 تصليحٍ مراجعة Opus بالطريقة نفسها حتى تصير نظيفة. والملاحظات الشكلية لا تأخذ جولة خاصة: تُدمج في آخر جولة جوهرية أو تُسقط.
