@@ -526,3 +526,5 @@
 | 2026-12-10 | M5d تنفيذ | gemini-4-hydrogen-high (agy, high) | اكتمل؛ ثغرة D5: المرتجع لا يحمل shipment فالوسم فارغ — للتصليح 1 | | |
 | 2026-12-10 | M5d مراجعة | Opus (general-purpose) | 0 Major · 2 minor (F1 وسم شحنة المرتجع لا يعمل على بيانات حقيقية؛ F2 مبالغ الاسترداد متعدد المراسي غير مختبرة) · 4 nits (F3 استيراد زائد، F4 مفتاح is_return، F5 تعليق حارسَي الانحدار، F6 تسمية legacy في الواجهة ← M6) | | |
 | 2026-12-10 | M5d تصليح 1 | gemini-4-hydrogen-high (agy, high) | F1 الوسم من original_invoice.shipment ومفتاح بحسب المجموعة المطلوبة (يغلق F4) · F2 test_04c (سعر 2.5، دمج 80، يسقط عند amount/حذف الجمع) · F3/F5؛ m5d 10 passed، logistics 1428، accounting+partners 537 | | |
+| 2026-12-10 | M5e تنفيذ (PRET-M5e-STOCK-MOVEMENTS-RETURN-TYPES) | gemini-4-hydrogen-high / agy high | موجز brief-m5e: وسم عربي + فلتر نوع المستند + خيار PURCHASE_RETURN | | |
+| 2026-12-10 | M5e تنفيذ (نتيجة) | gemini-4-hydrogen-high/high via agy | status=failed exit 3: حصة Hydrogen نفدت (429، تتجدّد بعد ~77h) بعد إكمال الكود والاختبارات والوثائق؛ 7/7 أخضر، lint 3 kept، الهجرات نظيفة | | |

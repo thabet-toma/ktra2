@@ -1472,6 +1472,7 @@ _REFERENCE_LABELS = {
     "STOCKTAKE": "جرد",
     "GOODS_RECEIPT": "سند استلام",
     "GOODS_RETURN": "مرتجع إرسالية",
+    "PURCHASE_RETURN": "مرتجع شراء قديم مجمّع",
     "DELIVERY_NOTE": "سند تسليم",
     "SERVICE_ISSUE": "أمر صيانة (قطع كفالة)",
     "SERVICE_RESTOCK": "أمر صيانة (عودة وحدة معطوبة)",

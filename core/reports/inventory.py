@@ -51,6 +51,7 @@ from ._framework import (
     MAX_ROWS,
     run_report,
 )
+from inventory.models import StockMovement
 
 def _products(tenant_id: int, params: dict):
     from inventory.models import Product
@@ -576,8 +577,6 @@ register(ReportSpec(
 
 
 def _stock_movements(tenant_id: int, params: dict) -> list[dict]:
-    from inventory.models import StockMovement
-
     qs = StockMovement.objects.filter(tenant_id=tenant_id).select_related(
         "product", "warehouse", "partner",
     )
@@ -588,6 +587,9 @@ def _stock_movements(tenant_id: int, params: dict) -> list[dict]:
     warehouse = _int_param(params, "warehouse")
     if warehouse:
         qs = qs.filter(warehouse_id=warehouse)
+    reference_type = str(params.get("reference_type") or "").strip()
+    if reference_type in dict(StockMovement.REFERENCE_TYPES):
+        qs = qs.filter(reference_type=reference_type)
     return [{
         "id": m.id,
         "movement_date": m.movement_date,
@@ -599,7 +601,13 @@ def _stock_movements(tenant_id: int, params: dict) -> list[dict]:
         "quantity_after": _qty(m.quantity_after),
         "unit_cost": _money(m.unit_cost),
         "total_cost": _money(m.total_cost),
-        "reference": f"{m.reference_type} #{m.reference_id}" if m.reference_type else "",
+        "reference": (
+            (
+                f"{m.get_reference_type_display()} #{m.reference_id}"
+                if m.reference_id else m.get_reference_type_display()
+            )
+            if m.reference_type else ""
+        ),
         "partner_name": m.partner.name if m.partner_id else "",
     } for m in qs.order_by("movement_date", "id")]
 
@@ -612,6 +620,12 @@ register(ReportSpec(
     filters=DATE_FILTERS + (
         ReportFilter("product", "المنتج", "product"),
         ReportFilter("warehouse", "المستودع", "warehouse"),
+        ReportFilter(
+            "reference_type",
+            "نوع المستند",
+            "select",
+            options=(("", "الكل"), *StockMovement.REFERENCE_TYPES),
+        ),
     ),
     columns=(
         ReportColumn("movement_date", "التاريخ", KIND_DATE, width="110px"),

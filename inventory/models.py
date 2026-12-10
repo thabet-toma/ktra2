@@ -489,6 +489,8 @@ class StockMovement(models.Model):
         ('SERVICE_RESTOCK', 'عودة وحدة معطوبة للمخزن'),
         # PRET-M2: مرتجع إرسالية شراء (GRR) — إخراج بضاعة مُستلَمة للمورد دون المساس بالفاتورة.
         ('GOODS_RETURN', 'مرتجع إرسالية'),
+        # PRET-M5e: حركات RETURN_OUT للمرتجع القديم المجمّع؛ مرتجع الفاتورة لا يحرّك المخزون.
+        ('PURCHASE_RETURN', 'مرتجع شراء قديم مجمّع'),
     ]
 
     id = models.AutoField(primary_key=True, db_column='MovementID')

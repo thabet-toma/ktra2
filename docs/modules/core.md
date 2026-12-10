@@ -466,6 +466,7 @@ terms_payload(tenant) -> dict       # القاموس كاملاً بعد قنا�
 
 - **الإشعار المدين/الدائن في الكشف والأعمار** — كشف الطرف يعرض رقمه (`document_number`) ويُرسيه كالسند على ما وُزِّع عليه (`CreditDebitNoteAllocation` والمستحقّات اللوجستية)، وإلا على فاتورته أو مستحقّه المربوط (`_attach_statement_document_links`). وأعمار الذمم (`core/reports/financial.py` — `_open_note_rows`): المسوّي (مدينٌ على دائن، دائنٌ على عميل) بغير الموزَّع منه سالباً — الموزَّع دخل متبقّي مستنداته — والمعاكس موجباً، إلا دائناً على دائنٍ مربوطاً بمستندٍ رفع مستحقّه. وحساب ضريبة المخرجات مصدرٌ واحد للسند والإشعار: `resolve_output_vat_account`.
 - **أعمار الذمم الدائنة تطابق الدفتر** (`core/reports/financial.py` — `_aging`): فواتير الشراء **ومستحقّات التخليص والشحن والنقل غير المسدّدة** (`logistics/domain/party_accruals.py` — `tenant_open_accruals`). كانت من فواتير الشراء وحدها فيغيب دَين المخلّص والوكيل والناقل كلّه. والرصيد المفتوح لمرتجعات الفاتورة المرحّلة يظهر سالباً بتاريخ المرتجع (`logistics/services.py` (`unapplied_purchase_return_credits`)). وسندٌ «تحت الحساب» غير موزَّع لا يُطرح بعد (الجانب المدين يطرح رصيده الدائن) — فرقٌ معروف. و«أرصدة الموردين» (`_partner_balances`) بكل الأنواع الدائنة مع عمود «النوع» (`partners/models.py` — `PARTNER_TYPE_LABELS`) وفلتره.
+- **تقرير «حركة المخزون» (`stock-movements`)** في `core/reports/inventory.py` (`_stock_movements`): يعرض عمود `reference` بالعربية عبر `get_reference_type_display()` (بما فيها `GOODS_RETURN` «مرتجع إرسالية» و`PURCHASE_RETURN` «مرتجع شراء قديم مجمّع») ويدعم فلتر `reference_type` بخيارات `inventory/models.py` (`StockMovement.REFERENCE_TYPES`) مع تجاهل القيم المجهولة.
 
 ## الاختبارات المهمة
 
@@ -486,6 +487,7 @@ terms_payload(tenant) -> dict       # القاموس كاملاً بعد قنا�
 | `core/tests/test_throttle_guards.py` | الفخُّ الصامت: `DummyCache` يبقى افتراضَ الاختبارات، وكلُّ `throttle_scope` له معدّل (الاسمُ المطبعيّ = `ImproperlyConfigured` عند أوّل طلب)، وكلُّ ملفٍ يؤكّد ردَّ 429 يفرض `LocMemCache` — وإلّا فالعدّاد لا يتراكم والتأكيدُ لا يستطيع السقوط |
 | `core/tests/test_reports.py` | صحة التقارير وثبات عدّ الاستعلامات |
 | `core/tests/test_reports_stock_dimension.py` | تقرير البُعد المتبدّل: مجموع التنقيب = رقم الصفّ على كل صفّ في كل محور |
+| `core/tests/test_reports_stock_movements.py` | تقرير حركة المخزون: تسمية المستندات بالعربية (`GOODS_RETURN` و`PURCHASE_RETURN`) وفلتر `reference_type` وعزل الشركة |
 | `core/tests/test_scan_lookup.py` | حلّال المسح: IMEI مباع يفتح بطاقته (عميل · تاريخ بيع · كفالة)، والشكل يُرتّب ولا يُصفّي، والصلاحيات والعزل |
 | `core/tests/test_dashboard_isolation.py` | عزل الداشبورد بين الشركات |
 | `core/tests/test_platform_admin.py` | حارس السوبر أدمن على **كل** مسار منصة + ثبات عدّ استعلامات اللوحة |
