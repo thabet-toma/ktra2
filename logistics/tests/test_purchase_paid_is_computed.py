@@ -21,6 +21,7 @@ from logistics.models import PurchaseInvoice, PurchaseInvoiceItem
 from logistics.services import (
     annotate_purchase_invoice_payment_summary,
     purchase_invoice_payment_summary,
+    purchase_return_settlement,
 )
 from partners.models import Partner
 from sales.models import SupplierPayment
@@ -136,9 +137,10 @@ class PurchasePaidIsComputedTest(APITestCase):
         assert self._list_row(inv) == ("partially_paid", Decimal("300.00"))
 
     def test_return_invoice_ap_debit_is_not_a_settlement(self):
-        """المرجع يدين الذمم بحكم تعريفه — لا يُقرأ تسويةً فيبدو «مدفوعاً»."""
+        """المرجع يدين الذمم بحكم تعريفه — لا يُقرأ تسويةً فيبدو «مدفوعاً».
+        الأصلية نقدية لكي لا يسوّي المرتجعَ تخصيصٌ تلقائي، فيبقى مدين الذمم في قيده الشيء الوحيد الذي قد يُقرأ «مدفوعاً»."""
         original = self._invoice(
-            "PINV-C-4", payment_type=PurchaseInvoice.PAYMENT_TYPE_CREDIT)
+            "PINV-C-4", payment_type=PurchaseInvoice.PAYMENT_TYPE_CASH)
         post_res = self.client.post(
             f"/api/logistics/purchase-invoices/{original.pk}/post-to-accounting/",
             {"receive_on_post": False}, format="json", **self._auth())
@@ -164,9 +166,61 @@ class PurchasePaidIsComputedTest(APITestCase):
         assert posted.status_code in (200, 201), posted.content
 
         ret_inv = PurchaseInvoice.objects.get(pk=ret_id)
-        assert purchase_invoice_payment_summary(ret_inv)["amount_paid"] == Decimal("0.00")
+        settlement = purchase_return_settlement(ret_inv)
+        assert settlement["allocated"] == Decimal("0.00"), (
+            "الأصلية نقدية مسدّدة بالكامل فلا تخصيص تلقائي على المرتجع"
+        )
+        assert settlement["refunded"] == Decimal("0.00"), (
+            "لم يُسجّل أي ردّ نقدي من المورد على المرتجع"
+        )
+        summary = purchase_invoice_payment_summary(ret_inv)
+        assert summary["amount_paid"] == Decimal("0.00")
+        assert summary["payment_status"] == "unpaid"
         status_sql, paid_sql = self._list_row(ret_inv)
         assert paid_sql == Decimal("0.00"), "المرجع ليس مدفوعاً بمدينه للذمم"
+        assert status_sql == "unpaid"
+
+    def test_legacy_combined_return_ap_debit_is_not_a_settlement(self):
+        """مرتجع `legacy_combined` مرحّل لا يمرّ بمسار تسوية M5b، فمدين الذمم في قيده
+        هو وحده ما قد يُقرأ «مدفوعاً» — والمرجع يدين الذمم بحكم تعريفه لا تسويةً.
+        يحرس استثناء `is_return` في `purchase_journal_settlement_debit` ونظيره SQL."""
+        original = self._invoice(
+            "PINV-C-6", payment_type=PurchaseInvoice.PAYMENT_TYPE_CASH)
+        post_res = self.client.post(
+            f"/api/logistics/purchase-invoices/{original.pk}/post-to-accounting/",
+            {"receive_on_post": True}, format="json", **self._auth())
+        assert post_res.status_code == 201, post_res.content
+        original.refresh_from_db()
+        ret = self.client.post(
+            "/api/logistics/purchase-invoices/returns/",
+            {
+                "original_invoice": original.pk,
+                "partner": self.partner.id,
+                "return_date": "2026-06-17",
+                "lines": [{
+                    "product": self.product.id, "quantity": "1",
+                    "unit_price": "1000.00",
+                }],
+            },
+            format="json", **self._auth())
+        assert ret.status_code in (200, 201), ret.content
+        ret_id = ret.json().get("id") or ret.json().get("invoice", {}).get("id")
+        PurchaseInvoice.objects.filter(pk=ret_id).update(
+            return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED)
+        posted = self.client.post(
+            f"/api/logistics/purchase-invoices/{ret_id}/post-to-accounting/",
+            {}, format="json", **self._auth())
+        assert posted.status_code in (200, 201), posted.content
+
+        ret_inv = PurchaseInvoice.objects.get(pk=ret_id)
+        assert ret_inv.return_mode == PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED
+        assert ret_inv.is_posted is True
+        assert purchase_return_settlement(ret_inv) is None
+        assert JournalLine.objects.filter(
+            journal_id=ret_inv.journal_id, account=self.ap, debit__gt=0,
+        ).exists(), "قيد المرتجع يدين الذمم — وهذا ما يجب ألّا يُحتسب تسوية"
+        assert self._detail(ret_inv) == ("unpaid", Decimal("0.00"))
+        assert self._list_row(ret_inv) == ("unpaid", Decimal("0.00"))
 
     def test_cash_invoice_without_any_cash_account_is_refused_not_skipped(self):
         """التخطّي الصامت كان يُنتج فاتورة «نقدية» بلا تسوية والمورد دائن، ثم

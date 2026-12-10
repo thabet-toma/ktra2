@@ -267,6 +267,11 @@ def allocate_supplier_payment(
                 )
             if not inv.is_posted:
                 raise ValidationError(f"فاتورة الشراء #{inv.invoice_number} غير مرحّلة.")
+            if inv.is_return:
+                raise ValidationError(
+                    f"فاتورة الشراء #{inv.invoice_number} مرتجع؛ لا يُخصَّص عليها سند دفع. "
+                    "سوِّ المرتجع بتطبيقه على فاتورته الأصلية أو باستردادٍ نقدي."
+                )
 
             amount_in_inv_curr, conv_rate = allocation_in_invoice_currency(
                 amt, pay_currency=payment.currency_id, pay_rate=payment.exchange_rate,

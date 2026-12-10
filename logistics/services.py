@@ -1321,6 +1321,28 @@ def purchase_invoice_payment_summary(invoice):
     cached = getattr(invoice, "_payment_summary_cache", None)
     if cached is not None:
         return cached
+    settlement = purchase_return_settlement(invoice)
+    if settlement is not None:
+        settled_amount = settlement["allocated"] + settlement["refunded"]
+        amount_paid = min(settled_amount, settlement["total"])
+        remaining_balance = settlement["open_balance"]
+        if remaining_balance == Decimal("0.00"):
+            payment_status = "paid"
+        elif amount_paid > Decimal("0.00"):
+            payment_status = "partially_paid"
+        else:
+            payment_status = "unpaid"
+        summary = {
+            "fees_total": purchase_invoice_fees_total(invoice),
+            "payable_total": settlement["total"],
+            "pending_payment_total": Decimal("0.00"),
+            "amount_paid": amount_paid,
+            "remaining_balance": remaining_balance,
+            "payment_status": payment_status,
+            "payment_status_display": PURCHASE_RETURN_SETTLEMENT_DISPLAY[payment_status],
+        }
+        invoice._payment_summary_cache = summary
+        return summary
     fees_total = purchase_invoice_fees_total(invoice)
     payable = (Decimal(str(invoice.grand_total or 0)) + fees_total).quantize(DEC)
     import_ap_credit = import_invoice_ap_credit(invoice)
@@ -1337,6 +1359,15 @@ def purchase_invoice_payment_summary(invoice):
     }
     invoice._payment_summary_cache = summary
     return summary
+
+
+# قيم `payment_status` تبقى paid/partially_paid/unpaid توافقاً مع الواجهة وفلتر القائمة،
+# والتسمية وحدها تقول «مسوّى» لأن المرتجع دينٌ على المورد لا فاتورةٌ تُدفع.
+PURCHASE_RETURN_SETTLEMENT_DISPLAY = {
+    "paid": "مسوّى",
+    "partially_paid": "مسوّى جزئياً",
+    "unpaid": "غير مسوّى",
+}
 
 
 def purchase_return_settlement(ret) -> dict | None:
@@ -1700,7 +1731,13 @@ def annotate_purchase_invoice_payment_summary(queryset):
         PurchaseInvoicePayment,
         PurchaseReturnAllocation,
     )
-    from sales.models import CreditDebitNote, CreditDebitNoteAllocation, SupplierPayment, SupplierPaymentAllocation
+    from sales.models import (
+        CreditDebitNote,
+        CreditDebitNoteAllocation,
+        PartyRefundAllocation,
+        SupplierPayment,
+        SupplierPaymentAllocation,
+    )
 
     money = DecimalField(max_digits=18, decimal_places=2)
 
@@ -1800,6 +1837,34 @@ def annotate_purchase_invoice_payment_summary(queryset):
         .values("total")[:1]
     )
     import_doc = Q(invoice_type=PurchaseInvoice.INVOICE_TYPE_INTERNATIONAL, is_return=False)
+    # نفس `purchase_return_settlement` حرفاً بحرف، والقاعدتان لا تفترقان.
+    invoice_return_doc = Q(
+        is_return=True,
+        is_posted=True,
+        return_mode=PurchaseInvoice.RETURN_MODE_INVOICE,
+    )
+    return_source_allocated = (
+        PurchaseReturnAllocation.objects
+        .filter(
+            purchase_return_id=OuterRef("pk"),
+            tenant_id=OuterRef("tenant_id"),
+        )
+        .values("purchase_return_id")
+        .annotate(total=Sum("amount"))
+        .values("total")[:1]
+    )
+    return_refunded = (
+        PartyRefundAllocation.objects
+        .filter(
+            source_purchase_return_id=OuterRef("pk"),
+            tenant_id=OuterRef("tenant_id"),
+            refund__is_posted=True,
+            refund__tenant_id=OuterRef("tenant_id"),
+        )
+        .values("source_purchase_return_id")
+        .annotate(total=Sum("amount"))
+        .values("total")[:1]
+    )
     zero = Value(Decimal("0.00"), output_field=money)
 
     queryset = queryset.annotate(
@@ -1820,24 +1885,44 @@ def annotate_purchase_invoice_payment_summary(queryset):
         list_note_debit=Coalesce(Subquery(note_debit, output_field=money), zero),
         list_note_credit=Coalesce(Subquery(note_credit, output_field=money), zero),
         list_return_allocated_paid=Coalesce(Subquery(return_allocated_paid, output_field=money), zero),
+        list_return_settled=Case(
+            When(
+                invoice_return_doc,
+                then=ExpressionWrapper(
+                    Coalesce(Subquery(return_source_allocated, output_field=money), zero)
+                    + Coalesce(Subquery(return_refunded, output_field=money), zero),
+                    output_field=money,
+                ),
+            ),
+            default=zero,
+            output_field=money,
+        ),
         list_journal_settled=Case(
             When(is_return=True, then=zero),
             default=Coalesce(Subquery(journal_settled, output_field=money), zero),
             output_field=money,
         ),
     ).annotate(
-        list_payable_total=ExpressionWrapper(
-            Coalesce(
-                F("list_import_ap_credit"),
-                ExpressionWrapper(F("grand_total") + F("list_fees_total"), output_field=money),
+        list_payable_total=Case(
+            When(invoice_return_doc, then=F("grand_total")),
+            default=ExpressionWrapper(
+                Coalesce(
+                    F("list_import_ap_credit"),
+                    ExpressionWrapper(F("grand_total") + F("list_fees_total"), output_field=money),
+                    output_field=money,
+                ) + F("list_note_credit"),
                 output_field=money,
-            ) + F("list_note_credit"),
+            ),
             output_field=money,
         ),
-        list_recorded_paid=ExpressionWrapper(
-            F("list_linked_paid") + F("list_allocated_paid") + F("list_legacy_paid")
-            + F("list_journal_settled") + F("list_deal_paid") + F("list_note_debit")
-            + F("list_return_allocated_paid"),
+        list_recorded_paid=Case(
+            When(invoice_return_doc, then=F("list_return_settled")),
+            default=ExpressionWrapper(
+                F("list_linked_paid") + F("list_allocated_paid") + F("list_legacy_paid")
+                + F("list_journal_settled") + F("list_deal_paid") + F("list_note_debit")
+                + F("list_return_allocated_paid"),
+                output_field=money,
+            ),
             output_field=money,
         ),
     ).annotate(
@@ -1872,6 +1957,9 @@ def annotate_purchase_invoice_payment_summary(queryset):
         ),
     ).annotate(
         list_payment_status=Case(
+            When(invoice_return_doc & Q(list_remaining_balance__lte=0), then=Value("paid")),
+            When(invoice_return_doc & Q(list_amount_paid__gt=0), then=Value("partially_paid")),
+            When(invoice_return_doc, then=Value("unpaid")),
             When(list_payable_total__lte=0, then=Value("unpaid")),
             When(
                 list_amount_paid__gte=F("list_payable_total"),

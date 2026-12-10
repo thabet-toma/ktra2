@@ -20,6 +20,7 @@ from core.payments import (
 from core.tenant_utils import get_tenant
 
 from logistics.services import (
+    PURCHASE_RETURN_SETTLEMENT_DISPLAY,
     purchase_invoice_due_from_supplier,
     purchase_invoice_payment_summary,
     purchase_invoice_receipt_summary,
@@ -360,6 +361,14 @@ class PurchaseInvoiceListSerializer(serializers.ModelSerializer):
         return _deal_title_for_list_preview(obj.deal) if obj.deal_id else ''
 
     def get_payment_status_display(self, obj):
+        if (
+            obj.is_return
+            and obj.is_posted
+            and obj.return_mode == PurchaseInvoice.RETURN_MODE_INVOICE
+        ):
+            return PURCHASE_RETURN_SETTLEMENT_DISPLAY.get(
+                obj.list_payment_status, 'غير مسوّى'
+            )
         return {
             'paid': 'مدفوعة بالكامل',
             'partially_paid': 'مدفوعة جزئياً',
