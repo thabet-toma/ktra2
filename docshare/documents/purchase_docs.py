@@ -15,6 +15,10 @@
 - `landed_*` على البنود: التكلفة النهائية بعد الشحن والتخليص.
 - `received_quantity` و`warehouse` و`serials`: ما جرى للبضاعة عندنا بعد وصولها.
 
+**ومرتجعُ الإرسالية (`GoodsReturn`) استثناءٌ مقصود:** هو ورقةُ كمياتٍ لما يعود
+إلى المورّد، فتُنشر كمياتُه وحدها — بلا `clearing_unit_cost` ولا `serials` ولا
+`warehouse`، كسند التسليم في جانب البيع. انظر `build_goods_return` أدناه.
+
 كلُّ ذلك محروسٌ بالبناء لا بالتعداد: البانِي يكتب ما يخرج حقلاً حقلاً،
 و`payload()` تقيس المجموعة، و`tests/test_purchase_leakage.py` يزرع القيم
 الحسّاسة ويبحث عنها حرفياً في الصفحة المُصيَّرة.
@@ -47,6 +51,7 @@ from docshare.documents._contract import (
 from logistics.models import (
     DEAL_CURRENCY_CODE,
     DEAL_CURRENCY_SYMBOL,
+    GoodsReturn,
     LogisticsDeal,
     PurchaseInvoice,
     PurchaseOrder,
@@ -143,7 +148,7 @@ def _shipping_terms(doc) -> list:
 
 _PURCHASE_INVOICE_COLUMNS = (
     "id", "tenant_id", "invoice_number", "invoice_name", "invoice_date",
-    "due_date", "status", "invoice_type", "is_return", "notes",
+    "due_date", "status", "invoice_type", "is_return", "return_mode", "notes",
     "supplier_invoice_number",
     "subtotal", "discount_amount", "tax_amount", "shipping_cost", "grand_total",
     "partner__name", "partner__street_address", "partner__city",
@@ -155,11 +160,30 @@ _PURCHASE_INVOICE_COLUMNS = (
 def load_purchase_invoice(tenant_id: int, doc_id: int):
     return (
         PurchaseInvoice.objects
-        .select_related("partner", "currency")
+        .select_related("partner", "currency", "original_invoice")
         .filter(pk=doc_id, tenant_id=tenant_id)
-        .only(*_PURCHASE_INVOICE_COLUMNS)
+        .only(
+            *_PURCHASE_INVOICE_COLUMNS,
+            # D2: رقمان فقط من الأصل — المورّد يبحث برقمه، وصفحتُه ليست كشف حساب.
+            "original_invoice__invoice_number",
+            "original_invoice__supplier_invoice_number",
+        )
         .first()
     )
+
+
+def _invoice_title(invoice) -> str:
+    """عنوانُ الفاتورة يميّز مرتجع الفاتورة عن القديم المجمّع (D1).
+
+    «مرتجع شراء» تسميةُ المستند القديم الذي جمع الإخراجَ والعكس المالي معاً؛
+    أمّا مرتجع الفاتورة (`return_mode='invoice'`) فيعكس الذمّة وحدها، فورقتُه
+    تقول ذلك صراحةً كي لا يخلطها المورّد بمرتجع إرسالية.
+    """
+    if not invoice.is_return:
+        return "فاتورة شراء"
+    if invoice.return_mode == PurchaseInvoice.RETURN_MODE_INVOICE:
+        return "مرتجع فاتورة مشتريات"
+    return "مرتجع شراء"
 
 
 def build_purchase_invoice(invoice) -> dict:
@@ -191,9 +215,15 @@ def build_purchase_invoice(invoice) -> dict:
         ))
 
     grand_total = money(invoice.grand_total)
+    # D2: الأصل يُقرأ لرقميه وحدهما — والصفّان يسقطان معاً حين لا أصل.
+    original = (
+        invoice.original_invoice
+        if invoice.is_return and invoice.original_invoice_id
+        else None
+    )
     return payload(
         kind="purchase_invoice",
-        title="مرتجع شراء" if invoice.is_return else "فاتورة شراء",
+        title=_invoice_title(invoice),
         number=invoice.invoice_number,
         date=invoice.invoice_date,
         status_label=invoice.get_status_display(),
@@ -207,6 +237,13 @@ def build_purchase_invoice(invoice) -> dict:
             meta("اسم الفاتورة", invoice.invoice_name),
             # رقم الفاتورة عند المورّد — رقمُه هو، وهو ما يبحث به في دفاتره.
             meta("رقم فاتورتكم", invoice.supplier_invoice_number),
+            # ورقمُ الفاتورة الأصلية — رقمُنا نحن، ورقمُه هو، فتُطابَق الورقة
+            # بأصلها في دفاتره بلا مكالمة.
+            meta("الفاتورة الأصلية", original.invoice_number if original else ""),
+            meta(
+                "رقم فاتورتكم الأصلية",
+                original.supplier_invoice_number if original else "",
+            ),
             meta("العملة", invoice.currency.Code if invoice.currency_id else ""),
         ],
         lines=lines,
@@ -219,6 +256,93 @@ def build_purchase_invoice(invoice) -> dict:
         ],
         grand_total=grand_total,
         notes=invoice.notes,
+    )
+
+
+# ── مرتجع الإرسالية (PRET-M5f) ──────────────────────────────────────────────
+
+_GOODS_RETURN_TONES = {
+    GoodsReturn.STATUS_DRAFT: TONE_WARN,
+    GoodsReturn.STATUS_POSTED: TONE_OK,
+    GoodsReturn.STATUS_VOID: TONE_DANGER,
+}
+
+_GOODS_RETURN_COLUMNS = (
+    "id", "tenant_id", "return_number", "return_date", "status", "notes",
+    "partner__name", "partner__street_address", "partner__city",
+    "partner__phone", "partner__tax_number",
+    "invoice__invoice_number", "invoice__supplier_invoice_number",
+    "invoice__partner__name", "invoice__partner__street_address",
+    "invoice__partner__city", "invoice__partner__phone",
+    "invoice__partner__tax_number",
+    "receipt__receipt_number",
+)
+
+
+def load_goods_return(tenant_id: int, doc_id: int):
+    return (
+        GoodsReturn.objects
+        .select_related("partner", "invoice", "invoice__partner", "receipt")
+        .filter(pk=doc_id, tenant_id=tenant_id)
+        .only(*_GOODS_RETURN_COLUMNS)
+        .first()
+    )
+
+
+def build_goods_return(goods_return) -> dict:
+    """مرتجعُ الإرسالية **كمياتٌ بلا أسعار** — مرآةُ سند التسليم في جانب البيع.
+
+    البضاعةُ تعود إلى المورّد، ومن يستلمها ليس بالضرورة من يعرف تكلفتها عندنا:
+    `clearing_unit_cost` كلفةُ تسويتنا الداخلية، و`serials` و`warehouse` و`journal`
+    و`movement` ما جرى للبضاعة في مستودعاتنا. **لا تُحمَّل من القاعدة أصلاً** —
+    الاستعلامُ والحمولةُ كلاهما قائمةُ سماحٍ إيجابية.
+    """
+    invoice = goods_return.invoice
+    receipt = goods_return.receipt
+    party = goods_return.partner or (invoice.partner if invoice else None)
+
+    lines = []
+    line_qs = (
+        goods_return.lines
+        .select_related("product", "product__uom", "item")
+        .only(
+            "id", "goods_return_id", "quantity", "item__catalog_number",
+            "product__name_ar", "product__name_en", "product__uom__name_ar",
+        )
+        .order_by("id")
+    )
+    for line in line_qs:
+        name_ar, name_en = product_names(line)
+        lines.append(line_row(
+            name=name_ar,
+            name_en=name_en,
+            catalog_no=line.item.catalog_number if line.item_id else "",
+            unit=line.product.uom.name_ar if line.product.uom_id else "",
+            quantity=line.quantity,
+        ))
+
+    return payload(
+        kind="goods_return",
+        title="مرتجع إرسالية",
+        number=goods_return.return_number,
+        date=goods_return.return_date,
+        status_label=goods_return.get_status_display(),
+        status_tone=tone_for(_GOODS_RETURN_TONES, goods_return.status),
+        party_title="المورّد",
+        party=party,
+        currency=None,
+        meta_rows=[
+            meta("تاريخ المرتجع", goods_return.return_date, VALUE_DATE),
+            meta("فاتورة الشراء", invoice.invoice_number if invoice else ""),
+            meta("رقم فاتورتكم", invoice.supplier_invoice_number if invoice else ""),
+            meta("سند الاستلام", receipt.receipt_number if receipt else ""),
+        ],
+        lines=lines,
+        # لا أعمدة سعر ولا إجماليات: لا مال في الورقة أصلاً — و«الإجمالي 0»
+        # يقول للمورّد إن البضاعة مجّانية، نفس حجّة سند التسليم.
+        show_line_prices=False,
+        totals_rows=[],
+        notes=goods_return.notes,
     )
 
 
@@ -1011,6 +1135,14 @@ PURCHASE_DOC_TYPES = {
         "label": "فاتورة شراء",
         "loader": load_purchase_invoice,
         "builder": build_purchase_invoice,
+        "permission": "purchase.document.share",
+        "audience": AUDIENCE_SUPPLIER,
+        "decision": None,
+    },
+    "goods_return": {
+        "label": "مرتجع إرسالية",
+        "loader": load_goods_return,
+        "builder": build_goods_return,
         "permission": "purchase.document.share",
         "audience": AUDIENCE_SUPPLIER,
         "decision": None,

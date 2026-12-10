@@ -40,6 +40,10 @@ DOC_PURCHASE_ORDER = "purchase_order"
 DOC_LOGISTICS_DEAL = "logistics_deal"
 DOC_SUPPLIER_QUOTATION = "supplier_quotation"
 DOC_LOCAL_PURCHASE_INVOICE = "local_purchase_invoice"
+#: PRET-M5f: مرتجعُ الإرسالية (`GoodsReturn` / GRR-XXXX) — مستندٌ مستقلٌّ يُخرج
+#: البضاعةَ بكمياتها بلا أسعار، كسند التسليم في جانب البيع. انظر
+#: `documents.purchase_docs` (`build_goods_return`).
+DOC_GOODS_RETURN = "goods_return"
 DOC_SALES_ORDER = "sales_order"
 DOC_DELIVERY_ORDER = "delivery_order"
 DOC_CUSTOMER_PAYMENT = "customer_payment"
@@ -87,6 +91,7 @@ DOC_TYPE_CHOICES = [
     (DOC_LOGISTICS_DEAL, "صفقة استيراد"),
     (DOC_SUPPLIER_QUOTATION, "عرض سعر مورّد"),
     (DOC_LOCAL_PURCHASE_INVOICE, "فاتورة شراء محلّية"),
+    (DOC_GOODS_RETURN, "مرتجع إرسالية"),
     (DOC_SALES_ORDER, "طلبية زبون"),
     (DOC_DELIVERY_ORDER, "سند تسليم"),
     (DOC_CUSTOMER_PAYMENT, "سند قبض"),

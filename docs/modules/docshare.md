@@ -15,7 +15,7 @@
 `docshare/models.py` (`DocumentShare`) — جدول `document_shares`. «حيّ» تعريفه في مكان واحد: `DocumentShare.is_live` = لا مُبطَل (`revoked_at`) ولا منتهٍ (`expires_at`).
 
 **المستند مربوط بـ`(doc_type, doc_id)` نصّاً وعدداً، لا بمفتاح أجنبي ولا بـ`GenericForeignKey`.**
-الأنواع اليوم **الثانية والعشرون** في `sales` و`logistics` و`after_sales` و`inventory` و`accounting_office`: مفتاحٌ أجنبيّ اختياريّ لكل نوع كان يعني عموداً جديداً مع كل توسيع، بينما النصّ + العدد يجعلان التوسيع **سطراً في `docshare/documents/` (`DOC_TYPES`) ودالّتين**.
+الأنواع اليوم **الخامسة والعشرون** في `sales` و`logistics` و`after_sales` و`inventory` و`accounting_office`: مفتاحٌ أجنبيّ اختياريّ لكل نوع كان يعني عموداً جديداً مع كل توسيع، بينما النصّ + العدد يجعلان التوسيع **سطراً في `docshare/documents/` (`DOC_TYPES`) ودالّتين**.
 
 **وتصحيحٌ لوعدٍ كان هنا: التوسيع ليس «بلا هجرة».** العمود كان `varchar(20)` يوم كان النوعان مبيعاتٍ فقط، و`local_purchase_invoice` اثنان وعشرون محرفاً. مفتاحٌ أطول من العمود **لا يرمي على MySQL بل يُلغي القيد بصمت**، وSQLite في مجموعة الاختبارات لا يكشفه أبداً — فتمرّ خضراءَ على ميزةٍ لا تحفظ شيئاً (نفس عطل `ActivityLog.action`). العمود الآن أربعون، والسقف يحرسه `docshare/tests/test_registry.py` (`test_doc_type_keys_fit_the_column`) بقياس أطول مفتاح في السجلّ مقابل `max_length` الفعلي. فالقاعدة الصحيحة: **التوسيع بلا هجرة ما دام المفتاح يسع العمود، والاختبار هو من يقول ذلك لا الذاكرة.**
 
@@ -25,7 +25,7 @@
 
 **لا قيد فرادة على `(tenant, doc_type, doc_id)`:** الروابط المُبطَلة تبقى صفوفاً، لأن «من شارك هذا المستند ومتى؟» سؤالٌ يُسأل بعد الإبطال لا قبله. الفرادة على التوكن وحده.
 
-## الأنواع الأربعة والعشرون — والجمهور هو ما يحكم ما يخرج
+## الأنواع الخمسة والعشرون — والجمهور هو ما يحكم ما يخرج
 `docshare/documents/` **حزمة لا ملف** (نمط `logistics/views/` و`core/reports/`): العقد في `_contract.py` بلا استيراد نموذجٍ واحد (وترويسة الشركة `COMPANY_FIELDS`/`company_card` صارت في `tenants/letterhead.py` منذ #238 — يعيد `_contract.py` تصديرهما فلا يتغيّر مستورد)، والأنواع في وحدةٍ لكل جمهور. الفائدة ليست الحجم بل أن **حدود الجمهور صارت حدود ملف**: من يراجع «ماذا يرى المورّد؟» يقرأ `purchase_docs.py` كاملاً في جلسة.
 
 | `doc_type` | النموذج | الطرف | الجمهور | ملاحظة |
@@ -36,7 +36,8 @@
 | `delivery_order` | `sales.DeliveryOrder` | `partner` | زبون | **كمياتٌ بلا أسعار** — `show_line_prices=False` |
 | `customer_payment` | `sales.CustomerPayment` | `partner` | زبون | **المرحَّل وحده**؛ بلا جدول بنود |
 | `credit_debit_note` | `sales.CreditDebitNote` | `customer` | زبون | بلا جدول بنود؛ السبب هو المتن |
-| `purchase_invoice` | `logistics.PurchaseInvoice` | `partner` | مورّد | يخدم مرجعَ الشراء أيضاً (`is_return`) |
+| `purchase_invoice` | `logistics.PurchaseInvoice` | `partner` | مورّد | يخدم مرجعَ الشراء أيضاً (`is_return`): مرتجعُ الفاتورة (`return_mode='invoice'`) يُعنون «مرتجع فاتورة مشتريات» ويذكر رقمَي الفاتورة الأصلية، والقديمُ المجمّع «مرتجع شراء» |
+| `goods_return` | `logistics.GoodsReturn` | `partner` أو `invoice.partner` | مورّد | **PRET-M5f**: مرتجعُ الإرسالية (`GRR-XXXX`) — **كمياتٌ بلا أسعار**، وبلا تكلفةٍ أو سريالاتٍ أو مستودع، كسند التسليم |
 | `purchase_order` | `logistics.PurchaseOrder` | `supplier` | مورّد | **يقبل قراراً**؛ وزرُّه في محرِّر العرض — انظر أسفل |
 | `logistics_deal` | `logistics.LogisticsDeal` | `partner` | مورّد | أغنى نموذجٍ بالحقول الحسّاسة |
 | `supplier_quotation` | `logistics.SupplierQuotation` | `supplier` أو `supplier_draft_name` | مورّد | الطرف قد يكون **اسماً** بلا صفّ |
@@ -57,7 +58,7 @@
 
 **ثلاث قواعد عرضٍ تعمّمت من هذه الأنواع، وكلٌّ منها منعٌ مقصود:**
 - **`show_lines=False`** للسندات والإشعارات والكفالة: جدولٌ بعناوين «الصنف/الوحدة/الكمية/ض.%» فوق إيصال قبضٍ ضجيجٌ يُربك من يقرؤه. وتوزيعاتُ السند تنزل **صفوفَ بيانات** (فاتورةً فاتورةً بمبلغها)، و«على الحساب» **يُشتقّ طرحاً** لا يُقرأ من عمودٍ ثانٍ قد يخالفه.
-- **`show_line_prices=False`** لسند التسليم: أعمدةُ السعر **تُحذف** لا تُملأ أصفاراً — عمودُ «السعر» تحته صفرٌ يقول للمستلم إن البضاعة مجّانية، وهو أسوأ من غياب العمود. ولنفس السبب لا يذكر وسمُ `og:description` الإجماليَ إلا متى وُجد.
+- **`show_line_prices=False`** لسند التسليم **ومرتجع الإرسالية**: أعمدةُ السعر **تُحذف** لا تُملأ أصفاراً — عمودُ «السعر» تحته صفرٌ يقول للمستلم إن البضاعة مجّانية، وهو أسوأ من غياب العمود. ولنفس السبب لا يذكر وسمُ `og:description` الإجماليَ إلا متى وُجد.
 - **السند غير المرحَّل لا يُشارَك أصلاً** (‏`_posted_only` في `voucher_docs.py`): ورقةُ إيصالٍ بيد الزبون على دفعةٍ لم تدخل الدفاتر تُنازَع لاحقاً، ولا سبيل لسحبها من هاتفه.
 
 **والوحدة المرخّصة تُفحَص قبل الصلاحية** (`docshare/views.py` و`services.resolve_share`): شركةٌ لا تشترك بـ`after_sales` تتلقّى **404** لا 403 — قرارٌ قائم في `core/modules.py` (`require_module`): الوحدة غير المرخّصة تختفي كمسارٍ غير موجود بدل أن تُعلن عن نفسها. وترتيبُ الفحصين هو ما يجعل ذلك صادقاً: لو سبقت الصلاحيةُ الترخيصَ لردّ السطح 403 على مديرٍ يملك `"*"` — وهو إقرارٌ بوجود الوحدة. **ورابطٌ حيّ لوحدةٍ أُطفئت بعد إنشائه يردّ 410**: كان حيّاً يوماً فيفهم الزائر، وإبقاؤه عاملاً كان يعني أن وحدةً غير مشترَك بها تخدم صفحاتٍ للعالم.
@@ -262,7 +263,7 @@ doc_id)` أصلاً — عدّة روابط لمستندٍ واحد مسموحٌ
 | المفتاح | الأنواع | من يأخذه افتراضياً |
 |---|---|---|
 | `sales.document.share` | `sales_invoice` · `sales_quotation` · `sales_order` · `delivery_order` · `customer_payment` · `credit_debit_note` · `warranty_card` · `warranty_certificate` · `service_order` | موظف المبيعات · `manager` بـ`"*"` |
-| `purchase.document.share` | `purchase_invoice` · `purchase_order` · `logistics_deal` · `supplier_quotation` · `local_purchase_invoice` · `supplier_payment` | موظف المشتريات · `manager` بـ`"*"` |
+| `purchase.document.share` | `purchase_invoice` · `goods_return` · `purchase_order` · `logistics_deal` · `supplier_quotation` · `local_purchase_invoice` · `supplier_payment` | موظف المشتريات · `manager` بـ`"*"` |
 | `office.clients.write` | `payment_notice` (#285) · `fee_invoice` (#282/أ٢) · `fee_receipt` و`fee_statement` (#283/ب) · `client_book_report` (#288/ب-١) | مكتب المحاسبة: `accountant` و`office_manager` و`manager` بـ`"*"` · و`viewer` لا يأخذه |
 
 `viewer` لا يأخذ أياً منهما. ولا مال في الرابط على الجانبين: يعرض ولا يكتب، وأقصى أثره نقلُ عرضٍ من «مسودة» إلى «أُرسل».

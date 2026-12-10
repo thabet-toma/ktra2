@@ -10,6 +10,8 @@
 (هناك، بالدوران على كل نوع)، وقيمُ الصفحة المُصيَّرة (هنا)، والأعمدةُ التي لم
 تُحمَّل من القاعدة أصلاً (هنا كذلك) — فحتى خطأُ عرضٍ لاحق لا يجد ما يعرضه.
 """
+from decimal import Decimal
+
 import pytest
 
 from docshare import services
@@ -44,6 +46,134 @@ def _assert_absent(html: str, value, label: str) -> None:
 def _share_html(client, tenant, doc_type, doc):
     share = services.create_share(tenant, doc_type, doc.pk)
     return client.get(f"/s/{share.token}").content.decode("utf-8")
+
+
+def _make_invoice_return(purchase_invoice, *, return_mode, number):
+    """مرتجع فاتورة على أصلٍ قائم — بالموديل مباشرةً، فالعيّنة تقيس الورقة."""
+    from logistics.models import PurchaseInvoice
+
+    return PurchaseInvoice.objects.create(
+        tenant=purchase_invoice.tenant,
+        invoice_number=number,
+        partner=purchase_invoice.partner,
+        currency=purchase_invoice.currency,
+        invoice_date="2026-08-14",
+        is_return=True,
+        return_mode=return_mode,
+        original_invoice=purchase_invoice,
+        subtotal=Decimal("100"),
+        tax_amount=Decimal("16"),
+        grand_total=Decimal("116"),
+    )
+
+
+def test_invoice_return_title_is_invoice_return(purchase_invoice):
+    """D1: مرتجع الفاتورة يعرّف نفسه — «مرتجع شراء» تسميةُ القديم المجمّع وحده."""
+    from docshare.documents.purchase_docs import build_purchase_invoice
+    from logistics.models import PurchaseInvoice
+
+    ret = _make_invoice_return(
+        purchase_invoice,
+        return_mode=PurchaseInvoice.RETURN_MODE_INVOICE,
+        number="SH-PRET-1",
+    )
+    assert build_purchase_invoice(ret)["title"] == "مرتجع فاتورة مشتريات"
+
+
+def test_legacy_return_title_unchanged(purchase_invoice):
+    """حارسٌ يمرّ قبل التنفيذ أيضاً: القديم المجمّع يبقى «مرتجع شراء»."""
+    from docshare.documents.purchase_docs import build_purchase_invoice
+    from logistics.models import PurchaseInvoice
+
+    ret = _make_invoice_return(
+        purchase_invoice,
+        return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED,
+        number="SH-PRET-2",
+    )
+    assert build_purchase_invoice(ret)["title"] == "مرتجع شراء"
+
+
+def test_return_meta_shows_original_invoice(purchase_invoice):
+    """D2: المورّد يبحث بأرقامه — رقما الفاتورة الأصلية هما صلة المرتجع بأصله."""
+    from docshare.documents.purchase_docs import build_purchase_invoice, load_purchase_invoice
+    from logistics.models import PurchaseInvoice
+
+    ret = _make_invoice_return(
+        purchase_invoice,
+        return_mode=PurchaseInvoice.RETURN_MODE_INVOICE,
+        number="SH-PRET-3",
+    )
+    loaded = load_purchase_invoice(ret.tenant_id, ret.pk)
+    # D2: الأصل يُحمَّل لرقميه وحدهما — لا ملاحظاته ولا مبالغه.
+    deferred = loaded.original_invoice.get_deferred_fields()
+    assert "notes" in deferred and "grand_total" in deferred
+    data = build_purchase_invoice(loaded)
+    rows = {row["label"]: row["value"] for row in data["meta_rows"]}
+    assert rows["الفاتورة الأصلية"] == purchase_invoice.invoice_number
+    assert rows["رقم فاتورتكم الأصلية"] == purchase_invoice.supplier_invoice_number
+
+
+def test_goods_return_page_is_quantities_only(client, env, goods_return):
+    """مرتجع الإرسالية ورقةُ كمياتٍ بلا أسعار — كسند التسليم، وبرقم الفاتورة."""
+    from docshare.documents import DOC_TYPES
+
+    html = _share_html(client, env["tenant"], "goods_return", goods_return)
+    assert "مرتجع إرسالية" in html
+    assert goods_return.return_number in html
+    assert goods_return.invoice.invoice_number in html
+
+    document = DOC_TYPES["goods_return"]["loader"](
+        goods_return.tenant_id, goods_return.pk
+    )
+    data = DOC_TYPES["goods_return"]["builder"](document)
+    assert data["show_line_prices"] is False
+
+
+def test_goods_return_never_leaks_cost_serials_or_warehouse(client, env, goods_return):
+    """تكلفةُ التسوية والسريالات والمستودع أسرارنا — لا في الصفحة ولا في الحمولة."""
+    import json
+
+    from docshare.documents import DOC_TYPES
+    from docshare.tests.conftest import (
+        SECRET_GOODS_RETURN_COST,
+        SECRET_GOODS_RETURN_SERIAL,
+        SECRET_GOODS_RETURN_WAREHOUSE,
+    )
+
+    document = DOC_TYPES["goods_return"]["loader"](
+        goods_return.tenant_id, goods_return.pk
+    )
+    # D3: حقولُ الرأس المحرّمة غير محمَّلةٍ من القاعدة أصلاً — لا «مخفيّة فقط».
+    root_deferred = document.get_deferred_fields()
+    for hidden in ("journal", "auto_created_by", "created_by"):
+        assert hidden in root_deferred or f"{hidden}_id" in root_deferred
+    serialized = json.dumps(
+        DOC_TYPES["goods_return"]["builder"](document),
+        ensure_ascii=False, default=str,
+    )
+    html = _share_html(client, env["tenant"], "goods_return", goods_return)
+
+    for form in _renderings(SECRET_GOODS_RETURN_COST):
+        assert form not in serialized, f"تكلفة التسوية في الحمولة بالصورة «{form}»"
+        assert form not in html, f"تكلفة التسوية على الصفحة بالصورة «{form}»"
+    for label, value in (
+        ("الرقم التسلسلي", SECRET_GOODS_RETURN_SERIAL),
+        ("المستودع", SECRET_GOODS_RETURN_WAREHOUSE),
+    ):
+        assert value not in serialized, f"{label} ظهر في حمولة مرتجع الإرسالية"
+        assert value not in html, f"{label} ظهر على صفحة مرتجع الإرسالية"
+
+
+def test_goods_return_loader_is_tenant_scoped(goods_return):
+    """مستند شركةٍ أخرى غير موجود — لا ممنوع، كما في كل محمّلات هذا السطح."""
+    from django.contrib.auth.models import User
+
+    from docshare.documents.purchase_docs import load_goods_return
+    from tenants.services import create_company
+
+    other_owner = User.objects.create_user(username="other-grr", password="x")
+    other_tenant = create_company("شركة مرتجع أخرى", other_owner)
+    assert load_goods_return(other_tenant.pk, goods_return.pk) is None
 
 
 def test_deal_page_hides_our_margin_our_source_and_what_we_still_owe(
@@ -119,10 +249,10 @@ def test_our_own_numbers_are_not_even_loaded_from_the_database(
 
 
 def test_every_purchase_type_declares_the_supplier_audience():
-    """الجمهور ليس تعليقاً: الأنواع الخمسة كلها للمورّد، والحارس يقرؤه."""
+    """الجمهور ليس تعليقاً: الأنواع كلها للمورّد، والحارس يقرؤه."""
     supplier_types = {
         "purchase_invoice", "purchase_order", "logistics_deal",
-        "supplier_quotation", "local_purchase_invoice",
+        "supplier_quotation", "local_purchase_invoice", "goods_return",
     }
     for doc_type in supplier_types:
         assert DOC_TYPES[doc_type]["audience"] == AUDIENCE_SUPPLIER, doc_type

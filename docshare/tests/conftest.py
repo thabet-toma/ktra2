@@ -89,6 +89,7 @@ SAMPLE_FIXTURES = {
     "sales_invoice": "invoice",
     "sales_quotation": "quotation",
     "purchase_invoice": "purchase_invoice",
+    "goods_return": "goods_return",
     "purchase_order": "purchase_order",
     "logistics_deal": "deal",
     "supplier_quotation": "supplier_offer",
@@ -173,6 +174,11 @@ SECRET_LANDED_RATE = Decimal("0.919191")
 #: إلى المورّد أبداً. تقنية الزرع نفسها: رقمٌ فريد يبحث عنه اختبار التسريب
 #: حرفياً في الصفحة العامة، فوجوده إخفاقٌ لا لبس فيه.
 SECRET_ESTIMATED_PRICE = Decimal("999.99")
+#: PRET-M5f: مرتجع الإرسالية يخرج إلى المورّد **كمياتٍ بلا أسعار** — تكلفةُ
+#: التسوية وسريالاتُ الوحدات ومستودعُنا الداخليّ أسرارٌ لا تظهر على ورقته.
+SECRET_GOODS_RETURN_COST = Decimal("777.4321")
+SECRET_GOODS_RETURN_SERIAL = "SECRET-SN-1"
+SECRET_GOODS_RETURN_WAREHOUSE = "مستودع-سرّي-لا-يخرج"
 
 
 @pytest.fixture
@@ -231,6 +237,51 @@ def purchase_invoice(env, supplier):
         invoice=row, product=env["product"], name="صنف الشراء",
         quantity=Decimal("10"), unit_price=Decimal("100"),
         total_price=Decimal("1000"), catalog_number="CAT-2",
+    )
+    return row
+
+
+@pytest.fixture
+def goods_return(env, supplier, purchase_invoice):
+    """PRET-M5f: مرتجع إرسالية (GRR) على فاتورة الشراء القائمة.
+
+    يُنشأ بالنماذج مباشرةً كباقي العيّنات — لا عبر خدمة الترحيل: القيدُ
+    والمخزون مقيسان في `logistics/tests/`، وهذه العيّنة تكفي لورقة المشاركة.
+    """
+    from inventory.models import Warehouse
+    from logistics.models import (
+        GoodsReceipt,
+        GoodsReceiptLine,
+        GoodsReturn,
+        GoodsReturnLine,
+    )
+
+    item = purchase_invoice.items.first()
+    warehouse = Warehouse.objects.create(
+        tenant=env["tenant"], name=SECRET_GOODS_RETURN_WAREHOUSE,
+        code="SH-SECRET-WH",
+    )
+    receipt = GoodsReceipt.objects.create(
+        tenant=env["tenant"], receipt_number="SH-GRN-1",
+        invoice=purchase_invoice, partner=supplier, receipt_date="2026-08-06",
+    )
+    GoodsReceiptLine.objects.create(
+        tenant=env["tenant"], receipt=receipt, item=item,
+        product=env["product"], warehouse=warehouse,
+        quantity=Decimal("2"), unit_price=Decimal("100"),
+    )
+    row = GoodsReturn.objects.create(
+        tenant=env["tenant"], return_number="SH-GRR-1",
+        return_date="2026-08-14", partner=supplier,
+        invoice=purchase_invoice, receipt=receipt,
+        notes="ملاحظات مرتجع الإرسالية",
+    )
+    GoodsReturnLine.objects.create(
+        tenant=env["tenant"], goods_return=row, item=item,
+        product=env["product"], warehouse=warehouse,
+        quantity=Decimal("2"),
+        clearing_unit_cost=SECRET_GOODS_RETURN_COST,
+        serials=[SECRET_GOODS_RETURN_SERIAL],
     )
     return row
 
