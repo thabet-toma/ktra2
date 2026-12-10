@@ -537,3 +537,9 @@
 | 2026-12-10 | M5g تصليح 1 — نتيجة | المنفّذ · opencode-go/deepseek-v4.1-flash max | 3 اختبارات جديدة (أعمدة spec، كلفة NULL=0، ثبات الاستعلامات) مع إثبات الطفرات؛ 11 passed؛ purchases.py بلا تغيير | — | 0.028$ |
 | 2026-12-10 | قارئ وثائق M5 (فصل المرتجعات) | القارئ · opencode-go/deepseek-v4.1-flash max (read-only) | 5 أخطاء صريحة + 3 نواقص + أرقام قديمة في logistics/inventory/ARCHITECTURE؛ تحقّقتُ من 4 (returns detail=False، exclude_returned_supplier، return_mode، domain/)؛ return_goods_on_post غائب عن PurchaseSettingsSerializer → M6 | — | 0.127$ |
 | 2026-12-10 | M5g بوّابة+إيداع | المنسّق | البوّابة 8838 passed/6 المعروفة؛ lint 3 kept؛ d4f48236 + hash 779918eb؛ دُفع | 35 د | — |
+| 2026-12-10 | M5h تنفيذ (PRET-M5h-RETURNS-DOCS) | المنفّذ · opencode-go/deepseek-v4.1-flash max | وثائق ARCHITECTURE/inventory/logistics/CHANGELOG من تقرير القارئ | — | — |
+| 2026-12-10 | M5h مراجعة 1 | مراجع · Opus | توقّف بلا تقدّم 600 ثانية، مخرَج فارغ ← أُعيد بنطاقٍ أضيق | — | — |
+| 2026-12-10 | M5h مراجعة 2 | مراجع · Opus | 9 ملاحظات (جسم المرتجع، RETURN_OUT للقديم، domain، أعداد views/serializers/urls، صياغة 2110، غلاف returnable-lines، ?status=، «طبقة نقية») + خارج النطاق: docstring create_return؛ رُفضت «الإشعار الدائن» (مصطلح المالك) | — | — |
+| 2026-12-10 | M5h تصليح 1 | المنفّذ · opencode-go/deepseek-v4.1-flash max | الملاحظات العشر مطبّقة، 4 ملفات وثائق فقط | — | — |
+| 2026-12-11 | M5h بوّابة+إيداع | المنسّق | 8838 passed، 9 failed = 6 المعروفة + 3 TodayApiTest تمرّ منفردةً (12 passed، توقيت بوّابة 3 ساعات)؛ lint 3 kept؛ 6f4d9bb0 + hash 1a7e2f4f؛ دُفع | 3 س | — |
+| 2026-12-11 | M6a تنفيذ (PRET-M6a-BACKEND-CONTRACT) | المنفّذ · opencode-go/deepseek-v4.1-flash max | أُرسل | — | — |

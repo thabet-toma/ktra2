@@ -4,6 +4,7 @@
 
 ## ▶ الآن بالضبط — 2026-11-18: تنفيذ خطة COGS كاملةً («يلا بلش الوورك فلو لتخلص الخطة كامله»)
 
+> - ▶ 2026-12-11: M5h (PRET-M5h-RETURNS-DOCS) أُودع (6f4d9bb0، hash 1a7e2f4f) ودُفع. تقسيم M6 إلى a–g وقراراته في الخطة (بعد §7 تذكرة M6). M6a (backend: return_mode/ship_goods_on_post للقراءة، return_goods_on_post في الإعدادات، returned/returnable لبند الاستلام) أُرسلت لـDeepSeek max (SP/brief-m6a.txt، SP/run-m6a). ملاحظة: 3 TodayApiTest تسقط في بوّابة طويلة وتمرّ منفردة. غير منشور: M4a…M5h.
 > - ▶ 2026-12-10: M5g (PRET-M5g-PURCHASE-RETURN-REPORTS) أُودع (d4f48236، hash 779918eb) ودُفع: نوع المرتجع وأصله وفلتر return_mode في «مرتجعات الشراء» + تقرير «مرتجعات الإرسالية». البوّابة 6 المعروفة فقط. التالي: M5h وثائق (SP/brief-m5h.txt من تقرير القارئ SP/m5-docs-reader.md) ثم M6 واجهة (ويشمل إضافة return_goods_on_post إلى PurchaseSettingsSerializer) ثم M7 نشر. غير منشور: M4a…M5g.
 > - ▶ 2026-12-10: M5f (PRET-M5f-RETURN-DOCSHARE) أُودع (c260ac34، hash 9e930c74) ودُفع: عنوان «مرتجع فاتورة مشتريات» + نوع مشاركة goods_return (كميات فقط، بلا كلفة). المنفّذ الآن DeepSeek V4.1 Flash max عبر opencode-delegate. التالي: M5g (تقرير مرتجعات المشتريات: return_mode + GoodsReturn)، ثم الوثائق، M6، M7. غير منشور: M4a…M5f.
 > - ▶ 2026-12-10: M5e أُودع (c1db1c83، hash f81a27a3) ودُفع. حصة Hydrogen نفدت (تتجدّد بعد ~77h) — بانتظار قرار المالك بمنفّذ بديل (اقتراح Sonnet high) قبل إرسال M5f (SP/brief-m5f.txt؛ احذف منه ملاحظة «تغييرات M5e غير مودَعة»). بعده M5g، ثم الوثائق، ثم M6، ثم M7.
