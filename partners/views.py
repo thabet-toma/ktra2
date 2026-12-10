@@ -147,7 +147,7 @@ class PartnerViewSet(viewsets.ModelViewSet):
         """رأس بطاقة الشريك: الرصيد Dr/Cr + إجمالي المبيعات/المشتريات + المتبقي
         + تاريخ آخر معاملة. تُطابق الأرصدة المصدر القانوني (القيود المرحَّلة)."""
         from decimal import Decimal
-        from django.db.models import Sum, Max
+        from django.db.models import Case, DecimalField, F, Max, Sum, When
         from sales.models import SalesInvoice
         from logistics.models import PurchaseInvoice
 
@@ -160,10 +160,20 @@ class PartnerViewSet(viewsets.ModelViewSet):
             status=SalesInvoice.STATUS_POSTED,
         ).aggregate(total=Sum("grand_total"), last=Max("invoice_date"))
         from logistics.services import annotate_purchase_supplier_share
-        # الدولية بحصّة المورد لا بالمحمَّل — حصص الوكيل والمخلّص والناقل ليست مشترياتٍ منه.
+        # الدولية بحصّة المورد لا بالمحمَّل — حصص الوكيل والمخلّص والناقل ليست مشترياتٍ منه،
+        # والمرتجع المرحّل يُطرح من إجمالي المشتريات أيّاً كان وضعه (فاتورة أو قديم مجمّع).
         purch_agg = annotate_purchase_supplier_share(PurchaseInvoice.objects.filter(
             tenant_id=partner.tenant_id, partner_id=partner.id, is_posted=True,
-        )).aggregate(total=Sum("supplier_share"), last=Max("invoice_date"))
+        )).aggregate(
+            total=Sum(
+                Case(
+                    When(is_return=True, then=-F("supplier_share")),
+                    default=F("supplier_share"),
+                    output_field=DecimalField(max_digits=18, decimal_places=2),
+                )
+            ),
+            last=Max("invoice_date"),
+        )
         total_purchases = purch_agg["total"] or Decimal("0")
         last_dates = [d for d in (sales_agg["last"], purch_agg["last"]) if d]
         if is_supplier:
@@ -261,12 +271,17 @@ class PartnerViewSet(viewsets.ModelViewSet):
         """فواتير الشريك (بيع للعميل + شراء للمورد) — كلٌّ قابل للنقر.
 
         حالة الدفع (مدفوعة/جزئياً/غير مدفوعة) تُشتقّ من نفس مصدر شاشتَي الفواتير
-        (`core.payments.document_payment_summary`) فلا تختلف البطاقة عن القائمة.
+        (`core.payments.document_payment_summary`) فلا تختلف البطاقة عن القائمة؛
+        ومرتجع الفاتورة المرحّل يحمل تسمية التسوية (مسوّى/مسوّى جزئياً/غير مسوّى)
+        من `logistics.services.PURCHASE_RETURN_SETTLEMENT_DISPLAY`، فيطابق قائمة فواتير الشراء.
         """
         from sales.models import SalesInvoice
         from logistics.models import PurchaseInvoice
         from core.payments import document_payment_summary
-        from logistics.services import annotate_purchase_invoice_payment_summary
+        from logistics.services import (
+            PURCHASE_RETURN_SETTLEMENT_DISPLAY,
+            annotate_purchase_invoice_payment_summary,
+        )
         partner = self.get_object()
         out = []
         for inv in SalesInvoice.objects.filter(
@@ -293,6 +308,16 @@ class PartnerViewSet(viewsets.ModelViewSet):
         for inv in purchases:
             # المجموع الواجب على فاتورة الشراء = الإجمالي + الرسوم (list_payable_total).
             summary = document_payment_summary(inv.list_payable_total, inv.list_amount_paid)
+            is_invoice_return = (
+                bool(inv.is_return)
+                and bool(inv.is_posted)
+                and inv.return_mode == PurchaseInvoice.RETURN_MODE_INVOICE
+            )
+            payment_status_display = (
+                PURCHASE_RETURN_SETTLEMENT_DISPLAY[summary["payment_status"]]
+                if is_invoice_return
+                else summary["payment_status_display"]
+            )
             out.append({
                 "document_type": "PURCHASE_INVOICE",
                 "document_id": inv.id,
@@ -300,10 +325,12 @@ class PartnerViewSet(viewsets.ModelViewSet):
                 "date": inv.invoice_date.isoformat() if inv.invoice_date else None,
                 "grand_total": str(inv.list_payable_total),
                 "is_posted": bool(inv.is_posted),
+                "is_return": bool(inv.is_return),
+                "return_mode": inv.return_mode,
                 "amount_paid": str(summary["amount_paid"]),
                 "remaining_balance": str(summary["remaining_balance"]),
                 "payment_status": summary["payment_status"],
-                "payment_status_display": summary["payment_status_display"],
+                "payment_status_display": payment_status_display,
             })
         if is_creditor_party(partner):
             out.extend(_party_accrual_invoice_rows(partner))

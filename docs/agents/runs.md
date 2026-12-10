@@ -515,3 +515,8 @@
 | 2026-12-10 | M5b fix2 (M1 حجب تخصيص سند الدفع على المرتجع + m1–m3 اختبارات + N2 وثائق) | Sonnet 5.5 high (sonnet-implementer) | `allocate_supplier_payment` يرفض `is_return`؛ اختبارات 08–12 + legacy_combined؛ الطفرات تُسقطها؛ قرأتُ الفرق كاملاً | | |
 | 2026-12-10 | M5b مراجعة نهائية | Opus (general-purpose) | لا major؛ 3 minor ← تذاكر لاحقة (test_11 لا يحرس فلتر `PartyRefundAllocation.tenant_id` وحده؛ `SupplierPaymentSerializer.validate` لا يرفض مرتجعاً كـ`purchase_invoice`) + ملاحظة نشر (عدّ تخصيصات الإنتاج على مرتجعات الفاتورة قبل M7)؛ نِتّ الوثائق يُدمج في M5b2؛ استؤنفت بعد حدّ المعدّل | | |
 | 2026-12-10 | M5b بوّابة | — | 8791 ناجح + 6 بيئية؛ lint 3/0؛ الهجرات بلا تغيير | | |
+| 2026-12-10 | M5b2 تنفيذ (بطاقة الشريك: صفوف المرتجع + صافي المشتريات) | gemini-4-hydrogen-high (agy، high) | أُطلق؛ `scratchpad/run-m5b2/` | | |
+| 2026-12-10 | M5b2 مراجعة (Spec+Standards) | Opus 5.5 (general-purpose) | لا major؛ m1 مرتجعات دولية قديمة بإجمالي محمَّل (فحص إنتاج قبل M7)؛ m2 لا اختبار للطرح الدولي؛ n1 docstring، n2 تعليق حواري، n3 import داخلي. `scratchpad/review-m5b2.md` | 8 دقائق | |
+| 2026-12-10 | M5c قارئ | gemini-4-hydrogen-high (agy --read-only) | تفصيل ملخّص الأصلية؛ `scratchpad/m5c-reader.md` | | |
+| 2026-12-10 | M5b2 تصليح 1 (m2+n1–n3) | gemini-4-hydrogen-high (agy) | test_05 دولي + طفرة؛ docstring؛ تنظيف test_04. `scratchpad/brief-m5b2-fix1.txt` | | |
+| 2026-12-10 | M5b2 بوّابة + إيداع | Opus 5.5 (منسّق) | 8795 + 6 بيئية (البوّابة على حالة ما قبل التصليح 1؛ التصليح اختبار + docstring وأعيد تشغيل الموجَّه 88 ناجحاً)؛ lint 3/0؛ الهجرات بلا تغيير | | |
