@@ -529,3 +529,5 @@
 | 2026-12-10 | M5e تنفيذ (PRET-M5e-STOCK-MOVEMENTS-RETURN-TYPES) | gemini-4-hydrogen-high / agy high | موجز brief-m5e: وسم عربي + فلتر نوع المستند + خيار PURCHASE_RETURN | | |
 | 2026-12-10 | M5e تنفيذ (نتيجة) | gemini-4-hydrogen-high/high via agy | status=failed exit 3: حصة Hydrogen نفدت (429، تتجدّد بعد ~77h) بعد إكمال الكود والاختبارات والوثائق؛ 7/7 أخضر، lint 3 kept، الهجرات نظيفة | | |
 | 2026-12-10 | M5e مراجعة+بوّابة+إيداع | Opus reviewer | مراجعة نظيفة (3 nits أُسقطت: ترتيب import، import محلي مكرّر، صياغة تعليق)؛ البوّابة: الستّة المعروفة، 8823 passed؛ c1db1c83 + f81a27a3 مدفوعان | | |
+| 2026-12-10 | M5f تنفيذ (PRET-M5f-RETURN-DOCSHARE) | المنفّذ · opencode-go/deepseek-v4.1-flash max | completed (model/variant مطابقان)؛ أحمر 5/6 ثم docshare 183 أخضر، logistics 1428، الهجرات نظيفة، إثبات طفرة | — | — |
+| 2026-12-10 | M5f مراجعة+بوّابة+إيداع | Opus reviewer | مراجعة نظيفة (nits: num-queries لـD2، لقطة أسماء بنود الإرسالية، صياغة ترتيبية في docshare.md أُسقطت، عنوان مرتجع الفاتورة المحلية لـM6)؛ البوّابة: الستّة المعروفة، 8830 passed؛ lint 3/0؛ c260ac34 + 9e930c74 مدفوعان | | |

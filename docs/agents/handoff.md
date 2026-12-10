@@ -4,6 +4,7 @@
 
 ## ▶ الآن بالضبط — 2026-11-18: تنفيذ خطة COGS كاملةً («يلا بلش الوورك فلو لتخلص الخطة كامله»)
 
+> - ▶ 2026-12-10: M5f (PRET-M5f-RETURN-DOCSHARE) أُودع (c260ac34، hash 9e930c74) ودُفع: عنوان «مرتجع فاتورة مشتريات» + نوع مشاركة goods_return (كميات فقط، بلا كلفة). المنفّذ الآن DeepSeek V4.1 Flash max عبر opencode-delegate. التالي: M5g (تقرير مرتجعات المشتريات: return_mode + GoodsReturn)، ثم الوثائق، M6، M7. غير منشور: M4a…M5f.
 > - ▶ 2026-12-10: M5e أُودع (c1db1c83، hash f81a27a3) ودُفع. حصة Hydrogen نفدت (تتجدّد بعد ~77h) — بانتظار قرار المالك بمنفّذ بديل (اقتراح Sonnet high) قبل إرسال M5f (SP/brief-m5f.txt؛ احذف منه ملاحظة «تغييرات M5e غير مودَعة»). بعده M5g، ثم الوثائق، ثم M6، ثم M7.
 > - ▶ 2026-12-10 M5d (PRET-M5d-SUPPLIER-STATEMENT-RETURN-LINKS) مودَعة: روابط مرتجعات الفاتورة وسندات الاسترداد في كشف حساب المورد (مرساة الأصلية، تجميع amount_base)، وتسمية الإرسالية تسقط على شحنة الأصلية؛ تصليح 1 (F1–F5)؛ البوّابة 8816 + 6 بيئية؛ lint 3/0. التالي: M5e حركات المخزون، ثم M5f docshare، M5g التقارير، الوثائق، M6 (ومعها تسمية purchase_return_legacy)، M7. غير منشور: M4a…M5d.
 > - ▶ 2026-12-10 M5c (PRET-M5c-ORIGINAL-SUMMARY-BREAKDOWN) مودَعة: تفصيل ملخّص دفع الفاتورة الأصلية (cash_paid/applied_credit/returns_total/net_payable/refunded_total/due_from_supplier) بلا تغيير amount_paid/remaining/status؛ تصليح 1 للاختبارات والوثائق. التالي: M5d (SP/brief-m5d.txt) روابط مرتجعات الفاتورة في كشف حساب المورد، ثم M5e–g، M6، M7. غير منشور: M4a…M5c.
