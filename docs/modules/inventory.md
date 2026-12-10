@@ -7,25 +7,27 @@
 وسجلّ حركة المخزون (`StockMovement`) الذي هو **المصدر الوحيد** لتغيير `quantity_on_hand`
 و`avg_cost`. والكلفةُ منذ #137 **بطبقات FIFO** لا بمتوسّطٍ مرجَّح: `StockLayer` لكلّ ورود،
 و`StockLayerConsumption` تسجّل أيَّ طبقةٍ أكل منها أيُّ صرفٍ وكم — وهي ما يجعل إلغاء الترحيل
-يردّ البضاعة إلى طبقتها **وموقعِها في الرتل** بالضبط لا بالتقريب. و`StockLayerReconciliation` نظيرُها للسدّ: أيُّ وارِدٍ سدّ أيَّ طبقةٍ مؤقّتة وكم — فإلغاءُ ترحيل الوارد يفتح الطبقةَ التي سدّها بعينها. كل الأبواب — البيع والشراء ومرتجعاهما، الاستلام والتسليم، التحويل والجرد، الرصيد الافتتاحي، الصيانة والحركات اليدوية —
+يردّ البضاعة إلى طبقتها **وموقعِها في الرتل** بالضبط لا بالتقريب. و`StockLayerReconciliation` نظيرُها للسدّ: أيُّ وارِدٍ سدّ أيَّ طبقةٍ مؤقّتة وكم — فإلغاءُ ترحيل الوارد يفتح الطبقةَ التي سدّها بعينها. كل **حركة مخزون** — البيع ومرتجعه، والشراء ومرتجع إرساليته (GRR)، والاستلام والتسليم، والتحويل والجرد، والرصيد الافتتاحي، والصيانة والحركات اليدوية —
 تمرّ من `record_stock_movement()` الذي يحدّث الرصيد ومتوسط التكلفة ذرّياً ويحفظ لقطات
-قبل/بعد على الحركة نفسها. ويستضيف كذلك تتبّع الوحدة المُرقَّمة (`ProductSerial`) في ملف
+قبل/بعد على الحركة نفسها. أمّا **مرتجع الفاتورة** بوضع `invoice` فماليٌّ بلا حركة مخزون فلا يمرّ منها —
+الجزء المخزني منه يأتي من مرتجع الإرسالية (GRR) — بينما المرتجع القديم المجمّع (`legacy_combined`) ما زال يُخرج
+`RETURN_OUT` بنفسه عبر `record_stock_movement` في `logistics/services.py` (`post_purchase_return`). ويستضيف كذلك تتبّع الوحدة المُرقَّمة (`ProductSerial`) في ملف
 `serials.py` المستقل، ومستندَي `WarehouseTransfer` و`Stocktake`.
 
 ## أهم الملفات
 | الملف | الغرض | أسطر |
 |---|---|---|
-| `inventory/services.py` | `record_stock_movement` + التحام FIFO، عكس الحركات، بطاقة المنتج، نماذج التكلفة، ترحيل التحويل والجرد | 1368 |
-| `inventory/cogs_method.py` | `method_unit_cost` يقرأ سعر الطريقة، و`last_purchase_unit_costs` يقرؤه دفعةً واحدةً لقائمة منتجات (`method_unit_cost` يتّكئ عليها مصدراً واحداً)، و`tenant_cogs_method` تقرأ طريقة الشركة مع السقوط إلى FIFO، و`apply_sale_cogs_snapshot` يحدد لقطة صرف البيع، مع `FIXED_SNAPSHOT_METHODS` و`cost_variance_account_id` و`MISSING_COST_VARIANCE_ACCOUNT_ERROR` لتوجيه تصحيحات اللقطة الثابتة، و`build_cogs_adjustment_lines` لبناء أسطر قيد تسوية ت.ب.م/الفروقات/المخزون، وتستدعيها `inventory/services.py` (`_post_provisional_reconciliation_diff`)، والمساعدين `is_sale_issue` و`sync_fifo_snapshot` | 142 |
-| `inventory/views.py` | ViewSets: المنتجات، الحركات، المستودعات، التحويلات، الجرد | 891 |
-| `inventory/serials.py` | كل منطق الأرقام التسلسلية للشراء والبيع (وحدة مستقلة عن services) | 1285 |
-| `inventory/models.py` | 14 موديل: المنتج (البراند)، المنتج الأب (`ProductFamily`)، الفئة، الوحدة، المستودع، الحركة، الشرائح، الوحدة المُرقَّمة، التحويل، الجرد، وسلسلة الطلب الأسبوعية المحسوبة (`ProductDemandForecast`، #32)، وموقعُ التخزين لكلّ مخزن (`ProductStorageLocation`، TASK-2a) | 465 |
+| `inventory/services.py` | `record_stock_movement` + التحام FIFO، عكس الحركات، بطاقة المنتج، نماذج التكلفة، ترحيل التحويل والجرد | 3329 |
+| `inventory/cogs_method.py` | `method_unit_cost` يقرأ سعر الطريقة، و`last_purchase_unit_costs` يقرؤه دفعةً واحدةً لقائمة منتجات (`method_unit_cost` يتّكئ عليها مصدراً واحداً)، و`tenant_cogs_method` تقرأ طريقة الشركة مع السقوط إلى FIFO، و`apply_sale_cogs_snapshot` يحدد لقطة صرف البيع، مع `FIXED_SNAPSHOT_METHODS` و`cost_variance_account_id` و`MISSING_COST_VARIANCE_ACCOUNT_ERROR` لتوجيه تصحيحات اللقطة الثابتة، و`build_cogs_adjustment_lines` لبناء أسطر قيد تسوية ت.ب.م/الفروقات/المخزون، وتستدعيها `inventory/services.py` (`_post_provisional_reconciliation_diff`)، والمساعدين `is_sale_issue` و`sync_fifo_snapshot` | 148 |
+| `inventory/views.py` | ViewSets: المنتجات، الحركات، المستودعات، التحويلات، الجرد | 2453 |
+| `inventory/serials.py` | كل منطق الأرقام التسلسلية للشراء والبيع (وحدة مستقلة عن services) | 1716 |
+| `inventory/models.py` | 21 موديل: المنتج (البراند)، المنتج الأب (`ProductFamily`)، الفئة، الوحدة، المستودع، الحركة، الشرائح، الوحدة المُرقَّمة، التحويل، الجرد، وسلسلة الطلب الأسبوعية المحسوبة (`ProductDemandForecast`، #32)، وموقعُ التخزين لكلّ مخزن (`ProductStorageLocation`، TASK-2a) | 1269 |
 | `inventory/fifo.py` | **محرّك طبقات FIFO** (#137، نظير `accounting/fx_fifo.py`): إنشاء طبقة · استهلاكٌ بالأقدم أوّلاً ونمط AVCO تناسبي · ردٌّ دقيقٌ إلى الطبقة وموقعِها · طبقةٌ افتتاحيّةٌ كسولة للبضاعة القائمة · تسويةُ الطبقات المؤقّتة · متوسّطٌ مشتقّ |
-| `inventory/stock_status.py` | **مصدر الحقيقة الوحيد لحالة المخزون** (نفذ/منخفض/فائض/متوفّر): تعبير ORM ودالّة بايثون وفلتر — يستهلكها السيريالايزر والجدول والداشبورد والتقارير | 150 |
+| `inventory/stock_status.py` | **مصدر الحقيقة الوحيد لحالة المخزون** (نفذ/منخفض/فائض/متوفّر): تعبير ORM ودالّة بايثون وفلتر — يستهلكها السيريالايزر والجدول والداشبورد والتقارير | 366 |
 
-| `inventory/serializers.py` | تمثيل المنتج والحركة والمستندات | 1222 |
-| `inventory/urls.py` | 9 routers مركّبة على `/api/inventory/` (`core/urls.py`) | 21 |
-| `inventory/agent_api.py` | نقطة بوت الفواتير للمنتجات (`/api/agent/products/`، مسجَّلة في `core/urls.py`). تسكن هنا لا في `core` لأن `.importlinter` يمنع `core` من استيراد `inventory.serializers`؛ ولا تستورد `sales`/`logistics` (عقد الاتجاه المعكوس) | 115 |
+| `inventory/serializers.py` | تمثيل المنتج والحركة والمستندات | 1236 |
+| `inventory/urls.py` | 10 تسجيلات على `DefaultRouter` واحد لـ`/api/inventory/` (`core/urls.py`) | 23 |
+| `inventory/agent_api.py` | نقطة بوت الفواتير للمنتجات (`/api/agent/products/`، مسجَّلة في `core/urls.py`). تسكن هنا لا في `core` لأن `.importlinter` يمنع `core` من استيراد `inventory.serializers`؛ ولا تستورد `sales`/`logistics` (عقد الاتجاه المعكوس) | 125 |
 
 ## الـModels
 | Model | الحقول المفتاحية | العلاقات المهمة |
@@ -121,7 +123,7 @@ def return_goods_serials(*, tenant_id, lines) -> int:  # PRET-M2: ترحيل م�
 def restock_goods_return_serials(*, tenant_id, lines) -> int:  # PRET-M2: إلغاء مرتجع الإرسالية يعيد فقط الوحدات المرتبطة بـ returned_by_grr_line إلى in_stock
 def register_existing_serials(*, tenant_id, product, serials) -> int:  # ترقيم مخزون قائم، سقفه الرصيد (228)
 def unnumbered_serial_balance(tenant_id, product) -> int:  # #233: رصيد المنتج غير المرقَّم الآن — للعرض (معاينة سياسة كفالة) لا حارساً وقت الحفظ
-def release_purchase_serials(*, tenant_id, quantities_by_item, document_label='', action_label='التراجع عن', restore_reactivated: bool = True, receipt_line_ids=None) -> int:  # يمنع لكل حالة غير in_stock لا `sold` وحدها (#223)؛ مع receipt_line_ids تُختار أولاً وحدات هذه الإرسالية (received_by_receipt_line) ثم غير المربوطة التي ما زالت in_stock للباقي، ثم إن بقي نقص غير المربوطة بأي حالةٍ أخرى عدا ما يحبسه مرتجع إرسالية (returned_by_grr_line) فيسمّيها الحارس ويرفض، وما بقي بعدها نقصٌ مشروع (رقمٌ اختياري) يُسجَّل تحذيراً `release_purchase_serials shortfall` ولا يمنع (للبند الذي له وحداتٌ مرقّمة فقط؛ البند بلا أي وحدة لا يُسجّل)
+def release_purchase_serials(*, tenant_id, quantities_by_item, document_label='', action_label='التراجع عن', restore_reactivated: bool = True, receipt_line_ids=None, exclude_returned_supplier: bool = False) -> int:  # يمنع لكل حالة غير in_stock لا `sold` وحدها (#223)، و`returned_supplier` يُستثنى بـ`exclude_returned_supplier=True` (لا يُختار فلا يحجب ولا يُحذف)؛ مع receipt_line_ids تُختار أولاً وحدات هذه الإرسالية (received_by_receipt_line) ثم غير المربوطة التي ما زالت in_stock للباقي، ثم إن بقي نقص غير المربوطة بأي حالةٍ أخرى عدا ما يحبسه مرتجع إرسالية (returned_by_grr_line) فيسمّيها الحارس ويرفض، وما بقي بعدها نقصٌ مشروع (رقمٌ اختياري) يُسجَّل تحذيراً `release_purchase_serials shortfall` ولا يمنع (للبند الذي له وحداتٌ مرقّمة فقط؛ البند بلا أي وحدة لا يُسجّل)
 def consume_sales_serials(invoice, lines) -> int:  # ترحيل البيع: المختار صريحاً ثم FIFO للباقي — يستعلم in_stock وحدها فلن يخصّص وحدة `issued` أبداً؛ رصيد ما قبل حركة هذا البيع محسوبٌ صراحةً (`_pre_sale_on_hand`، #233-r1) (507)
 def release_sales_serials(invoice) -> int:  # إلغاء ترحيل البيع: عودة in_stock مع تفريغ الرابط (596)
 def assert_issue_serials_declared(tenant_id, parts) -> None:  # #223: مرآة assert_sales_serials_declared لصرفٍ خارج البيع (بند مستندٍ في app آخر) — «إجباري» يُرفض قبل أي كتابة
@@ -782,10 +784,13 @@ trend_cap_ratio/safety_factor`)، تُقرأ جميعاً عبر مُحمِّل�
   (`MERGE_GUARD_FIELDS`) يرفض أصلاً دمج منتجٍ يختلف `is_serialized` عن الهدف قبل أي
   كتابة — لا يمكنه هيكلياً تغيير القيمة على أي صفّ.
 - **وحدةٌ تسلسلية بحالةٍ غير `in_stock` لا تُحذف أبداً (#223)**: `release_purchase_serials`
-  (ومستهلِكاه — إلغاء ترحيل فاتورة الشراء، وإلغاء سند الاستلام عبر `void_goods_receipt`،
-  ومرتجع الشراء عبر `release_returned_purchase_serials`) يفحص كل حالةٍ غير `in_stock` —
-  `sold` أو `issued` (صُرفت خارج البيع، #223) سواء — لا `sold` وحدها، ويسمّي الوحدة
-  وحالتها في رسالة الرفض قبل أي حذف.
+  (ومستهلِكاه — إلغاء ترحيل فاتورة الشراء، وإلغاء سند الاستلام عبر `void_goods_receipt`)
+  يفحص كل حالةٍ غير `in_stock` — `sold` أو `issued` (صُرفت خارج البيع، #223) سواء — لا
+  `sold` وحدها، ويسمّي الوحدة وحالتها في رسالة الرفض قبل أي حذف. ومرتجع الشراء القديم
+  المجمّع (`legacy_combined`) وحده يستدعي `release_returned_purchase_serials`، الذي يمرّر
+  `exclude_returned_supplier=True` فتُستثنى `returned_supplier` من الاختيار أصلاً — لا
+  تحجب ولا تُحذف — ويبقى `sold`/`issued` يمنع. أمّا مرتجع الفاتورة (`return_mode='invoice'`)
+  فسيريالاته تتحرّك عبر مرتجع الإرسالية (`logistics/domain/goods_returns.py`).
 - **`STATUS_DEFECTIVE`** (#245): وحدةٌ حلّ محلّها بديلٌ تحت الكفالة (`swap_sold_unit`) — لا تعود
   للمخزن ولا تُباع، وتحتفظ بـ`sales_line` أثراً؛ `release_sales_serials` يفرّغ `sold` وحدها، و
   `assert_no_defective_units` يمنع إلغاء ترحيل فاتورتها.
