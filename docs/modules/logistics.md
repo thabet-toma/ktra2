@@ -225,7 +225,7 @@ def build_import_trace(invoice: PurchaseInvoice) -> Dict[str, Any]:     # تتب
 | GET/POST | `goods-receipts/` · `goods-receipts/outstanding/` · `purchase-settings/current/` | views.py:4783 / 4935 / 5038 |
 | POST | `purchase-rfqs/{pk}/send/` · `cancel/` · `award/` · `recipients/` · `duplicate/` | **ISSUE #112**: أوّل إرسال يقفل البنود ويخصّص الرقم؛ `recipients/` وحده مسموحٌ بعد الإرسال. **`award/`** (ISSUE #116) يحمل `supplier` إلزامياً — يقبل عرض الفائز دائماً، لكن ما بعده نطاقيٌّ (ISSUE #133): **شراءٌ محلّي** ينتج أمر شراء أو فاتورة بحسب `use_purchase_orders`، أمّا **الاستيراد** فيقبل العرض ويُغلق الطلبية **ويتوقّف** — `awarded_document` يعود `null`، والتحويل إلى صفقة يمرّ لاحقاً بمسار «تحويل إلى صفقة» على العرض المقبول (`PurchaseRFQViewSet`، `logistics/views/procurement.py`). **`duplicate/`** (ISSUE #112، فجوةٌ مُعادةُ الفتح) تنسخ طلبيةً مقفلةً مسودّةً جديدة — بنودُها كلُّها بما فيها `estimated_price`، **بلا مستقبِلين ولا روابط ولا رقم** (`TenantBook` لا يتحرّك حتى أوّل إرسال)، والأصلُ لا يُمَسّ؛ النَّسبُ سطرٌ في `notes` لا حقلٌ جديد |
 | GET | `purchase-rfqs/{pk}/comparison/` | **ISSUE #116**: مصفوفة الموردين — صفٌّ لكل بند وعمودٌ لكل موردٍ ردّ فعلياً، بالعملة الأساسية، بلا حقل شحن. خطُّ الأساس `estimated_price` لا «أقل سعر» (ذاك داخل العرض الواحد وحده، #113). داخليّةٌ بحتة — لا `doc_type` لها في `docshare`. **ISSUE #122**: كلُّ عمودٍ يحمل `entry_source` (سعّره المورّد أم أدخلناه عنه)، والمطابقةُ صارت على `SupplierQuotationLine.rfq_line` — و`seq` سقوطٌ لعروضٍ لا نَسَبَ في أيٍّ من سطورها وحدها |
-| GET/POST/PATCH/DELETE | `price-boards/` · `price-boards/{pk}/` · `?archived=0\|1` (افتراضي 0) | **PB-1**: القائمة مرتّبة بـ`-updated_at` — وكلُّ كتابةٍ في بنود اللوحة أو أعمدتها أو خلاياها ترفعه (`services.py` — `touch_price_board`) — وبأعداد `items_count`/`suppliers_count`/`prices_count`؛ التفصيل لوحةً كاملة (`items` + `suppliers` + `prices` + `base_currency_code`) بلا N+1 (`PriceBoardViewSet`، `logistics/views/procurement.py`). **الصلاحية:** القراءة تشترط `import.procurement.view` دائماً (`ProcurementScopeViewPermissionMixin.fixed_scope` — اللوحة «استيراد» لا نطاق على سجلّها)، والكتابة على فحص الدور القائم كعروض المورّدين (غير المستعرض). عزل الشركة بـ`get_queryset` فلوحة غريبة 404 |
+| GET/POST/PATCH/DELETE | `price-boards/` · `price-boards/{pk}/` · `?archived=0\|1` (افتراضي 0) | **PB-1**: القائمة مرتّبة بـ`-updated_at` — وكلُّ كتابةٍ في بنود اللوحة أو أعمدتها أو خلاياها ترفعه (`services.py` — `touch_price_board`) — وبأعداد `items_count`/`suppliers_count`/`prices_count`؛ التفصيل لوحةً كاملة (`items` + `suppliers` + `prices` + `base_currency_code`) بلا N+1 (`PriceBoardViewSet`، `logistics/views/procurement.py`). **الصلاحية:** القراءة تشترط `import.procurement.view` دائماً (`ProcurementScopeViewPermissionMixin.fixed_scope` — اللوحة «استيراد» لا نطاق على سجلّها)، والكتابة تشترط `import.deal.manage` في كل نقاطها عبر `logistics/views/procurement.py` (`ProcurementScopeViewPermissionMixin._require_scope_write`) (#311). عزل الشركة بـ`get_queryset` فلوحة غريبة 404 |
 | POST/PATCH/DELETE | `price-boards/{pk}/items/` · `items/{item_id}/` | `POST {items:[{name,product?,unit_of_measure?,quantity?,note?}]}` ← 201 `{created, skipped_duplicates}`: المكرَّر = الاسم نفسه بعد `strip`+`casefold` داخل اللوحة والدفعة (`services.py` — `add_price_board_items`)، و`seq` يلحق بعد الأكبر. منتجٌ من شركة أخرى 400. حذف بند 204 ويحذف خلاياه |
 | POST/PATCH/DELETE | `price-boards/{pk}/suppliers/` · `suppliers/{supplier_id}/` | العمود. `exchange_rate` اختياري: عملة الأساس ⇒ 1 **دائماً ولو أُرسل غيره**، وغيرها ⇒ `get_exchange_rate` بتاريخ العرض، **وغيابُ سعرٍ مسجَّل 400 على `exchange_rate` — لا 1 صامتة أبداً** (`services.py` — `resolve_price_board_rate`). تغيير العملة بلا سعرٍ صريح يعيد الحسم؛ أيّ تعديلٍ آخر لا يمسّ السعر المخزَّن. `DELETE` ← 200 `{deleted_prices}` |
 | POST | `price-boards/{pk}/set-cell/` | `{item, board_supplier, unit_price\|null, note?}`: upsert فيعود سعر الخلية ومعه `unit_price_base` = السعر × سعر **عمودها** مقرَّباً 4 منازل (مصدرٌ واحد: `services.py` — `price_board_base_value`)؛ `unit_price: null` يحذف الخلية ← 200 `{deleted:true}`. بندٌ أو عمودٌ من لوحةٍ أخرى 400 |
@@ -533,16 +533,33 @@ def build_import_trace(invoice: PurchaseInvoice) -> Dict[str, Any]:     # تتب
   سليمٌ ولم يمسّه هذا التغيير، وكل مستدعٍ في الواجهة يرسل `scope` صراحةً على
   قوائمه اليوم.
 - **B-3 — قراءةُ الطلبية وعرض المورّد تشترط صلاحيةَ عرض نطاقها**
-  (`views/procurement.py` — `ProcurementScopeViewPermissionMixin`، على
+  (`logistics/views/procurement.py` (`ProcurementScopeViewPermissionMixin`)، على
   `PurchaseRFQViewSet` و`SupplierQuotationViewSet` و`PriceBoardViewSet` بنطاقٍ مثبَّت `fixed_scope`): المحلّي على
   `purchase.invoice.view`، والاستيراد على `import.procurement.view`
   (`core/access.py`). القائمة تُفحَص بـ`?scope=` (غيابه = المحلّي)، وكلُّ قراءةٍ
   تفصيلية (`retrieve`، `comparison/`) بنطاق **المستند نفسه** عبر `get_object` —
-  وإلا قرأ من مُنح الاستيراد وحده طلبيةً محلّيةً بمعرّفها. الكتابة خارج هذا
-  الحارس على فحوصها القائمة. المفتاح الجديد افتراضيٌّ للمشتريات والمحاسب
+  وإلا قرأ من مُنح الاستيراد وحده طلبيةً محلّيةً بمعرّفها. المفتاح افتراضيٌّ للمشتريات والمحاسب
   (والمدير بـ"*")، و`tenants/migrations/0035_grant_import_procurement_view.py`
-  يمنحه لكل دورٍ أو عضوٍ مُنح مفتاحَ استيرادٍ صراحةً. **خارج الحارس**:
-  `PublicSupplierQuoteRequestViewSet` (ردود الروابط العامة).
+  يمنحه لكل دورٍ أو عضوٍ مُنح مفتاحَ استيرادٍ صراحةً. **خارج حارس القراءة**:
+  `PublicSupplierQuoteRequestViewSet` (ردود الروابط العامة، قراءتها باقيةٌ كما هي).
+- **SEC-311 — كتابةُ المشتريات وعروض الأسعار ولوحة الأسعار تشترط صلاحيةَ النطاق**
+  (`logistics/views/procurement.py` (`PROCUREMENT_SCOPE_WRITE_PERMS`، `_require_procurement_scope_write`)):
+  المحلّي على `purchase.invoice.edit` والاستيراد على `import.deal.manage` (بلا مفاتيح جديدة).
+  لا تُفحَص الكتابة داخل `get_object()`، بل صراحةً قبل أي أثرٍ جانبي:
+  في `logistics/views/procurement.py` (`SupplierQuotationViewSet` و`PurchaseRFQViewSet`) عبر
+  `ProcurementScopeViewPermissionMixin._require_scope_write` من `validated_data.get('scope')` في
+  `perform_create`، ومن `instance.scope` والنطاق الجديد معاً في `perform_update`، ومن الكائن في
+  `perform_destroy` والأفعال؛ وفي `logistics/views/procurement.py` (`PriceBoardViewSet`) على
+  `fixed_scope` (`import`) في `create` و`update` و`perform_destroy` وكل الأفعال؛ وفي
+  `logistics/views/procurement.py` (`PublicSupplierQuoteRequestViewSet.approve` و`reject`) عبر
+  `_require_procurement_scope_write` على `row.rfq.scope` بعد `get_object()` دون توريث الـmixin؛ وفي
+  `logistics/views/procurement.py` (`PurchaseOrderViewSet`) على النطاق المحلّي دائماً في
+  `perform_create` و`perform_update` و`perform_destroy` و`confirm` و`cancel` و`convert_to_invoice`.
+  وفوق مفتاح النطاق، تفحص كلّ نقطةٍ تنشئ `PurchaseInvoice` مفتاحَ `purchase.invoice.create` قبل أي
+  تغييرٍ في القاعدة: `SupplierQuotationViewSet.convert_to_purchase_invoice`،
+  و`PurchaseOrderViewSet.convert_to_invoice`، و`PurchaseRFQViewSet.award` في النطاق المحلّي
+  عندما يكون `PurchaseSettings.use_purchase_orders` معطّلاً (تُقرأ الإعدادات أول المعاملة قبل أي
+  تحديثٍ على العرض). الاختبارات في `logistics/tests/test_write_perms_311.py`.
 - **ISSUE #133 — ملاحظتان لا واحدة على سطر العرض**: نصّ المورّد
   (`SupplierQuotationLine.supplier_note`) دليلٌ لا يُعدَّل — `read_only_fields`
   يقفله أمام أيّ كتابةٍ من سطح المكتب، ويُحمَل حرفياً عبر مسار حفظ العرض

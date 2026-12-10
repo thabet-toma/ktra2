@@ -121,13 +121,26 @@ PROCUREMENT_SCOPE_VIEW_PERMS = {
     SupplierQuotation.SCOPE_IMPORT: 'import.procurement.view',
 }
 
+PROCUREMENT_SCOPE_WRITE_PERMS = {
+    SupplierQuotation.SCOPE_LOCAL: 'purchase.invoice.edit',
+    SupplierQuotation.SCOPE_IMPORT: 'import.deal.manage',
+}
+
+
+def _require_procurement_scope_write(request, scope):
+    key = PROCUREMENT_SCOPE_WRITE_PERMS.get(scope)
+    if key:
+        require_perm(request, key)
+
 
 class ProcurementScopeViewPermissionMixin:
     """يفرض صلاحيةَ عرض النطاق على القائمة وعلى كلّ قراءةٍ تفصيلية.
 
     القائمة تُفحَص بـ`?scope=` (وغيابه = المحلّي، مرآةُ افتراض `get_queryset`)،
     والتفصيل بنطاق **المستند نفسه** — وإلا قرأ من مُنح الاستيراد وحده طلبيةً
-    محلّيةً بمعرّفها. الكتابة تبقى على فحوصها القائمة (خارج هذا الحارس عمداً).
+    محلّيةً بمعرّفها. الكتابة تُفحَص صراحةً بـ`_require_scope_write` في كلّ
+    نقطة كتابة (لا داخل `get_object()`، لأنّ النطاق في الإنشاء يأتي من البيانات
+    المرسلة لا من كائن).
 
     `fixed_scope` (PB-1): مورد لا نطاق له على سجلّه (لوحة أسعار الاستيراد) يثبّت
     نطاقه هنا فيُفحَص دائماً بذلك النطاق لا بـ`?scope=` ولا بـ`obj.scope`.
@@ -139,6 +152,9 @@ class ProcurementScopeViewPermissionMixin:
         key = PROCUREMENT_SCOPE_VIEW_PERMS.get(scope)
         if key:
             require_perm(self.request, key)
+
+    def _require_scope_write(self, scope):
+        _require_procurement_scope_write(self.request, scope)
 
     def list(self, request, *args, **kwargs):
         scope = self.fixed_scope or str(request.query_params.get('scope') or '').strip()
@@ -203,13 +219,14 @@ class SupplierQuotationViewSet(ProcurementScopeViewPermissionMixin, BaseTenantVi
         return qs.order_by('-quotation_date', '-id')
 
     def perform_create(self, serializer):
+        scope = serializer.validated_data.get('scope', SupplierQuotation.SCOPE_LOCAL)
+        self._require_scope_write(scope)
         tenant = get_tenant(self.request)
         kwargs = {'tenant': tenant}
         if self.request.user.is_authenticated:
             kwargs['created_by'] = self.request.user
         number = str(serializer.validated_data.get('quotation_number') or '').strip()
         if not number:
-            scope = serializer.validated_data.get('scope', SupplierQuotation.SCOPE_LOCAL)
             prefix = 'IQ' if scope == SupplierQuotation.SCOPE_IMPORT else 'PQ'
             sequence = next_document_number(
                 tenant.pk, f'supplier_quotation_{scope}',
@@ -228,6 +245,10 @@ class SupplierQuotationViewSet(ProcurementScopeViewPermissionMixin, BaseTenantVi
         )
 
     def perform_update(self, serializer):
+        self._require_scope_write(serializer.instance.scope)
+        new_scope = serializer.validated_data.get('scope', serializer.instance.scope)
+        if new_scope != serializer.instance.scope:
+            self._require_scope_write(new_scope)
         previous_status = serializer.instance.status
         quotation = serializer.save()
         # T-IMPOFFER: قرار الملاءمة حدث تجاري لا تحريرٌ عابر — يُسجَّل بسببه كي
@@ -262,6 +283,7 @@ class SupplierQuotationViewSet(ProcurementScopeViewPermissionMixin, BaseTenantVi
             )
 
     def perform_destroy(self, instance):
+        self._require_scope_write(instance.scope)
         if instance.status == SupplierQuotation.STATUS_CONVERTED:
             raise ValidationError('عرض السعر المحوّل لا يمكن حذفه.')
         super().perform_destroy(instance)
@@ -282,6 +304,7 @@ class SupplierQuotationViewSet(ProcurementScopeViewPermissionMixin, BaseTenantVi
         (`read_only_fields`)، أمّا هذا فمكتوبٌ من مسارين.
         """
         quotation = self.get_object()
+        self._require_scope_write(quotation.scope)
         line = quotation.lines.filter(pk=line_id).first()
         if line is None:
             raise ValidationError('السطر غير موجود على هذا العرض.')
@@ -301,6 +324,7 @@ class SupplierQuotationViewSet(ProcurementScopeViewPermissionMixin, BaseTenantVi
     @action(detail=True, methods=['post'], url_path='convert-to-purchase-order')
     def convert_to_purchase_order(self, request, pk=None):
         quotation = self.get_object()
+        self._require_scope_write(quotation.scope)
         try:
             order, created = convert_local_quotation_to_order(
                 quotation,
@@ -337,6 +361,8 @@ class SupplierQuotationViewSet(ProcurementScopeViewPermissionMixin, BaseTenantVi
     def convert_to_purchase_invoice(self, request, pk=None):
         """T-PLINEAGE: عرض شراء محلي مقبول → فاتورة شراء مسودة مباشرةً."""
         quotation = self.get_object()
+        self._require_scope_write(quotation.scope)
+        require_perm(request, 'purchase.invoice.create')
         try:
             invoice, created = convert_local_quotation_to_invoice(
                 quotation,
@@ -465,6 +491,9 @@ class PurchaseRFQViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet)
         return self._public_shares_map_cache
 
     def perform_create(self, serializer):
+        self._require_scope_write(
+            serializer.validated_data.get('scope', PurchaseRFQ.SCOPE_LOCAL)
+        )
         tenant = get_tenant(self.request)
         kwargs = {'tenant': tenant}
         if self.request.user.is_authenticated:
@@ -479,7 +508,15 @@ class PurchaseRFQViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet)
             request=self.request,
         )
 
+    def perform_update(self, serializer):
+        self._require_scope_write(serializer.instance.scope)
+        new_scope = serializer.validated_data.get('scope', serializer.instance.scope)
+        if new_scope != serializer.instance.scope:
+            self._require_scope_write(new_scope)
+        super().perform_update(serializer)
+
     def perform_destroy(self, instance):
+        self._require_scope_write(instance.scope)
         if instance.status != PurchaseRFQ.STATUS_DRAFT:
             raise ValidationError('يمكن حذف الطلبية وهي مسودة فقط.')
         super().perform_destroy(instance)
@@ -491,10 +528,12 @@ class PurchaseRFQViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet)
         `supplier_ids` اختياري في جسم الطلب — قائمة موردين يُضافون مستقبِلين
         قبل الإرسال (بديل «إضافة مستقبِل» المنفصلة لمن يعرف موردّيه سلفاً).
         """
+        rfq_obj = self.get_object()
+        self._require_scope_write(rfq_obj.scope)
         tenant = get_tenant(request)
         with transaction.atomic():
             rfq = PurchaseRFQ.objects.select_for_update().get(
-                pk=self.get_object().pk, tenant=tenant,
+                pk=rfq_obj.pk, tenant=tenant,
             )
             if rfq.status != PurchaseRFQ.STATUS_DRAFT:
                 raise ValidationError('لا يمكن إرسال طلبية ليست مسودة.')
@@ -556,10 +595,12 @@ class PurchaseRFQViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet)
 
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
+        rfq_obj = self.get_object()
+        self._require_scope_write(rfq_obj.scope)
         tenant = get_tenant(request)
         with transaction.atomic():
             rfq = PurchaseRFQ.objects.select_for_update().get(
-                pk=self.get_object().pk, tenant=tenant,
+                pk=rfq_obj.pk, tenant=tenant,
             )
             if rfq.status not in (PurchaseRFQ.STATUS_DRAFT, PurchaseRFQ.STATUS_SENT):
                 raise ValidationError('لا يمكن إلغاء طلبية مُرساة أو ملغاة أصلاً.')
@@ -603,11 +644,20 @@ class PurchaseRFQViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet)
         """
         from logistics.services import get_or_create_purchase_settings
 
+        rfq_obj = self.get_object()
+        self._require_scope_write(rfq_obj.scope)
         tenant = get_tenant(request)
         with transaction.atomic():
             rfq = PurchaseRFQ.objects.select_for_update().get(
-                pk=self.get_object().pk, tenant=tenant,
+                pk=rfq_obj.pk, tenant=tenant,
             )
+            if rfq.scope != rfq_obj.scope:
+                self._require_scope_write(rfq.scope)
+            settings_obj = None
+            if rfq.scope != PurchaseRFQ.SCOPE_IMPORT:
+                settings_obj = get_or_create_purchase_settings(tenant)
+                if not settings_obj.use_purchase_orders:
+                    require_perm(request, 'purchase.invoice.create')
             if rfq.status != PurchaseRFQ.STATUS_SENT:
                 raise ValidationError('يمكن ترسية الطلبيات المُرسَلة فقط.')
 
@@ -636,7 +686,6 @@ class PurchaseRFQViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet)
                 # لا تحويل هنا — العرض المقبول هو نهاية المطاف بهذه الشاشة.
                 pass
             else:
-                settings_obj = get_or_create_purchase_settings(tenant)
                 try:
                     if settings_obj.use_purchase_orders:
                         document, _created = convert_local_quotation_to_order(
@@ -696,8 +745,9 @@ class PurchaseRFQViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet)
         from docshare import services as docshare_services
         from logistics.services import public_rfq_share_expiry_days
 
-        tenant = get_tenant(request)
         rfq = self.get_object()
+        self._require_scope_write(rfq.scope)
+        tenant = get_tenant(request)
         share = docshare_services.create_share(
             tenant, DOC_PURCHASE_RFQ, rfq.pk,
             days=public_rfq_share_expiry_days(rfq),
@@ -718,8 +768,9 @@ class PurchaseRFQViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet)
         """
         from logistics.services import revoke_live_public_rfq_share
 
-        tenant = get_tenant(request)
         rfq = self.get_object()
+        self._require_scope_write(rfq.scope)
+        tenant = get_tenant(request)
         with transaction.atomic():
             share = revoke_live_public_rfq_share(
                 tenant, rfq, user=request.user, request=request,
@@ -911,8 +962,9 @@ class PurchaseRFQViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet)
     @action(detail=True, methods=['post'], url_path='recipients')
     def add_recipient(self, request, pk=None):
         """المسموح بعد الإرسال (#108 §٧): إضافة مستقبِل — لا يمسّ البنود ولا الحالة."""
-        tenant = get_tenant(request)
         rfq = self.get_object()
+        self._require_scope_write(rfq.scope)
+        tenant = get_tenant(request)
         if rfq.status in (PurchaseRFQ.STATUS_CANCELLED, PurchaseRFQ.STATUS_AWARDED):
             raise ValidationError('لا يمكن إضافة مستقبِل لطلبية ملغاة أو مُرساة.')
         supplier_id = request.data.get('supplier')
@@ -973,9 +1025,11 @@ class PurchaseRFQViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet)
         ضارّ، ونسخُ طلبيةٍ مُرساة أو ملغاة هو بالضبط الحالة التي تبرّر هذا
         الفعل — احتياجٌ عاد بعد أن أُقفلت الأولى أو أُلغيت.
         """
+        rfq_obj = self.get_object()
+        self._require_scope_write(rfq_obj.scope)
         tenant = get_tenant(request)
         original = PurchaseRFQ.objects.prefetch_related('lines').get(
-            pk=self.get_object().pk, tenant=tenant,
+            pk=rfq_obj.pk, tenant=tenant,
         )
 
         origin_label = original.rfq_number or f'RFQ-draft-{original.pk}'
@@ -1067,6 +1121,7 @@ class PublicSupplierQuoteRequestViewSet(TenantQuerySetMixin, viewsets.ReadOnlyMo
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
         row = self.get_object()
+        _require_procurement_scope_write(request, row.rfq.scope)
         tenant = get_tenant(request)
         partner_id = request.data.get('partner')
         partner = None
@@ -1109,6 +1164,7 @@ class PublicSupplierQuoteRequestViewSet(TenantQuerySetMixin, viewsets.ReadOnlyMo
     @action(detail=True, methods=['post'])
     def reject(self, request, pk=None):
         row = self.get_object()
+        _require_procurement_scope_write(request, row.rfq.scope)
         try:
             reject_public_quote_request(row, user=request.user)
         except DjangoValidationError as exc:
@@ -1165,6 +1221,7 @@ class PurchaseOrderViewSet(BaseTenantViewSet):
     def perform_create(self, serializer):
         from logistics.services import get_or_create_purchase_settings
 
+        _require_procurement_scope_write(self.request, SupplierQuotation.SCOPE_LOCAL)
         tenant = get_tenant(self.request)
         # ISSUE #117: المفتاح يحكم الإنشاء لا الرؤية — أمرٌ قائم يبقى مقروءاً
         # ومفتوحاً حتى بعد إطفاء الإعداد؛ الإنشاء وحده يُرفض.
@@ -1191,7 +1248,12 @@ class PurchaseOrderViewSet(BaseTenantViewSet):
             partner_ids=[order.supplier_id],
         )
 
+    def perform_update(self, serializer):
+        _require_procurement_scope_write(self.request, SupplierQuotation.SCOPE_LOCAL)
+        super().perform_update(serializer)
+
     def perform_destroy(self, instance):
+        _require_procurement_scope_write(self.request, SupplierQuotation.SCOPE_LOCAL)
         if instance.status != PurchaseOrder.STATUS_DRAFT:
             raise ValidationError('يمكن حذف طلبية الشراء المسودة فقط.')
         super().perform_destroy(instance)
@@ -1201,9 +1263,11 @@ class PurchaseOrderViewSet(BaseTenantViewSet):
         # القاعدة في `logistics/services.py` (`confirm_purchase_order`) لا هنا:
         # المورّد صار يقدر أن يقبل الطلبية من رابط المشاركة العام، ونسخُ الشروط
         # في موضعين يعني قاعدتين تنحرفان عند أول تعديل.
+        order_obj = self.get_object()
+        _require_procurement_scope_write(request, SupplierQuotation.SCOPE_LOCAL)
         order = confirm_purchase_order(
             PurchaseOrder.objects.get(
-                pk=self.get_object().pk, tenant=get_tenant(request),
+                pk=order_obj.pk, tenant=get_tenant(request),
             )
         )
         return Response(PurchaseOrderSerializer(
@@ -1212,9 +1276,11 @@ class PurchaseOrderViewSet(BaseTenantViewSet):
 
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
+        order_obj = self.get_object()
+        _require_procurement_scope_write(request, SupplierQuotation.SCOPE_LOCAL)
         with transaction.atomic():
             order = PurchaseOrder.objects.select_for_update().get(
-                pk=self.get_object().pk,
+                pk=order_obj.pk,
                 tenant=get_tenant(request),
             )
             if order.status == PurchaseOrder.STATUS_CONVERTED:
@@ -1232,9 +1298,12 @@ class PurchaseOrderViewSet(BaseTenantViewSet):
 
     @action(detail=True, methods=['post'], url_path='convert-to-invoice')
     def convert_to_invoice(self, request, pk=None):
+        order = self.get_object()
+        _require_procurement_scope_write(request, SupplierQuotation.SCOPE_LOCAL)
+        require_perm(request, 'purchase.invoice.create')
         try:
             invoice, created = convert_purchase_order_to_invoice(
-                self.get_object(),
+                order,
                 user=request.user,
             )
         except DjangoValidationError as exc:
@@ -1260,7 +1329,8 @@ class PriceBoardViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet):
     """جدول مقارنة أسعار لجولة استيراد — منفصلٌ عن `SupplierQuotation`/الطلبية.
 
     اللوحة «استيراد» دائماً: القراءة تشترط `import.procurement.view`
-    (`fixed_scope`)، والكتابة على فحص الدور القائم كعروض المورّدين تماماً.
+    (`fixed_scope`)، والكتابة تُفحَص على `import.deal.manage` عبر
+    `_require_scope_write(self.fixed_scope)`.
     كلُّ مسارٍ فرعي يمرّ بـ`get_object()` فيرث عزل الشركة (404 لغريبة).
     """
 
@@ -1307,6 +1377,7 @@ class PriceBoardViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet):
         return PriceBoardSerializer(board, context=self.get_serializer_context()).data
 
     def create(self, request, *args, **kwargs):
+        self._require_scope_write(self.fixed_scope)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         board = serializer.save(
@@ -1318,6 +1389,7 @@ class PriceBoardViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet):
 
     def update(self, request, *args, **kwargs):
         board = self.get_object()
+        self._require_scope_write(self.fixed_scope)
         serializer = self.get_serializer(
             board, data=request.data, partial=kwargs.get('partial', False),
         )
@@ -1326,6 +1398,7 @@ class PriceBoardViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet):
         return Response(self._row(board.pk))
 
     def perform_destroy(self, instance):
+        self._require_scope_write(self.fixed_scope)
         board_id, tenant_id = instance.pk, instance.tenant_id
         instance.delete()
         logger.info('price_board.delete board=%s tenant=%s', board_id, tenant_id)
@@ -1334,6 +1407,7 @@ class PriceBoardViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet):
     @action(detail=True, methods=['post'], url_path='items')
     def add_items(self, request, pk=None):
         board = self.get_object()
+        self._require_scope_write(self.fixed_scope)
         raw = request.data.get('items') if isinstance(request.data, dict) else None
         if not isinstance(raw, list) or not raw:
             raise ValidationError({'items': 'أرسل بنداً واحداً على الأقل.'})
@@ -1360,6 +1434,7 @@ class PriceBoardViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet):
     @action(detail=True, methods=['patch', 'delete'], url_path=r'items/(?P<item_id>\d+)')
     def item_detail(self, request, pk=None, item_id=None):
         board = self.get_object()
+        self._require_scope_write(self.fixed_scope)
         item = get_object_or_404(PriceBoardItem, pk=item_id, board=board)
         if request.method == 'DELETE':
             item.delete()
@@ -1378,6 +1453,7 @@ class PriceBoardViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet):
     @action(detail=True, methods=['post'], url_path='suppliers')
     def add_supplier(self, request, pk=None):
         board = self.get_object()
+        self._require_scope_write(self.fixed_scope)
         serializer = PriceBoardSupplierSerializer(
             data=request.data, context=self.get_serializer_context(),
         )
@@ -1393,6 +1469,7 @@ class PriceBoardViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet):
     @action(detail=True, methods=['patch', 'delete'], url_path=r'suppliers/(?P<supplier_id>\d+)')
     def supplier_detail(self, request, pk=None, supplier_id=None):
         board = self.get_object()
+        self._require_scope_write(self.fixed_scope)
         supplier = get_object_or_404(PriceBoardSupplier, pk=supplier_id, board=board)
         if request.method == 'DELETE':
             deleted_prices = supplier.prices.count()
@@ -1412,6 +1489,7 @@ class PriceBoardViewSet(ProcurementScopeViewPermissionMixin, BaseTenantViewSet):
     @action(detail=True, methods=['post'], url_path='set-cell')
     def set_cell(self, request, pk=None):
         board = self.get_object()
+        self._require_scope_write(self.fixed_scope)
         payload = PriceBoardCellInputSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
