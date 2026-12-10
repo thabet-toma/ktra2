@@ -531,3 +531,9 @@
 | 2026-12-10 | M5e مراجعة+بوّابة+إيداع | Opus reviewer | مراجعة نظيفة (3 nits أُسقطت: ترتيب import، import محلي مكرّر، صياغة تعليق)؛ البوّابة: الستّة المعروفة، 8823 passed؛ c1db1c83 + f81a27a3 مدفوعان | | |
 | 2026-12-10 | M5f تنفيذ (PRET-M5f-RETURN-DOCSHARE) | المنفّذ · opencode-go/deepseek-v4.1-flash max | completed (model/variant مطابقان)؛ أحمر 5/6 ثم docshare 183 أخضر، logistics 1428، الهجرات نظيفة، إثبات طفرة | — | — |
 | 2026-12-10 | M5f مراجعة+بوّابة+إيداع | Opus reviewer | مراجعة نظيفة (nits: num-queries لـD2، لقطة أسماء بنود الإرسالية، صياغة ترتيبية في docshare.md أُسقطت، عنوان مرتجع الفاتورة المحلية لـM6)؛ البوّابة: الستّة المعروفة، 8830 passed؛ lint 3/0؛ c260ac34 + 9e930c74 مدفوعان | | |
+| 2026-12-10 | M5g تنفيذ (PRET-M5g-PURCHASE-RETURN-REPORTS) | المنفّذ · opencode-go/deepseek-v4.1-flash max | أُرسل | — | — |
+| 2026-12-10 | M5g مراجعة 1 | مراجع · Opus | بلا عوائق؛ فجوتا اختبار (أعمدة spec، كلفة NULL) + nit استعلامات purchase-returns → تصليح 1 | — | — |
+| 2026-12-10 | M5g تصليح 1 | المنفّذ · opencode-go/deepseek-v4.1-flash max | أُرسل | — | — |
+| 2026-12-10 | M5g تصليح 1 — نتيجة | المنفّذ · opencode-go/deepseek-v4.1-flash max | 3 اختبارات جديدة (أعمدة spec، كلفة NULL=0، ثبات الاستعلامات) مع إثبات الطفرات؛ 11 passed؛ purchases.py بلا تغيير | — | 0.028$ |
+| 2026-12-10 | قارئ وثائق M5 (فصل المرتجعات) | القارئ · opencode-go/deepseek-v4.1-flash max (read-only) | 5 أخطاء صريحة + 3 نواقص + أرقام قديمة في logistics/inventory/ARCHITECTURE؛ تحقّقتُ من 4 (returns detail=False، exclude_returned_supplier، return_mode، domain/)؛ return_goods_on_post غائب عن PurchaseSettingsSerializer → M6 | — | 0.127$ |
+| 2026-12-10 | M5g بوّابة+إيداع | المنسّق | البوّابة 8838 passed/6 المعروفة؛ lint 3 kept؛ d4f48236 + hash 779918eb؛ دُفع | 35 د | — |
