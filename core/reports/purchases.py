@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Callable
 
-from django.db.models import Case, DecimalField, F, Q, Sum, Value, When
+from django.db.models import Case, Count, DecimalField, F, Q, Sum, Value, When
 from django.db.models.functions import Coalesce
 
 logger = logging.getLogger("core.reports")
@@ -51,15 +51,19 @@ from ._framework import (
     MAX_ROWS,
     run_report,
 )
+from logistics.models import PurchaseInvoice
+
 
 def _posted_purchases(tenant_id: int, params: dict, *, returns: bool = False):
-    from logistics.models import PurchaseInvoice
-
     qs = PurchaseInvoice.objects.filter(tenant_id=tenant_id, is_posted=True)
     qs = qs.filter(is_return=returns)
     partner = _int_param(params, "partner")
     if partner:
         qs = qs.filter(partner_id=partner)
+    if returns:
+        return_mode = str(params.get("return_mode") or "").strip()
+        if return_mode in dict(PurchaseInvoice.RETURN_MODE_CHOICES):
+            qs = qs.filter(return_mode=return_mode)
     return _apply_dates(qs, "invoice_date", params)
 
 
@@ -69,10 +73,13 @@ def _purchase_invoice_rows(tenant_id: int, params: dict, *, returns: bool = Fals
     rows = []
     # «الإجمالي» ما يخصّ المورد (حصّته للدولية)، و«التكلفة المحمَّلة» إجمالي المستند
     # نفسه — للدولية بضاعة + شحن + تخليص + نقل، ولغيرها يساوي الإجمالي.
-    qs = annotate_purchase_supplier_share(
-        _posted_purchases(tenant_id, params, returns=returns).select_related("partner"))
+    qs = _posted_purchases(tenant_id, params, returns=returns).select_related("partner")
+    if returns:
+        # الأصل في نفس الاستعلام — بلا استعلامٍ لكل صفّ.
+        qs = qs.select_related("original_invoice")
+    qs = annotate_purchase_supplier_share(qs)
     for inv in qs.order_by("invoice_date", "id"):
-        rows.append({
+        row = {
             "id": inv.id,
             "invoice_number": inv.invoice_number,
             "invoice_date": inv.invoice_date,
@@ -85,7 +92,13 @@ def _purchase_invoice_rows(tenant_id: int, params: dict, *, returns: bool = Fals
             "shipping_cost": _money(inv.shipping_cost),
             "grand_total": _money(inv.supplier_share),
             "landed_total": _money(inv.grand_total),
-        })
+        }
+        if returns:
+            row["return_type"] = inv.get_return_mode_display()
+            row["original_invoice_number"] = (
+                inv.original_invoice.invoice_number if inv.original_invoice_id else ""
+            )
+        rows.append(row)
     return rows
 
 
@@ -114,15 +127,111 @@ register(ReportSpec(
     build=lambda t, p: _purchase_invoice_rows(t, p),
 ))
 
+#: مرتجعات الشراء وحدها: نوع المرتجع وفاتورته الأصلية بعد رقمها مباشرةً.
+_PURCHASE_RETURN_COLUMNS = (
+    _PURCHASE_COLUMNS[:1]
+    + (
+        ReportColumn("return_type", "نوع المرتجع", KIND_TEXT, width="130px"),
+        ReportColumn("original_invoice_number", "الفاتورة الأصلية", width="130px"),
+    )
+    + _PURCHASE_COLUMNS[1:]
+)
+
 register(ReportSpec(
     key="purchase-returns",
     title="مرتجعات الشراء",
     category="purchases",
     description="ما رُدّ للموردين وقيمته.",
-    filters=DATE_FILTERS + (ReportFilter("partner", "المورد", "supplier"),),
-    columns=_PURCHASE_COLUMNS,
+    filters=DATE_FILTERS + (
+        ReportFilter("partner", "المورد", "supplier"),
+        ReportFilter(
+            "return_mode", "نوع المرتجع", "select",
+            options=(("", "الكل"), *PurchaseInvoice.RETURN_MODE_CHOICES),
+        ),
+    ),
+    columns=_PURCHASE_RETURN_COLUMNS,
     permission="purchase.invoice.view",
     build=lambda t, p: _purchase_invoice_rows(t, p, returns=True),
+))
+
+
+def _goods_return_rows(tenant_id: int, params: dict) -> list[dict]:
+    """مرتجعات الإرسالية المرحّلة وحدها — المسوّدة والملغاة خارج التقرير.
+
+    المورد الفعلي `partner`، وإن خلا فمورد الفاتورة. الكلفة المعروضة هي كلفة
+    الاستلام المعكوسة (Σ كمية البند × `clearing_unit_cost`)، وهي كلفةٌ يعرفها
+    الترحيل أصلاً؛ والتقرير خلف `purchase.invoice.view` كبقية تقارير المشتريات.
+    """
+    from logistics.models import GoodsReturn
+
+    qs = GoodsReturn.objects.filter(
+        tenant_id=tenant_id, status=GoodsReturn.STATUS_POSTED,
+    ).select_related("partner", "invoice__partner", "receipt")
+    qs = _apply_dates(qs, "return_date", params)
+    partner = _int_param(params, "partner")
+    if partner:
+        qs = qs.filter(
+            Q(partner_id=partner)
+            | Q(partner__isnull=True, invoice__partner_id=partner)
+        )
+    qs = qs.annotate(
+        lines_count=Count("lines"),
+        total_quantity=Coalesce(
+            Sum("lines__quantity"), Value(ZERO),
+            output_field=DecimalField(max_digits=20, decimal_places=4),
+        ),
+        cost_total=Coalesce(
+            Sum(F("lines__quantity") * F("lines__clearing_unit_cost")),
+            Value(ZERO),
+            output_field=DecimalField(max_digits=30, decimal_places=8),
+        ),
+    ).order_by("return_date", "id")
+
+    rows = []
+    for gr in qs:
+        if gr.partner_id:
+            partner_name = gr.partner.name
+        elif gr.invoice_id:
+            partner_name = gr.invoice.partner.name
+        else:
+            partner_name = ""
+        rows.append({
+            "return_number": gr.return_number,
+            "return_date": gr.return_date,
+            "partner_name": partner_name,
+            "invoice_number": gr.invoice.invoice_number if gr.invoice_id else "",
+            "supplier_invoice_number": (
+                (gr.invoice.supplier_invoice_number or "") if gr.invoice_id else ""
+            ),
+            "receipt_number": gr.receipt.receipt_number if gr.receipt_id else "",
+            "lines_count": gr.lines_count,
+            "total_quantity": _qty(gr.total_quantity),
+            "cost_total": _money(gr.cost_total),
+        })
+    return rows
+
+
+_GOODS_RETURN_COLUMNS = (
+    ReportColumn("return_number", "رقم المرتجع", width="130px"),
+    ReportColumn("return_date", "التاريخ", KIND_DATE, width="110px"),
+    ReportColumn("partner_name", "المورد"),
+    ReportColumn("invoice_number", "فاتورة الشراء", width="130px"),
+    ReportColumn("supplier_invoice_number", "رقم فاتورة المورد", width="140px"),
+    ReportColumn("receipt_number", "سند الاستلام", width="130px"),
+    ReportColumn("lines_count", "البنود", KIND_INT, total=True),
+    ReportColumn("total_quantity", "الكمية", KIND_NUMBER, total=True),
+    ReportColumn("cost_total", "كلفة الاستلام المعكوسة", KIND_MONEY, total=True),
+)
+
+register(ReportSpec(
+    key="goods-returns",
+    title="مرتجعات الإرسالية",
+    category="purchases",
+    description="ما أُعيد للموردين من بضاعة مستلمة، بكمياته وكلفة استلامه.",
+    filters=DATE_FILTERS + (ReportFilter("partner", "المورد", "supplier"),),
+    columns=_GOODS_RETURN_COLUMNS,
+    permission="purchase.invoice.view",
+    build=_goods_return_rows,
 ))
 
 
