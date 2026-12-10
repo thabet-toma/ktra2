@@ -144,7 +144,10 @@ def _aging(tenant_id: int, params: dict, *, side: str) -> list[dict]:
         rows_src += _open_note_rows(tenant_id, creditor=False)
     else:
         from logistics.models import PurchaseInvoice
-        from logistics.services import annotate_purchase_invoice_payment_summary
+        from logistics.services import (
+            annotate_purchase_invoice_payment_summary,
+            unapplied_purchase_return_credits,
+        )
 
         # المرحلة 5 / P0-9 (SCALABILITY_AUDIT §2 بند 1): كان هذا يستدعي
         # purchase_invoice_payment_summary لكل فاتورة، وهي ≥6 استعلامات
@@ -166,6 +169,13 @@ def _aging(tenant_id: int, params: dict, *, side: str) -> list[dict]:
              d.due_date or d.invoice_date,
              Decimal(str(d.list_remaining_balance or 0)))
             for d in docs
+        ]
+        # الرصيد المفتوح لمرتجع الفاتورة المرحّل (مدينٌ على المورد غير مطبَّق) يُعرض
+        # سالباً بتاريخ المرتجع فيُصفّي ما للمورد كما في QuickBooks وOdoo.
+        rows_src += [
+            (ret.partner_id, ret.partner.name if ret.partner_id else "",
+             ret.invoice_date, -open_balance)
+            for ret, open_balance in unapplied_purchase_return_credits(tenant_id)
         ]
         # مستحقّات التخليص والشحن والنقل ذممٌ دائنةٌ للمخلّص والوكيل والناقل — كان
         # التقرير من فواتير الشراء وحدها فيغيب دَينهم كلّه ويقصر مجموعُه عن الدفتر.

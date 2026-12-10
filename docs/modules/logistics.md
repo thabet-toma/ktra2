@@ -85,6 +85,7 @@ def get_or_create_purchase_settings(tenant):                            # إعد
 def purchase_invoice_payment_summary(invoice):                          # ملخص الدفع من السندات المرحّلة فقط (+ الإشعارات المربوطة + تخصيصات المرتجعات المرحّلة)
 def purchase_invoice_returns_allocated(invoice) -> Decimal:            # مجموع تخصيصات مرتجعات الفاتورة المرحّلة المطبَّقة على الفاتورة
 def purchase_return_settlement(ret) -> dict | None:                     # حالة تسوية مرتجع الفاتورة المرحّل (unsettled/partially_settled/settled)
+def unapplied_purchase_return_credits(tenant_id: int) -> list[tuple]:   # الرصيد المفتوح لمرتجعات الفاتورة المرحّلة لأعمار الذمم الدائنة
 def purchase_invoice_due_from_supplier(invoice) -> Decimal:             # «مستحق من المورد» على الأصلية = مجموع الأرصدة المفتوحة لمرتجعاتها المرحّلة
 def purchase_invoice_supplier_payable(invoice, *, warn_unaccrued=True) -> Decimal:  # أساس دفع المورد — للمسودة الدولية حصّته التي سيدائنه بها الترحيل
 def purchase_invoice_note_totals(invoice) -> tuple[Decimal, Decimal]:    # (مدينة موزَّعة `CreditDebitNoteAllocation`، دائنة مربوطة) مرحّلة — المدين مع المدفوع، والدائن على المستحق

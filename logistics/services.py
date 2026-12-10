@@ -1386,6 +1386,32 @@ def purchase_return_settlement(ret) -> dict | None:
     }
 
 
+def unapplied_purchase_return_credits(tenant_id: int) -> "list[tuple[PurchaseInvoice, Decimal]]":
+    """الرصيد المفتوح لمرتجع الفاتورة المرحَّل — مدينٌ على المورد غير مطبَّق.
+
+    يظهر سالباً في أعمار الذمم الدائنة كما في QuickBooks وOdoo بدل أن يختفي
+    فيرتفع إجمالي أعمار المورد عن دفتره.
+    """
+    from logistics.models import PurchaseInvoice
+
+    returns = (
+        PurchaseInvoice.objects.filter(
+            tenant_id=tenant_id,
+            is_return=True,
+            is_posted=True,
+            return_mode=PurchaseInvoice.RETURN_MODE_INVOICE,
+        )
+        .select_related("partner")
+        .prefetch_related("return_allocations", "refunds__refund")
+    )
+    credits: list[tuple[PurchaseInvoice, Decimal]] = []
+    for ret in returns:
+        s = purchase_return_settlement(ret)
+        if s is not None and s["open_balance"] > 0:
+            credits.append((ret, s["open_balance"]))
+    return credits
+
+
 def purchase_invoice_due_from_supplier(invoice) -> Decimal:
     """«مستحق من المورد» على الأصلية = مجموع الأرصدة المفتوحة لمرتجعاتها المرحّلة."""
     if getattr(invoice, "is_return", False):

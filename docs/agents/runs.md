@@ -505,3 +505,6 @@
 | 2026-12-10 | M4c2 تنفيذ | gemini-4-hydrogen-high via agy (high) | `_check_refund_shape` في `guard_refund_sources` + رفض `allocate_customer_payment` لسندٍ بمصادر فائض؛ test_12–14 (3 فشلت قبل الإصلاح 200≠400)؛ m4c 14 passed، sales+m4a 723 | | |
 | 2026-12-10 | M4c2 مراجعة | Opus (general-purpose) | نظيفة: الحارسان قبل أي كتابة داخل atomic، لا إطلاق خاطئ على المسارات الشرعية، العزل سليم؛ نِتّان تجميليّتان أُسقطتا | | |
 | 2026-12-10 | M4c2 بوّابة | — | 8772 passed؛ 6 failed بيئية فقط؛ lint 3/0؛ الهجرات بلا تغيير | | |
+| 2026-12-10 | M5a تنفيذ | gemini-4-hydrogen-high via agy (high) | `unapplied_purchase_return_credits` + صفوف سالبة في `_aging` (موردون)؛ test_01..06 (4 فشلت قبل التنفيذ للسبب المذكور، 2 حرّاس تمرّ)؛ m5 6 passed، تراجعي 775 passed + 2 بيئية | | |
+| 2026-12-10 | M5a مراجعة | Opus (general-purpose) | نظيفة بلا مانع: لا ازدواج مع متبقّي الفاتورة/الإشعارات/المستحقّات، العزل سليم، لا N+1؛ خلط أساس العملة في `_aging` قائم سابقاً ← تذكرة لاحقة (المرتجع الدولي محروس بـ`_assert_invoice_return_local_base_currency`)؛ 4 نِتّات أُسقطت | | |
+| 2026-12-10 | M5a بوّابة | — | 8778 passed + 6 بيئية معروفة (26 د)؛ lint 3 kept 0 broken؛ الهجرات بلا تغيير — أُودعت | | |
