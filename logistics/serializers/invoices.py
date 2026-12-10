@@ -499,6 +499,11 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
     import_payment = serializers.SerializerMethodField()
     fees_total = serializers.SerializerMethodField()
     payable_total = serializers.SerializerMethodField()
+    cash_paid = serializers.SerializerMethodField()
+    applied_credit = serializers.SerializerMethodField()
+    returns_total = serializers.SerializerMethodField()
+    net_payable = serializers.SerializerMethodField()
+    refunded_total = serializers.SerializerMethodField()
     return_settlement = serializers.SerializerMethodField()
     returns_allocated = serializers.SerializerMethodField()
     due_from_supplier = serializers.SerializerMethodField()
@@ -567,6 +572,7 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
             'supplier_balance_current', 'supplier_balance_before_invoice',
             'supplier_balance_after_invoice', 'payment_details',
             'fees_total', 'payable_total', 'supplier_payable_total',
+            'cash_paid', 'applied_credit', 'returns_total', 'net_payable', 'refunded_total',
             'return_settlement', 'returns_allocated', 'due_from_supplier',
             'supplier_invoice_number', 'factory_name',
             'is_posted', 'is_return', 'original_invoice', 'original_invoice_number',
@@ -683,6 +689,21 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
 
     def get_payment_status_display(self, obj):
         return purchase_invoice_payment_summary(obj)['payment_status_display']
+
+    def get_cash_paid(self, obj):
+        return str(purchase_invoice_payment_summary(obj)['cash_paid'])
+
+    def get_applied_credit(self, obj):
+        return str(purchase_invoice_payment_summary(obj)['applied_credit'])
+
+    def get_returns_total(self, obj):
+        return str(purchase_invoice_payment_summary(obj)['returns_total'])
+
+    def get_net_payable(self, obj):
+        return str(purchase_invoice_payment_summary(obj)['net_payable'])
+
+    def get_refunded_total(self, obj):
+        return str(purchase_invoice_payment_summary(obj)['refunded_total'])
 
     def get_return_settlement(self, obj):
         data = purchase_return_settlement(obj)
@@ -903,6 +924,10 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
                 ).quantize(Decimal('0.01'))
             live_grand = (vat_base + live_tax).quantize(Decimal('0.01'))
             live_payable = (live_grand + self._fees_total(instance)).quantize(Decimal('0.01'))
+            live_net_payable = max(
+                (live_payable - Decimal(str(data.get('returns_total') or 0))).quantize(Decimal('0.01')),
+                Decimal('0.00'),
+            )
             paid = min(Decimal(str(data.get('amount_paid') or 0)), live_payable)
             remaining = (live_payable - paid).quantize(Decimal('0.01'))
             payment_status = (
@@ -913,6 +938,7 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
             data['tax_amount'] = _json_friendly_value(live_tax)
             data['grand_total'] = _json_friendly_value(live_grand)
             data['payable_total'] = str(live_payable)
+            data['net_payable'] = str(live_net_payable)
             data['amount_paid'] = str(paid.quantize(Decimal('0.01')))
             data['remaining_balance'] = str(remaining)
             data['payment_status'] = payment_status

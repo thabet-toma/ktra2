@@ -82,7 +82,9 @@ def convert_local_quotation_to_order(quotation, *, user=None):          # عرض
 def convert_local_quotation_to_invoice(quotation, *, user=None):        # عرض محلي → فاتورة مسودة مباشرةً (بلا طلبية)
 def convert_purchase_order_to_invoice(order, *, user=None):             # طلبية → فاتورة شراء مسودة
 def get_or_create_purchase_settings(tenant):                            # إعدادات الشراء للشركة بقيم افتراضية
-def purchase_invoice_payment_summary(invoice):                          # ملخص الدفع من السندات المرحّلة فقط (+ الإشعارات المربوطة + تخصيصات المرتجعات المرحّلة)؛ ومرتجع الفاتورة المرحّل «مسوّى» بما طُبّق منه وما استُردّ نقداً (PRET-M5b)
+def purchase_invoice_cash_paid(invoice) -> Decimal:                    # النقد/الشيكات/دفعات الصفقة/تسوية القيد غير مسقوفاً (PRET-M5c)
+def purchase_invoice_applied_credit(invoice) -> Decimal:               # الرصيد المطبَّق: الإشعارات المدينة الموزَّعة + المرتجعات المخصَّصة (PRET-M5c)
+def purchase_invoice_payment_summary(invoice):                          # ملخص الدفع من السندات المرحّلة فقط (+ الإشعارات المربوطة + تخصيصات المرتجعات المرحّلة)؛ مع تفصيل النقد/الرصيد المطبَّق/المرتجعات/الصافي/المستردّ/المستحق من المورد (PRET-M5c) ومرتجع الفاتورة المرحّل «مسوّى» بما طُبّق منه وما استُردّ نقداً (PRET-M5b)
 def purchase_invoice_returns_allocated(invoice) -> Decimal:            # مجموع تخصيصات مرتجعات الفاتورة المرحّلة المطبَّقة على الفاتورة
 def purchase_return_settlement(ret) -> dict | None:                     # حالة تسوية مرتجع الفاتورة المرحّل (unsettled/partially_settled/settled)
 def unapplied_purchase_return_credits(tenant_id: int) -> list[tuple]:   # الرصيد المفتوح لمرتجعات الفاتورة المرحّلة لأعمار الذمم الدائنة
@@ -345,6 +347,31 @@ def build_import_trace(invoice: PurchaseInvoice) -> Dict[str, Any]:     # تتب
   (`purchase_journal_settlement_debit` — مدينُ حساب ذمم المورد المرتبط داخل قيدها،
   والمرجع مستثنى لأنه يدين الذمم بحكم تعريفه)، و**تخصيصات مرتجعات الفاتورة المرحّلة**
   (`purchase_invoice_returns_allocated`، PRET-M4a) — فـ«المدفوع» يخلط النقد بائتمان المرتجع.
+  **وتفصيلُ ملخّص الدفع (PRET-M5c):** يشترك كلٌّ من
+  `logistics/services.py` (`purchase_invoice_recorded_paid`)
+  و`logistics/services.py` (`purchase_invoice_cash_paid`) في الأساس المشترك
+  `logistics/services.py` (`_purchase_invoice_direct_cash_paid`) (السندات المربوطة
+  والموزَّعة والقديمة + `purchase_journal_settlement_debit`)؛ فتبني
+  `purchase_invoice_recorded_paid` فوقه بإضافة `logistics/services.py`
+  (`purchase_invoice_applied_credit`) (بلا دفعات الصفقة)، بينما تبني
+  `purchase_invoice_cash_paid` فوقه بإضافة `logistics/services.py`
+  (`import_deal_payments_ap_debit`) غير مسقوف، وتجمع `purchase_invoice_applied_credit`
+  `purchase_invoice_note_totals(invoice)[0]` + `purchase_invoice_returns_allocated`
+  — بالثابت `recorded_paid + import_deal_payments_ap_debit == cash_paid + applied_credit`.
+  ويحسب `logistics/services.py` (`_original_invoice_return_totals`) بدورةٍ واحدةٍ على مرتجعات الفاتورة
+  المرحّلة (`return_mode='invoice'`) `(returns_total, refunded_total, due_from_supplier)`
+  وتستعمله `purchase_invoice_due_from_supplier`. ويضيف قاموس
+  `purchase_invoice_payment_summary` المفاتيح السبعة (بعملة المستند، `0.01`):
+  `cash_paid`، و`applied_credit`، و`returns_allocated`، و`returns_total`،
+  و`net_payable = max(payable_total - returns_total, 0)`، و`refunded_total`،
+  و`due_from_supplier`؛ ولمرتجع الفاتورة المرحّل تكون `cash_paid=0.00`
+  و`applied_credit=0.00` و`returns_allocated=0.00` و`returns_total=0.00`
+  و`net_payable=payable_total` و`refunded_total=settlement["refunded"]`
+  و`due_from_supplier=0.00` — دون تغيير `amount_paid` المسقوف و`remaining_balance`
+  و`payment_status`. ويُكشف التفصيل للقراءة فقط في
+  `logistics/serializers/invoices.py` (`PurchaseInvoiceSerializer`، وتُحدَّث
+  `net_payable` مع `payable_total` الحيّة للمسودّة في `to_representation`) دون
+  تعديل `PurchaseInvoiceListSerializer` أو `annotate_purchase_invoice_payment_summary`.
   **ومرتجع الفاتورة المرحّل نفسه (`return_mode='invoice'`، PRET-M5b)** لا «يُدفع»: يُشتقّ
   ملخّصه من `purchase_return_settlement`، فمدفوعه = ما طُبّق منه على فاتورته الأصلية
   (`PurchaseReturnAllocation`) + ما استُردّ نقداً بسندٍ مرحّل (`PartyRefundAllocation`) بسقف

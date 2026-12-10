@@ -1267,8 +1267,8 @@ def purchase_invoice_returns_allocated(invoice) -> Decimal:
     ).quantize(DEC)
 
 
-def purchase_invoice_recorded_paid(invoice) -> Decimal:
-    """المدفوع عبر سندات الفاتورة نفسها (غير مسقوف) — بلا دفعات الصفقة."""
+def _purchase_invoice_direct_cash_paid(invoice) -> Decimal:
+    """المدفوع النقدي/الشيكي المباشر على الفاتورة نفسها (بلا دفعات الصفقة والرصيد المطبَّق)."""
     # T-ONACC: السند الموزَّع يُحسب بمبالغ توزيعه على هذه الفاتورة فقط؛ والسند
     # المرتبط بالحقل المفرد (السلوك القديم) يُحسب بكامل مبلغه — ولا يُجمع الاثنان
     # لنفس السند فلا يتكرّر الاحتساب.
@@ -1288,7 +1288,6 @@ def purchase_invoice_recorded_paid(invoice) -> Decimal:
         ),
         Decimal("0"),
     )
-    linked_paid += allocated_paid
     legacy_paid = sum(
         (
             Decimal(str(payment.amount or 0))
@@ -1297,6 +1296,32 @@ def purchase_invoice_recorded_paid(invoice) -> Decimal:
         ),
         Decimal("0"),
     )
+    return (
+        linked_paid
+        + allocated_paid
+        + legacy_paid
+        + purchase_journal_settlement_debit(invoice)
+    ).quantize(DEC)
+
+
+def purchase_invoice_cash_paid(invoice) -> Decimal:
+    """المدفوع النقدي/الشيكي/دفعات الصفقة/تسوية القيد على الفاتورة (غير مسقوف)."""
+    return (
+        _purchase_invoice_direct_cash_paid(invoice)
+        + import_deal_payments_ap_debit(invoice)
+    ).quantize(DEC)
+
+
+def purchase_invoice_applied_credit(invoice) -> Decimal:
+    """الرصيد المطبَّق على الفاتورة: الإشعارات المدينة الموزَّعة + المرتجعات المخصَّصة."""
+    return (
+        purchase_invoice_note_totals(invoice)[0]
+        + purchase_invoice_returns_allocated(invoice)
+    ).quantize(DEC)
+
+
+def purchase_invoice_recorded_paid(invoice) -> Decimal:
+    """المدفوع عبر سندات الفاتورة نفسها (غير مسقوف) — بلا دفعات الصفقة."""
     # T-APPAID: «المدفوع» يُحسب ولا يُفترض. القاعدة السابقة كانت تعطي كل فاتورة
     # نقدية مرحّلة `paid = payable` بغضّ النظر عن وجود سند، وتسقط على
     # `attached_cash_amount` وهو عمودٌ لا يُرحّل شيئاً — فتقول الشاشة «مدفوعة
@@ -1305,10 +1330,9 @@ def purchase_invoice_recorded_paid(invoice) -> Decimal:
     # Feature 2). النسخة الـSQL أدناه تطبّق القاعدة نفسها حرفاً بحرف.
     # والإشعار المدين المربوط وتخصيصات مرتجعات الفاتورة المرحّلة تسويةٌ كالسند.
     return (
-        linked_paid + legacy_paid + purchase_journal_settlement_debit(invoice)
-        + purchase_invoice_note_totals(invoice)[0]
-        + purchase_invoice_returns_allocated(invoice)
-    )
+        _purchase_invoice_direct_cash_paid(invoice)
+        + purchase_invoice_applied_credit(invoice)
+    ).quantize(DEC)
 
 
 def purchase_invoice_payment_summary(invoice):
@@ -1340,6 +1364,13 @@ def purchase_invoice_payment_summary(invoice):
             "remaining_balance": remaining_balance,
             "payment_status": payment_status,
             "payment_status_display": PURCHASE_RETURN_SETTLEMENT_DISPLAY[payment_status],
+            "cash_paid": Decimal("0.00"),
+            "applied_credit": Decimal("0.00"),
+            "returns_allocated": Decimal("0.00"),
+            "returns_total": Decimal("0.00"),
+            "net_payable": settlement["total"],
+            "refunded_total": settlement["refunded"],
+            "due_from_supplier": Decimal("0.00"),
         }
         invoice._payment_summary_cache = summary
         return summary
@@ -1348,14 +1379,26 @@ def purchase_invoice_payment_summary(invoice):
     import_ap_credit = import_invoice_ap_credit(invoice)
     if import_ap_credit is not None:
         payable = import_ap_credit
-    payable += purchase_invoice_note_totals(invoice)[1]
-    paid = purchase_invoice_recorded_paid(invoice) + import_deal_payments_ap_debit(invoice)
+    payable = (payable + purchase_invoice_note_totals(invoice)[1]).quantize(DEC)
+    cash_paid = purchase_invoice_cash_paid(invoice)
+    applied_credit = purchase_invoice_applied_credit(invoice)
+    returns_allocated = purchase_invoice_returns_allocated(invoice)
+    paid = cash_paid + applied_credit
+    returns_total, refunded_total, due_from_supplier = _original_invoice_return_totals(invoice)
+    net_payable = max((payable - returns_total).quantize(DEC), Decimal("0.00"))
     summary = {
         "fees_total": fees_total,
         "payable_total": payable,
         # T-INTENT: النيّة تُعرَض ولا تُحتسب — خارج `paid` وخارج حالة الدفع.
         "pending_payment_total": purchase_invoice_pending_payment_total(invoice),
         **document_payment_summary(payable, paid),
+        "cash_paid": cash_paid,
+        "applied_credit": applied_credit,
+        "returns_allocated": returns_allocated,
+        "returns_total": returns_total,
+        "net_payable": net_payable,
+        "refunded_total": refunded_total,
+        "due_from_supplier": due_from_supplier,
     }
     invoice._payment_summary_cache = summary
     return summary
@@ -1443,18 +1486,37 @@ def unapplied_purchase_return_credits(tenant_id: int) -> "list[tuple[PurchaseInv
     return credits
 
 
-def purchase_invoice_due_from_supplier(invoice) -> Decimal:
-    """«مستحق من المورد» على الأصلية = مجموع الأرصدة المفتوحة لمرتجعاتها المرحّلة."""
+def _original_invoice_return_totals(invoice) -> tuple[Decimal, Decimal, Decimal]:
+    """مجاميع مرتجعات الفاتورة المرحّلة (`return_mode='invoice'`) بدورة واحدة.
+
+    يعيد `(returns_total, refunded_total, due_from_supplier)` من
+    `purchase_return_settlement`؛ المرتجعات القديمة (`legacy_combined`) والمسودّات
+    خارج المجاميع الثلاثة.
+    """
     if getattr(invoice, "is_return", False):
-        return Decimal("0.00")
-    total = Decimal("0.00")
+        return Decimal("0.00"), Decimal("0.00"), Decimal("0.00")
+    returns_total = Decimal("0.00")
+    refunded_total = Decimal("0.00")
+    due_from_supplier = Decimal("0.00")
     for ret in invoice.return_invoices.all():
         if ret.tenant_id != invoice.tenant_id:
             continue
         settlement = purchase_return_settlement(ret)
-        if settlement is not None:
-            total += settlement["open_balance"]
-    return total.quantize(DEC)
+        if settlement is None:
+            continue
+        returns_total += settlement["total"]
+        refunded_total += settlement["refunded"]
+        due_from_supplier += settlement["open_balance"]
+    return (
+        returns_total.quantize(DEC),
+        refunded_total.quantize(DEC),
+        due_from_supplier.quantize(DEC),
+    )
+
+
+def purchase_invoice_due_from_supplier(invoice) -> Decimal:
+    """«مستحق من المورد» على الأصلية = مجموع الأرصدة المفتوحة لمرتجعاتها المرحّلة."""
+    return _original_invoice_return_totals(invoice)[2]
 
 
 def purchase_invoice_supplier_payable(invoice, *, warn_unaccrued=True) -> Decimal:

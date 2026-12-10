@@ -520,3 +520,6 @@
 | 2026-12-10 | M5c قارئ | gemini-4-hydrogen-high (agy --read-only) | تفصيل ملخّص الأصلية؛ `scratchpad/m5c-reader.md` | | |
 | 2026-12-10 | M5b2 تصليح 1 (m2+n1–n3) | gemini-4-hydrogen-high (agy) | test_05 دولي + طفرة؛ docstring؛ تنظيف test_04. `scratchpad/brief-m5b2-fix1.txt` | | |
 | 2026-12-10 | M5b2 بوّابة + إيداع | Opus 5.5 (منسّق) | 8795 + 6 بيئية (البوّابة على حالة ما قبل التصليح 1؛ التصليح اختبار + docstring وأعيد تشغيل الموجَّه 88 ناجحاً)؛ lint 3/0؛ الهجرات بلا تغيير | | |
+| 2026-12-10 | M5c تنفيذ (تفصيل ملخّص الأصلية: نقد/رصيد مطبّق/مرتجعات/صافي) | gemini-4-hydrogen-high (agy، high) | أُطلق؛ `scratchpad/run-m5c/` | | |
+| 2026-12-10 | M5c مراجعة | Opus (general-purpose) | Major 0 · minor 3 (net_payable الحيّ بلا اختبار، ثابت test_06 تحصيلي والدولية بلا قيم، الوثائق تخالف أساس recorded_paid) · nit 4 بلا إجراء | | |
+| 2026-12-10 | M5c تصليح 1 | gemini-4-hydrogen-high (agy, high) | انتهى بمهلة 60د (exit 3) أثناء تقصّي فشل one_source_of_today البيئي؛ F1 test_06b (مسودة بمخزَّن قديم) · F2 معاملا cash/applied حرفيّان + تثبيت الدولية (cash 1750 بدفعة صفقة) · F3 الوثائق؛ الكود الإنتاجي سليم بقراءتي؛ m5c 10 passed، lint 3 kept، الهجرات لا تغيير | | |
