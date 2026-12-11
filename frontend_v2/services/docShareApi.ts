@@ -34,6 +34,8 @@ export type ShareDocType =
   | "supplier_quotation"
   | "local_purchase_invoice"
   | "supplier_payment"
+  // PRET-M5f: سند «مرتجع إرسالية» (`GoodsReturn`) — كمياتٌ بلا أسعار، وجمهوره المورّد.
+  | "goods_return"
   // ISSUE #115: رابط المورّد الخاص على طلب عرض السعر — لا يقبل قراراً (accept/reject)
   // بل تسعيراً (`quote`)، انظر `docs/modules/docshare.md` §«تسعير المورّد».
   | "purchase_rfq"
