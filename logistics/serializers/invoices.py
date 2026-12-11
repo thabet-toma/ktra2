@@ -409,7 +409,8 @@ class PurchaseInvoiceListSerializer(serializers.ModelSerializer):
             'payment_status', 'payment_status_display', 'supplier_balance',
             'import_payment',
             'receipt_status', 'receipt_status_display',
-            'is_posted', 'is_return', 'original_invoice', 'journal_id_display',
+            'is_posted', 'is_return', 'return_mode', 'ship_goods_on_post',
+            'original_invoice', 'journal_id_display',
             'is_archive_locked', 'archive_lock_reason',
             'items_count',
             'created_at', 'updated_at',
@@ -576,6 +577,7 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
             'return_settlement', 'returns_allocated', 'due_from_supplier',
             'supplier_invoice_number', 'factory_name',
             'is_posted', 'is_return', 'original_invoice', 'original_invoice_number',
+            'return_mode', 'ship_goods_on_post',
             'journal', 'journal_id_display',
             'is_archive_locked', 'archive_lock_reason',
             'items', 'fees', 'cheques',
@@ -587,6 +589,7 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
         # `attach-payment/` وحدها كي تبقى دلالة الاستبدال في مكان واحد
         # (مرآة `SalesInvoice`).
         read_only_fields = ['id', 'is_posted', 'is_return', 'original_invoice',
+                            'return_mode', 'ship_goods_on_post',
                             'journal', 'created_at', 'updated_at', 'receipt_status',
                             'attached_cash_amount', 'attached_cash_account']
 

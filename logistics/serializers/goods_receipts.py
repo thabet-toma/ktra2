@@ -16,6 +16,7 @@ from core.payments import (
 )
 from core.tenant_utils import get_tenant
 
+from logistics.domain.goods_returns import returnable_by_receipt_line
 from logistics.services import (
     purchase_invoice_payment_summary,
     purchase_invoice_receipt_summary,
@@ -133,6 +134,8 @@ class GoodsReceiptLineSerializer(serializers.ModelSerializer):
     ordered_quantity = serializers.SerializerMethodField()
     received_total = serializers.SerializerMethodField()
     remaining_quantity = serializers.SerializerMethodField()
+    returned_quantity = serializers.SerializerMethodField()
+    returnable_quantity = serializers.SerializerMethodField()
     warehouse_name = serializers.CharField(
         source='warehouse.name', read_only=True, default=None,
     )
@@ -142,7 +145,8 @@ class GoodsReceiptLineSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'item', 'item_name', 'product', 'product_name',
             'ordered_quantity', 'received_total', 'remaining_quantity',
-            'quantity', 'unit_price', 'warehouse', 'warehouse_name',
+            'quantity', 'returned_quantity', 'returnable_quantity',
+            'unit_price', 'warehouse', 'warehouse_name',
         ]
         read_only_fields = fields
 
@@ -163,6 +167,18 @@ class GoodsReceiptLineSerializer(serializers.ModelSerializer):
         if not obj.item_id:
             return '0'
         return str(purchase_item_receipt_quantities(obj.item)[2])
+
+    def _return_quantities(self, obj):
+        by_line = self.context.get('returnable_by_receipt_line')
+        if by_line is None or obj.pk not in by_line:
+            by_line = returnable_by_receipt_line([obj.pk], tenant_id=obj.tenant_id)
+        return by_line.get(obj.pk, (Decimal('0'), Decimal('0')))
+
+    def get_returned_quantity(self, obj):
+        return str(self._return_quantities(obj)[0])
+
+    def get_returnable_quantity(self, obj):
+        return str(self._return_quantities(obj)[1])
 
 class GoodsReceiptListSerializer(serializers.ModelSerializer):
     invoice_number = serializers.CharField(
@@ -222,3 +238,11 @@ class GoodsReceiptSerializer(GoodsReceiptListSerializer):
     class Meta(GoodsReceiptListSerializer.Meta):
         fields = GoodsReceiptListSerializer.Meta.fields + ['lines']
         read_only_fields = fields
+
+    def to_representation(self, instance):
+        # مرةً واحدة لكل أسطر السند: الخريطة تُبنى من الأرقام الخام نفسها التي يقرأها الحارس.
+        lines = list(instance.lines.all())
+        self.context['returnable_by_receipt_line'] = returnable_by_receipt_line(
+            [line.id for line in lines], tenant_id=instance.tenant_id,
+        )
+        return super().to_representation(instance)

@@ -182,6 +182,60 @@ def _posted_returned_by_receipt_line(
     }
 
 
+def _receipt_line_caps(
+    receipt_line_ids: list[int], *, tenant_id: int,
+) -> dict[int, dict]:
+    """الأرقام الخام التي يبني عليها حارس الترحيل وعرض الـAPI.
+
+    تعيد لكل معرّف سطر: `returned` (المرتجع إرسالياً المرحّل عليه)،
+    و`line_available` (كمية السطر − `returned`)، و`received` (R الحالية لبند
+    الفاتورة إن ارتبط السطر ببند، وإلا `None`).
+    """
+    ids = sorted({int(rid) for rid in receipt_line_ids if rid is not None})
+    if not ids:
+        return {}
+    returned_by_id = _posted_returned_by_receipt_line(ids, tenant_id=tenant_id)
+    rows = (
+        GoodsReceiptLine.objects.filter(tenant_id=tenant_id, pk__in=ids)
+        .values('id', 'quantity', 'item_id', 'item__received_quantity')
+    )
+    caps: dict[int, dict] = {}
+    for row in rows:
+        quantity = Decimal(str(row['quantity'] or 0)).quantize(QTY)
+        returned = returned_by_id.get(row['id'], Decimal('0')).quantize(QTY)
+        caps[row['id']] = {
+            'returned': returned,
+            'line_available': (quantity - returned).quantize(QTY),
+            'received': (
+                Decimal(str(row['item__received_quantity'] or 0)).quantize(QTY)
+                if row['item_id'] is not None else None
+            ),
+        }
+    return caps
+
+
+def returnable_by_receipt_line(
+    receipt_line_ids: list[int], *, tenant_id: int,
+) -> dict[int, tuple[Decimal, Decimal]]:
+    """سقف الإرجاع **لكل سطر وحده** الآن: (المرتجع إرسالياً المرحّل، المتاح).
+
+    المتاح = min(كمية السطر − المرتجع إرسالياً المرحّل عليه، R الحالية لبند
+    الفاتورة) مقصوصاً عند صفر. ليس مطابقاً تماماً لحارس الترحيل: الحارس يفحص R
+    **مجموعاً لكل بند** على أسطر المرتجع كلها، فلا تُجمع قيم أسطرٍ متعددة لبندٍ
+    واحد. ورصيد المستودع والأرقام التسلسلية غير محسوبين هنا ويُفحصان عند
+    الترحيل، فقد يردّ الترحيل 400 رغم القيمة المعروضة.
+    """
+    caps = _receipt_line_caps(receipt_line_ids, tenant_id=tenant_id)
+    zero = Decimal('0').quantize(QTY)
+    out: dict[int, tuple[Decimal, Decimal]] = {}
+    for rl_id, cap in caps.items():
+        available = cap['line_available']
+        if cap['received'] is not None:
+            available = min(available, cap['received'])
+        out[rl_id] = (cap['returned'], available if available > 0 else zero)
+    return out
+
+
 def _validate_grr_quantities(
     *,
     tenant_id: int,
@@ -195,7 +249,7 @@ def _validate_grr_quantities(
     `_post_goods_return_core` وهو مصدر تلك الرسالة الوحيد.
     """
     rl_ids = [p['receipt_line'].id for p in planned_lines]
-    already_by_rl = _posted_returned_by_receipt_line(rl_ids, tenant_id=tenant_id)
+    caps_by_rl = _receipt_line_caps(rl_ids, tenant_id=tenant_id)
 
     req_by_rl: dict[int, Decimal] = {}
     req_by_item: dict[int, Decimal] = {}
@@ -209,9 +263,7 @@ def _validate_grr_quantities(
 
     for p in planned_lines:
         rl = p['receipt_line']
-        avail_rl = (
-            Decimal(str(rl.quantity or 0)) - already_by_rl.get(rl.id, Decimal('0'))
-        ).quantize(QTY)
+        avail_rl = caps_by_rl[rl.id]['line_available']
         req_rl = req_by_rl[rl.id]
         if req_rl > avail_rl:
             logger.warning(
