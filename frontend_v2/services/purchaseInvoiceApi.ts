@@ -190,6 +190,40 @@ export type PurchaseContextAttachment = {
   uploaded_at?: string | null;
 };
 
+/**
+ * PRET-M6b: سطر `returnable-lines/` — الخادم
+ * (`logistics/services.py` (`returnable_lines_for_invoice`)) يعيد Q/R/C/U/returnable دائماً.
+ */
+export interface PurchaseReturnableLineDto {
+  return_of_item: number;
+  product: number | null;
+  name: string;
+  unit_price: string;
+  invoiced_qty: string;
+  returned_qty: string;
+  remaining_qty: string;
+  Q: string;
+  R: string;
+  C: string;
+  U: string;
+  returnable: string;
+  locked_unit_price?: string | null;
+}
+
+/** PRET-M6b: جسم `POST purchase-invoices/returns/` (بلا `ship_goods_on_post` — ذلك M6d). */
+export interface PurchaseReturnCreatePayload {
+  original_invoice: number | null;
+  supplier: number;
+  return_date: string;
+  reason?: string;
+  lines: Array<{
+    return_of_item?: number;
+    product?: number;
+    quantity: string;
+    unit_price?: string;
+  }>;
+}
+
 export const purchaseInvoiceApi = {
   list: (params?: Record<string, string>) => {
     const q =
@@ -213,7 +247,7 @@ export const purchaseInvoiceApi = {
     return res.json();
   },
 
-  // W6: بنود الفاتورة الأصلية القابلة للإرجاع (المفوتر/المرتجع/المتبقّي) لمنتقي المرجع.
+  // W6: بنود الفاتورة الأصلية القابلة للإرجاع (Q/R/C/U + المتبقّي) لمنتقي المرجع.
   getReturnableLines: async (
     id: number
   ): Promise<{
@@ -221,24 +255,21 @@ export const purchaseInvoiceApi = {
     invoice_number: string;
     partner: number | null;
     partner_name: string | null;
-    lines: {
-      return_of_item: number;
-      product: number | null;
-      name: string;
-      unit_price: string;
-      invoiced_qty: string;
-      returned_qty: string;
-      remaining_qty: string;
-      Q?: string;
-      R?: string;
-      C?: string;
-      U?: string;
-      returnable?: string;
-      locked_unit_price?: string | null;
-    }[];
+    lines: PurchaseReturnableLineDto[];
   }> => {
     const res = await safeFetch(`${BASE}/${id}/returnable-lines/`, { headers: headers() });
     await handle(res, "getReturnableLines");
+    return res.json();
+  },
+
+  /** PRET-M6b: إنشاء مرتجع فاتورة — الردّ 201 فاتورة كاملة (`PurchaseInvoiceSerializer`). */
+  createReturn: async (body: PurchaseReturnCreatePayload): Promise<PurchaseInvoiceDto> => {
+    const res = await safeFetch(`${BASE}/returns/`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify(body),
+    });
+    await handle(res, "createReturn");
     return res.json();
   },
 

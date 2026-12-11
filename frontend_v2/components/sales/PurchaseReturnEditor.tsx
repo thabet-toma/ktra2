@@ -4,18 +4,21 @@
  *
  * مرآة N4-T7 لكن لـ Purchase (شراء بدل بيع):
  *   - invoice_kind='purchase_return' + original_invoice (purchase) FK
- *   - post: عَكس قيد فاتورة الشراء الأصلية + إنقاص المخزون + إنقاص الدفع للمورد
- *   - (Dr AP / Cr Purchase Return Cost)
+ *   - مرتجع فاتورة مالي (`return_mode='invoice'`) بلا حركة مخزون: الجزء غير
+ *     المستلم (حتى U) تسويةٌ فقط، والجزء المستلم يُخرَج بمرتجع إرسالية أو عند
+ *     الترحيل وفق إعداد «الإخراج عند ترحيل مرتجع الفاتورة». والدولي غير المؤهَّل
+ *     يبقى على المسار القديم (`legacy_combined`).
  *
  * يَعتمد على N8-T11 backend.
  */
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { apiGetList, apiPostObject } from "../../services/restApi";
+import { apiGetList } from "../../services/restApi";
 import { listPickerProducts } from "../../services/inventoryApi";
-import { purchaseInvoiceApi } from "../../services/purchaseInvoiceApi";
+import { purchaseInvoiceApi, type PurchaseReturnCreatePayload } from "../../services/purchaseInvoiceApi";
 import { formatMoney, formatQuantity } from "../../utils/formatNumber";
 import { formatTimeValue } from "../../utils/formatDate";
 import { resolveTenantId } from "../../utils/tenantContext";
+import { splitReturnQuantity, summarizeReturnSplit } from "../../utils/purchaseReturnSplit";
 import {
   KitDocumentShell,
   KitGrid,
@@ -66,17 +69,23 @@ interface ReturnLine {
   quantity: string;
   unit_price: string;
   total: string;
+  /** PRET-M6b: U غير المستلم المفتوح وreturnable من الفاتورة الأصلية — يغذّيان معاينة التقسيم. */
+  U?: string;
+  returnable?: string;
 }
 
-// W6: صف في منتقي بنود المرجع — المفوتر/المرتجع/المتبقّي + كمية الإرجاع المختارة.
+// PRET-M6b: صف في منتقي بنود المرجع — Q مفوتر · R مستلم · C مرتجع سابقاً ·
+// U غير مستلم مفتوح · returnable قابل للإرجاع + كمية الإرجاع المختارة.
 interface PickerRow {
   return_of_item: number;
   product: number | null;
   name: string;
   unit_price: string;
-  invoiced_qty: string;
-  returned_qty: string;
-  remaining_qty: string;
+  Q: string;
+  R: string;
+  C: string;
+  U: string;
+  returnable: string;
   selected: boolean;
   return_qty: string;
 }
@@ -171,7 +180,8 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     }
   }, [originalInvoiceId, originalInvoices]);
 
-  // W6: فتح منتقي البنود — يجلب المفوتر/المرتجع/المتبقّي من الخادم.
+  // W6: فتح منتقي البنود — يجلب Q مفوتر · R مستلم · C مرتجع سابقاً · U غير مستلم مفتوح
+  // · returnable قابل للإرجاع من الخادم.
   const openPicker = useCallback(async (invId: number) => {
     setPickerLoading(true);
     setErr(null);
@@ -183,12 +193,14 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         product: l.product ?? null,
         name: l.name,
         unit_price: l.unit_price,
-        invoiced_qty: l.invoiced_qty,
-        returned_qty: l.returned_qty,
-        remaining_qty: l.remaining_qty,
+        Q: l.Q,
+        R: l.R,
+        C: l.C,
+        U: l.U,
+        returnable: l.returnable,
         // البنود التي لم يبقَ منها شيء تبدأ غير مختارة ومعطّلة.
-        selected: Number(l.remaining_qty) > 0,
-        return_qty: formatQuantity(l.remaining_qty, "0"),
+        selected: Number(l.returnable) > 0,
+        return_qty: formatQuantity(l.returnable, "0"),
       }));
       setPickerRows(rows);
       setPickerOpen(true);
@@ -209,17 +221,17 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     setPickerRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
   };
 
-  // تأكيد المنتقي: البنود المختارة فقط تدخل المرجع، بكميات مقيّدة بالمتبقّي.
+  // تأكيد المنتقي: البنود المختارة فقط تدخل المرجع، بكميات مقيّدة بالقابل للإرجاع.
   const confirmPicker = () => {
     const chosen = pickerRows.filter(
-      (r) => r.selected && Number(r.return_qty) > 0 && Number(r.remaining_qty) > 0,
+      (r) => r.selected && Number(r.return_qty) > 0 && Number(r.returnable) > 0,
     );
     if (chosen.length === 0) {
       setErr("اختر بنداً واحداً على الأقل بكمية إرجاع موجبة.");
       return;
     }
     const clamped = chosen.map((r, idx) => {
-      const q = Math.min(Number(r.return_qty) || 0, Number(r.remaining_qty) || 0);
+      const q = Math.min(Number(r.return_qty) || 0, Number(r.returnable) || 0);
       return {
         _idx: idx,
         return_of_item: r.return_of_item,
@@ -228,6 +240,8 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         quantity: formatQuantity(String(q), "0"),
         unit_price: formatQuantity(r.unit_price, "0"),
         total: (q * (Number(r.unit_price) || 0)).toFixed(2),
+        U: r.U,
+        returnable: r.returnable,
       } as ReturnLine;
     });
     setLines(clamped);
@@ -261,6 +275,23 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   };
 
   const totalAmount = lines.reduce((s, l) => s + (Number(l.total) || 0), 0);
+
+  /** PRET-M6b: تقسيم سطر مرتجع الفاتورة — null للسطر الحرّ أو مسودّة قديمة بلا returnable. */
+  const splitForLine = (l: ReturnLine) =>
+    l.return_of_item != null && l.returnable != null
+      ? splitReturnQuantity({ quantity: l.quantity, U: l.U, returnable: l.returnable })
+      : null;
+
+  // معاينة التقسيم لسطور الفاتورة الأصلية وحدها (السطر الحرّ لا يدخل التقسيم).
+  const returnSplitSummary = useMemo(
+    () =>
+      summarizeReturnSplit(
+        lines
+          .filter((l) => l.return_of_item != null && l.returnable != null)
+          .map((l) => ({ quantity: l.quantity, U: l.U, returnable: l.returnable })),
+      ),
+    [lines],
+  );
 
   /* ISSUE #121: مسودّة محلية (IndexedDB، issue #118) — هذه الشاشة تُنشئ
    * مرجعاً جديداً دائماً (لا تحرير مرجعٍ قائم)، فـ`docId`/`isPosted`/
@@ -324,15 +355,30 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       setErr("اختر المورد.");
       return;
     }
+    // PRET-M6b: سطرٌ من الفاتورة الأصلية بكمية ≤ 0 لا يُرسل صامتاً — يُرفض بنصٍّ يسمّيه.
+    const invalidReturn = lines.find((l) => splitForLine(l)?.invalid);
+    if (invalidReturn) {
+      setErr(
+        `البند «${invalidReturn.product_name || `#${invalidReturn.return_of_item}`}»: ` +
+        "الكمية يجب أن تكون أكبر من صفر."
+      );
+      return;
+    }
+    // PRET-M6b: تجاوز القابل للإرجاع يمنع الحفظ — بالأرقام لا بفحص خادميٍّ متأخر.
+    const exceeding = lines.find((l) => splitForLine(l)?.exceeds);
+    if (exceeding) {
+      const split = splitForLine(exceeding)!;
+      setErr(
+        `البند «${exceeding.product_name || `#${exceeding.return_of_item}`}»: ` +
+        `الكمية (${formatQuantity(split.quantity)}) تتجاوز القابل للإرجاع ` +
+        `(${formatQuantity(exceeding.returnable)}).`
+      );
+      return;
+    }
     const payloadLines = lines
       .filter((l) => (l.return_of_item != null || Boolean(l.product_id)) && Number(l.quantity) > 0)
       .map((l) => {
-        const line: {
-          return_of_item?: number;
-          product?: number;
-          quantity: string;
-          unit_price: string;
-        } = {
+        const line: PurchaseReturnCreatePayload["lines"][number] = {
           quantity: l.quantity,
           unit_price: l.unit_price || "0",
         };
@@ -354,24 +400,21 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     setSaving(true);
     setErr(null);
     setMsg(null);
-    const tenantId = resolveTenantId();
     try {
-      // مرجع الشراء: يُخرج الكمية من المخزن (RETURN_OUT) ويُرحّل قيداً عكسياً
-      // (مدين ذمم المورد / دائن مخزون + ض.مدخلات) فيقلّ ما نَدين به للمورد.
-      const payload = {
+      // مرتجع الفاتورة ماليٌّ بلا حركة مخزون: غير المستلم تسويةٌ فقط، والمستلم
+      // يُخرَج بمرتجع إرسالية أو عند الترحيل وفق إعداد «الإخراج عند ترحيل مرتجع
+      // الفاتورة». الحفظ هنا مسودّة؛ القيد العكسي يُرحّل عند الترحيل.
+      const payload: PurchaseReturnCreatePayload = {
         original_invoice: originalInvoiceId || null,
-        supplier: supplierId,
+        supplier: Number(supplierId),
         return_date: returnDate,
         reason: reason || "",
         lines: payloadLines,
       };
-      const ret = await apiPostObject<{ invoice_number?: string }>(
-        "logistics/purchase-invoices/returns/", payload, { tenantId }
-      );
+      const ret = await purchaseInvoiceApi.createReturn(payload);
       const num = ret?.invoice_number ? ` رقم ${ret.invoice_number}` : "";
       setMsg(
-        `✓ تم حفظ مرتجع الشراء${num} كمسودة. افتحه من «فواتير الشراء» واضغط «ترحيل» ` +
-        "لإخراج الكمية وتخفيض ذمم المورد."
+        `✓ تم حفظ مرتجع الشراء${num} كمسودة. افتحه من «فواتير الشراء» واضغط «ترحيل» لتخفيض ذمم المورد.`
       );
       setLines([{ _idx: 0, product_id: "", product_name: "", quantity: "1", unit_price: "", total: "0" }]);
       setOriginalInvoiceId("");
@@ -404,7 +447,6 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   const getCell = (row: ReturnLine, key: string): string | number => {
     switch (key) {
       case "seq": return row._idx + 1;
-      case "quantity": return row.quantity;
       case "unit_price": return row.unit_price;
       case "total": return formatMoney(row.total);
       default: return "";
@@ -440,6 +482,31 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     )
   );
 
+  // PRET-M6b: خلية الكمية تتلوّن حين تتجاوز القابل للإرجاع أو تكون غير صالحة — قبل الحفظ لا بعده.
+  // مُعدِّل `!` لازم: قاعدة `.ktra-doc input` خارج الطبقات تغلب أدوات Tailwind العاديّة.
+  gridColumns[2].render = (row, rowIndex) => {
+    const split = splitForLine(row);
+    const hasError = Boolean(split?.exceeds || split?.invalid);
+    return (
+      <input
+        id={`ktra-grid-input-${rowIndex}-quantity`}
+        data-ktra-key="1"
+        inputMode="decimal"
+        value={row.quantity}
+        aria-invalid={hasError || undefined}
+        title={
+          split?.exceeds
+            ? `تتجاوز القابل للإرجاع (${formatQuantity(row.returnable)})`
+            : split?.invalid
+              ? "الكمية يجب أن تكون أكبر من صفر"
+              : undefined
+        }
+        className={hasError ? "text-[var(--ktra-danger)]! bg-[var(--ktra-danger-bg)]!" : undefined}
+        onChange={(e) => updateLine(rowIndex, { quantity: e.target.value })}
+      />
+    );
+  };
+
   gridColumns[5].render = (row) =>
     lines.length > 1 ? (
       <button type="button" className="ktra-iconbtn ktra-iconbtn--danger" onClick={() => removeLine(row._idx)}>
@@ -448,8 +515,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     ) : null;
 
   const gridOnChange = (rowIndex: number, key: string, value: string) => {
-    if (key === "quantity") updateLine(rowIndex, { quantity: value });
-    else if (key === "unit_price") updateLine(rowIndex, { unit_price: value });
+    if (key === "unit_price") updateLine(rowIndex, { unit_price: value });
   };
 
   const actions: KitToolbarAction[] = [
@@ -505,6 +571,25 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
             onAddRow={() => { setLines((prev) => [...prev, { _idx: prev.length, product_id: "", product_name: "", quantity: "1", unit_price: "", total: "0" }]); markTouched(); }}
             emptyHint="ابدأ إدخال البنود المرتجعة للمورد"
           />
+
+          {(returnSplitSummary.notReceived > 0 || returnSplitSummary.received > 0) && (
+            <div
+              className="mt-2 rounded border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)]"
+              data-testid="return-split-preview"
+            >
+              <div>
+                منها <b className="ktra-num">{formatQuantity(returnSplitSummary.notReceived)}</b> غير مستلم: تسوية فقط
+                {" · "}
+                منها <b className="ktra-num">{formatQuantity(returnSplitSummary.received)}</b> مستلم: يحتاج إخراجاً من المخزن
+              </div>
+              {returnSplitSummary.received > 0 && (
+                <div className="mt-1 text-[var(--color-text-muted)]">
+                  الكمية المستلمة تُخرَج من المخزن عند الترحيل وفق إعداد «الإخراج عند ترحيل مرتجع الفاتورة»،
+                  أو أنشئ مرتجع إرسالية أولاً.
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="ktra-total-row ktra-total-row--grand" style={{ marginTop: "8px", padding: "8px 12px" }}>
             <span>إجمالي المرجوع للمورد</span>
@@ -577,7 +662,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         <DocumentDraftBanners draft={draftApi} onApplyDraft={onRestoreDraft} onUndo={handleUndoDraft} isTouched={touched} />
       </KitDocumentShell>
 
-      {/* W6: منتقي بنود المرجع — اختَر البنود واضبط كمية الإرجاع (مقيّدة بالمتبقّي). */}
+      {/* W6 + PRET-M6b: منتقي بنود المرجع — Q/R/C/U وreturnable وسقف كمية الإرجاع. */}
       {pickerOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -585,7 +670,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         >
           <div
             dir="rtl"
-            className="bg-[var(--color-surface)] rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-hidden flex flex-col border border-[var(--color-border)]"
+            className="bg-[var(--color-surface)] rounded-xl shadow-2xl w-full max-w-4xl max-h-[85vh] overflow-hidden flex flex-col border border-[var(--color-border)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)]">
@@ -595,7 +680,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
               </button>
             </div>
             <div className="px-4 py-2 text-xs text-[var(--color-text-muted)]">
-              اختر البنود التي تريد إرجاعها وحدّد الكمية — لا يمكن تجاوز «المتبقّي القابل للإرجاع».
+              اختر البنود التي تريد إرجاعها وحدّد الكمية — لا يمكن تجاوز «القابل للإرجاع».
             </div>
             <div className="flex-1 overflow-y-auto px-2">
               {pickerLoading ? (
@@ -608,16 +693,19 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
                     <tr className="border-b border-[var(--color-border)]">
                       <th className="p-2 w-8"></th>
                       <th className="p-2">المنتج</th>
-                      <th className="p-2 text-center">المفوتر</th>
-                      <th className="p-2 text-center">المرتجع</th>
-                      <th className="p-2 text-center">المتبقّي</th>
+                      <th className="p-2 text-center">مفوتر</th>
+                      <th className="p-2 text-center">مستلم</th>
+                      <th className="p-2 text-center">مرتجع سابقاً</th>
+                      <th className="p-2 text-center">غير مستلم مفتوح</th>
+                      <th className="p-2 text-center">قابل للإرجاع</th>
                       <th className="p-2 text-center w-24">كمية الإرجاع</th>
                     </tr>
                   </thead>
                   <tbody>
                     {pickerRows.map((r, i) => {
-                      const remaining = Number(r.remaining_qty) || 0;
-                      const exhausted = remaining <= 0;
+                      const returnable = Number(r.returnable) || 0;
+                      const exhausted = returnable <= 0;
+                      const split = splitReturnQuantity({ quantity: r.return_qty, U: r.U, returnable: r.returnable });
                       return (
                         <tr key={r.return_of_item} className={`border-b border-[var(--color-border)] ${exhausted ? "opacity-50" : ""}`}>
                           <td className="p-2 text-center">
@@ -629,23 +717,30 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
                             />
                           </td>
                           <td className="p-2 font-medium text-[var(--color-text)]">{r.name}</td>
-                          <td className="p-2 text-center">{formatQuantity(r.invoiced_qty)}</td>
-                          <td className="p-2 text-center">{formatQuantity(r.returned_qty)}</td>
-                          <td className="p-2 text-center font-bold">{formatQuantity(r.remaining_qty)}</td>
+                          <td className="p-2 text-center">{formatQuantity(r.Q)}</td>
+                          <td className="p-2 text-center">{formatQuantity(r.R)}</td>
+                          <td className="p-2 text-center">{formatQuantity(r.C)}</td>
+                          <td className="p-2 text-center">{formatQuantity(r.U)}</td>
+                          <td className="p-2 text-center font-bold">{formatQuantity(r.returnable)}</td>
                           <td className="p-2 text-center">
                             <input
                               type="number"
                               className="ktra-input"
                               style={{ width: "80px", textAlign: "center" }}
                               min={0}
-                              max={remaining}
+                              max={returnable}
                               value={r.return_qty}
                               disabled={exhausted || !r.selected}
                               onChange={(e) => {
-                                const v = Math.max(0, Math.min(Number(e.target.value) || 0, remaining));
+                                const v = Math.max(0, Math.min(Number(e.target.value) || 0, returnable));
                                 setPickerField(i, { return_qty: String(v) });
                               }}
                             />
+                            {r.selected && split.quantity > 0 && (
+                              <div className="mt-0.5 text-[10px] leading-tight text-[var(--color-text-muted)]">
+                                منها {formatQuantity(split.notReceived)} غير مستلم · {formatQuantity(split.received)} مستلم
+                              </div>
+                            )}
                           </td>
                         </tr>
                       );

@@ -35,3 +35,5 @@ dist-ssr
 /e2e/payment-intent-shots/
 /e2e/pay-panel-shots/
 /e2e/receipt-remaining-shots/
+# PRET-M6b — لقطات محرّر مرتجع الفاتورة: تُولَّد محلياً، لا مصدر.
+/e2e/purchase-return-split-shots/

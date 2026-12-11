@@ -1,0 +1,98 @@
+/**
+ * PRET-M6b — تقسيم كمية مرتجع الفاتورة بين «غير مستلم» و«مستلم».
+ *
+ * نموذج الكميات لكل بند (docs/decisions/purchase_returns_split.md §3.2):
+ * Q مفوتر · R مستلم · C مرتجع سابقاً · U = max(0, Q − C − R) غير مستلم مفتوح،
+ * وreturnable = Q − C قابل للإرجاع. الكمية x ≤ returnable تنقسم إلى
+ * notReceived = min(x, U) «تسوية فقط بلا حركة مخزون» وreceived = x − notReceived
+ * «يحتاج إخراجاً من المخزن».
+ *
+ * دالّة نقيّة تُستهلَك من محرّر مرتجع الفاتورة
+ * (`frontend_v2/components/sales/PurchaseReturnEditor.tsx`) وحده؛ لا JSX ولا
+ * متصفح كي تُختبر بـ`node --test`.
+ */
+
+/** تقريب كل ناتج لأربع منازل — يقتل أخطاء float مثل 0.30000000000000004. */
+function round4(value: number): number {
+  const rounded = Math.round(value * 1e4) / 1e4;
+  return rounded === 0 ? 0 : rounded; // يمنع -0
+}
+
+/**
+ * نصّ Decimal (أو رقم) ← رقم مقرَّب لأربع منازل. غير المنتهي والفارغ وغير
+ * الرقمي ← 0. السالب يبقى سالباً — المتصل يقرّر رفضه.
+ */
+export function toQty(value: unknown): number {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === 'string' && value.trim() === '') return 0;
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return round4(n);
+}
+
+export interface ReturnSplitInput {
+  quantity: unknown;
+  U: unknown;
+  returnable: unknown;
+}
+
+export interface ReturnSplit {
+  quantity: number;
+  notReceived: number;
+  received: number;
+  exceeds: boolean;
+  invalid: boolean;
+}
+
+/**
+ * يقسم كمية الإرجاع: `notReceived = min(x, U)` و`received = x − notReceived`.
+ * `invalid` حين x ≤ 0 (والجزءان صفر). `exceeds` حين x > returnable — ويُحسب
+ * التقسيم على الكمية كما هي كي يرى المستخدم الزائد قبل رفض الحفظ. U مقصوصة
+ * إلى [0, returnable] قبل الحساب.
+ */
+export function splitReturnQuantity(input: ReturnSplitInput): ReturnSplit {
+  const quantity = toQty(input.quantity);
+  const returnable = Math.max(0, toQty(input.returnable));
+  const u = Math.min(Math.max(0, toQty(input.U)), returnable);
+
+  if (quantity <= 0) {
+    return { quantity, notReceived: 0, received: 0, exceeds: false, invalid: true };
+  }
+
+  const notReceived = round4(Math.min(quantity, u));
+  return {
+    quantity,
+    notReceived,
+    received: round4(quantity - notReceived),
+    exceeds: quantity > returnable,
+    invalid: false,
+  };
+}
+
+export interface ReturnSplitSummary {
+  notReceived: number;
+  received: number;
+  exceedingCount: number;
+  invalidCount: number;
+}
+
+/** مجموع صفوف المرتجع (بتقريب أربع منازل) مع عدّ المتجاوز وغير الصالح. */
+export function summarizeReturnSplit(rows: ReturnSplitInput[]): ReturnSplitSummary {
+  let notReceived = 0;
+  let received = 0;
+  let exceedingCount = 0;
+  let invalidCount = 0;
+  for (const row of rows) {
+    const split = splitReturnQuantity(row);
+    notReceived += split.notReceived;
+    received += split.received;
+    if (split.exceeds) exceedingCount += 1;
+    if (split.invalid) invalidCount += 1;
+  }
+  return {
+    notReceived: round4(notReceived),
+    received: round4(received),
+    exceedingCount,
+    invalidCount,
+  };
+}

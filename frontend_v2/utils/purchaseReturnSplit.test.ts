@@ -1,0 +1,135 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  splitReturnQuantity,
+  summarizeReturnSplit,
+  toQty,
+} from './purchaseReturnSplit.ts';
+
+// PRET-M6b: نموذج الكميات (Q مفوتر · R مستلم · C مرتجع سابقاً · U = Q − C − R).
+// المرتجع x ينقسم: notReceived = min(x, U) تسوية، وreceived = x − notReceived مستلم.
+
+test('toQty: نصوص Decimal وأرقام تُقرَّب لأربع منازل', () => {
+  assert.equal(toQty('2.5000'), 2.5);
+  assert.equal(toQty('1.23456'), 1.2346);
+  assert.equal(toQty(4), 4);
+  assert.equal(toQty('-2.5000'), -2.5, 'السالب يبقى سالباً — المتصل يقرّر');
+});
+
+test('toQty: غير المنتهي والفارغ وغير الرقمي صفر', () => {
+  assert.equal(toQty(''), 0);
+  assert.equal(toQty('   '), 0);
+  assert.equal(toQty('abc'), 0);
+  assert.equal(toQty(Number.NaN), 0);
+  assert.equal(toQty(Number.POSITIVE_INFINITY), 0);
+  assert.equal(toQty(Number.NEGATIVE_INFINITY), 0);
+  assert.equal(toQty(null), 0);
+  assert.equal(toQty(undefined), 0);
+});
+
+test('مثال المالك: Q=4 R=2 C=0 ⇒ U=2، وx=2 كلها غير مستلمة', () => {
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 2, U: 2, returnable: 4 }),
+    { quantity: 2, notReceived: 2, received: 0, exceeds: false, invalid: false },
+  );
+});
+
+test('x > U: الجزء الزائد مستلم', () => {
+  // Q=4 R=1 C=0 ⇒ U=3، x=3 ⇒ 3/0.
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 3, U: 3, returnable: 4 }),
+    { quantity: 3, notReceived: 3, received: 0, exceeds: false, invalid: false },
+  );
+  // Q=4 R=2 ⇒ U=2، x=3 ⇒ 2/1.
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 3, U: 2, returnable: 4 }),
+    { quantity: 3, notReceived: 2, received: 1, exceeds: false, invalid: false },
+  );
+});
+
+test('كل الكمية مستلمة (U=0): لا تسوية', () => {
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 2, U: 0, returnable: 4 }),
+    { quantity: 2, notReceived: 0, received: 2, exceeds: false, invalid: false },
+  );
+});
+
+test('x > returnable ⇒ exceeds، والتقسيم على الكمية كما هي', () => {
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 5, U: 2, returnable: 4 }),
+    { quantity: 5, notReceived: 2, received: 3, exceeds: true, invalid: false },
+  );
+  // x = returnable بالضبط ⇒ لا exceeds.
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 4, U: 2, returnable: 4 }),
+    { quantity: 4, notReceived: 2, received: 2, exceeds: false, invalid: false },
+  );
+});
+
+test('نصوص Decimal وأخطاء float لا تتسرّب', () => {
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: '2.5000', U: '0.5000', returnable: '4.0000' }),
+    { quantity: 2.5, notReceived: 0.5, received: 2, exceeds: false, invalid: false },
+  );
+  // 0.3 − 0.1 = 0.19999999999999998 في JavaScript — يجب أن تخرج 0.2.
+  assert.equal(
+    splitReturnQuantity({ quantity: '0.3000', U: '0.1000', returnable: '1.0000' }).received,
+    0.2,
+  );
+});
+
+test('مدخلات غير صالحة ⇒ invalid بجزئين صفر', () => {
+  for (const quantity of ['', 'abc', Number.NaN, Number.POSITIVE_INFINITY, null]) {
+    assert.deepEqual(
+      splitReturnQuantity({ quantity, U: 1, returnable: 4 }),
+      { quantity: 0, notReceived: 0, received: 0, exceeds: false, invalid: true },
+      String(quantity),
+    );
+  }
+  assert.equal(splitReturnQuantity({ quantity: 0, U: 1, returnable: 4 }).invalid, true);
+  assert.equal(splitReturnQuantity({ quantity: -3, U: 1, returnable: 4 }).invalid, true);
+});
+
+test('U سالب أو أكبر من returnable يُقصّ إلى [0, returnable]', () => {
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 2, U: -5, returnable: 4 }),
+    { quantity: 2, notReceived: 0, received: 2, exceeds: false, invalid: false },
+  );
+  // U=9 مقصوصة إلى 4: x=5 ⇒ 4/1 لا 5/0.
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 5, U: 9, returnable: 4 }),
+    { quantity: 5, notReceived: 4, received: 1, exceeds: true, invalid: false },
+  );
+});
+
+test('summarize: يجمع ويعدّ المتجاوز وغير الصالح بدقّة أربع منازل', () => {
+  const summary = summarizeReturnSplit([
+    { quantity: '0.1000', U: '1.0000', returnable: '1.0000' },
+    { quantity: '0.2000', U: '1.0000', returnable: '1.0000' },
+  ]);
+  assert.deepEqual(summary, {
+    notReceived: 0.3,
+    received: 0,
+    exceedingCount: 0,
+    invalidCount: 0,
+  });
+  // 0.1 + 0.2 = 0.30000000000000004 في JavaScript — يجب أن تخرج 0.3 بالضبط.
+  assert.equal(summary.notReceived, 0.3);
+});
+
+test('summarize: العدّادات والصفوف المتجاوزة وغير الصالحة', () => {
+  assert.deepEqual(
+    summarizeReturnSplit([
+      { quantity: '5.0000', U: '1.0000', returnable: '2.0000' },
+      { quantity: 0, U: 1, returnable: 1 },
+      { quantity: 2, U: 0, returnable: 2 },
+    ]),
+    { notReceived: 1, received: 6, exceedingCount: 1, invalidCount: 1 },
+  );
+  assert.deepEqual(summarizeReturnSplit([]), {
+    notReceived: 0,
+    received: 0,
+    exceedingCount: 0,
+    invalidCount: 0,
+  });
+});
