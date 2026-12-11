@@ -557,3 +557,6 @@
 | 2026-12-11 | M6b2 تصليح 1 | المنفّذ · DeepSeek V4.1 Flash max (جلسة ses_d9d57bc7bffe6by0rBmo4LJts1) | قراءة 2110 بلا إنشاء + اختباران رُئيا فاشلين أولاً (assert not True، 400≠200)؛ نصّ 5105 في الشريط المؤهَّل؛ لاحقة النجاح للمرسَل فقط | — | — |
 | 2026-12-11 | M6b2 مراجعة نهائية | مراجعان · Opus | كلاهما نظيف: Standards nits (اسم اختبار «بالدقّة نفسها» بأعداد صحيحة، القرار مكتوب مرّتين)، Spec nits (اختبار التصادم يفحص 200 وحده) — أُسقطت تجميلياً | — | — |
 | 2026-12-11 | M6b2 بوّابة وإيداع | المنسّق | pytest كاملاً 8860 passed و6 المعروفة البيئية فقط (25 د)، lint 3 kept، الهجرات لا تغيير، tsc 0، npm test 1473/1474 (shareDocTypes المعروف)، build OK، e2e 4 passed واللقطتان 05 و07 رُئيتا، sync_docs بلا فرق؛ commit d54b914f، hash 76bdcb0c، دُفع | — | — |
+| 2026-12-11 | SHARE-GRR تنفيذ | المنفّذ · DeepSeek V4.1 Flash max | `goods_return` في اتحاد ShareDocType بعد supplier_payment؛ shareDocTypes رُئي فاشلاً أولاً («ينقص… goods_return») ثم أخضر | — | — |
+| 2026-12-11 | SHARE-GRR مراجعة | مراجعان · Opus | كلاهما نظيف؛ nit تجميلي (ذكر M5f في صفّ CHANGELOG) أُسقط | — | — |
+| 2026-12-11 | SHARE-GRR بوّابة وإيداع | المنسّق | pytest كاملاً 8860 passed و6 المعروفة فقط (20 د)، lint 3 kept، tsc 0، npm test 1474/1474 fail 0 لأول مرة، build OK، check=0؛ commit 21217786، hash 5f30a9db، دُفع | — | — |
