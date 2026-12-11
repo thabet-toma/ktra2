@@ -201,6 +201,7 @@ class PurchaseInvoiceItemSerializer(serializers.ModelSerializer):
         model = PurchaseInvoiceItem
         fields = [
             'id', 'extensions', 'product', 'product_name', 'product_is_active', 'name',
+            'return_of_item',
             'quantity', 'received_quantity', 'remaining_quantity',
             'unit_price', 'total_price',
             'notes', 'hs_code',
@@ -213,8 +214,9 @@ class PurchaseInvoiceItemSerializer(serializers.ModelSerializer):
             'expense_account', 'expense_account_code', 'expense_account_name',
         ]
         # `id` قابلٌ للكتابة عمداً (انظر الحقل أعلاه): به تُطابَق البنود عند
-        # التعديل. الباقي مشتقٌّ على الخادم فلا يُكتب.
-        read_only_fields = ['received_quantity', 'remaining_quantity']
+        # التعديل. الباقي مشتقٌّ على الخادم فلا يُكتب. و`return_of_item` يكتبه
+        # `create_purchase_return` وحده؛ عرضُه للقراءة لا يفتح بابَ تبديل الأصل.
+        read_only_fields = ['received_quantity', 'remaining_quantity', 'return_of_item']
 
     def get_remaining_quantity(self, obj):
         return str(purchase_item_receipt_quantities(obj)[2])

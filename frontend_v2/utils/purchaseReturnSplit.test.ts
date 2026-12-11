@@ -2,9 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   purchaseReturnLabel,
+  returnReceivedPortion,
+  returnShipPromptNeeded,
   splitReturnQuantity,
   summarizeReturnSplit,
   toQty,
+  type ReturnGoodsOnPostSetting,
+  type ReturnShipPromptInput,
 } from './purchaseReturnSplit.ts';
 
 // PRET-M6b: نموذج الكميات (Q مفوتر · R مستلم · C مرتجع سابقاً · U = Q − C − R).
@@ -152,6 +156,105 @@ test('summarize: يجمع legacyOut بالدقّة نفسها', () => {
       { quantity: 2, U: 2, returnable: 4 },
     ]),
     { notReceived: 2, received: 0, legacyOut: 3, exceedingCount: 0, invalidCount: 0 },
+  );
+});
+
+/* PRET-M6d — Y: الجزء المستلم من كمية المرتجع الذي يلزمه إخراجٌ من المخزن. */
+
+const RETURNABLE = (overrides: Record<string, unknown> = {}) => ({
+  return_of_item: 501,
+  U: '2.0000',
+  returnable: '4.0000',
+  return_mode: 'invoice' as const,
+  ...overrides,
+});
+
+test('returnReceivedPortion: بند U=2 وكميته 3 ⇒ Y=1', () => {
+  assert.equal(
+    returnReceivedPortion([{ returnOfItem: 501, quantity: 3 }], [RETURNABLE()]),
+    1,
+  );
+});
+
+test('returnReceivedPortion: بندان لنفس البند الأصلي (2+1) وU=2 ⇒ 1 لا 0', () => {
+  assert.equal(
+    returnReceivedPortion(
+      [
+        { returnOfItem: 501, quantity: 2 },
+        { returnOfItem: '501', quantity: '1.0000' },
+      ],
+      [RETURNABLE()],
+    ),
+    1,
+  );
+});
+
+test('returnReceivedPortion: بند legacy لا يدخل في Y', () => {
+  assert.equal(
+    returnReceivedPortion(
+      [{ returnOfItem: 501, quantity: 3 }],
+      [RETURNABLE({ return_mode: 'legacy_combined' })],
+    ),
+    0,
+  );
+});
+
+test('returnReceivedPortion: بند بلا return_of_item لا يدخل في Y', () => {
+  assert.equal(
+    returnReceivedPortion([{ quantity: 3 }], [RETURNABLE()]),
+    0,
+  );
+  assert.equal(
+    returnReceivedPortion([{ returnOfItem: null, quantity: 3 }], [RETURNABLE()]),
+    0,
+  );
+});
+
+test('returnReceivedPortion: بند غائب عن returnable لا يدخل في Y', () => {
+  assert.equal(
+    returnReceivedPortion([{ returnOfItem: 999, quantity: 3 }], [RETURNABLE()]),
+    0,
+  );
+});
+
+test('returnReceivedPortion: الكميات العشرية بتقريب أربع منازل', () => {
+  assert.equal(
+    returnReceivedPortion(
+      [{ returnOfItem: 501, quantity: '0.5000' }],
+      [RETURNABLE({ U: '0.2500', returnable: '1.0000' })],
+    ),
+    0.25,
+  );
+});
+
+test('returnShipPromptNeeded: ask وY>0 ⇒ true، وكل شرطٍ يُسقطه وحده ⇒ false', () => {
+  const base: ReturnShipPromptInput = {
+    isReturn: true,
+    returnMode: 'invoice',
+    hasOriginal: true,
+    isPosted: false,
+    setting: 'ask',
+    receivedQty: 1,
+  };
+  assert.equal(returnShipPromptNeeded(base), true);
+  assert.equal(returnShipPromptNeeded({ ...base, isReturn: false }), false);
+  assert.equal(returnShipPromptNeeded({ ...base, returnMode: 'legacy_combined' }), false);
+  assert.equal(returnShipPromptNeeded({ ...base, returnMode: undefined }), false);
+  assert.equal(returnShipPromptNeeded({ ...base, hasOriginal: false }), false);
+  assert.equal(returnShipPromptNeeded({ ...base, isPosted: true }), false);
+  assert.equal(returnShipPromptNeeded({ ...base, setting: 'always' }), false);
+  assert.equal(returnShipPromptNeeded({ ...base, setting: 'never' }), false);
+  assert.equal(returnShipPromptNeeded({ ...base, receivedQty: 0 }), false);
+  assert.equal(returnShipPromptNeeded({ ...base, receivedQty: '0.0000' }), false);
+  // الإعداد غائب من ردٍّ ناجح = ask (افتراضي الخادم). null وحدها «تعذّر الجلب» فلا سؤال.
+  assert.equal(returnShipPromptNeeded({ ...base, setting: undefined }), true);
+  assert.equal(returnShipPromptNeeded({ ...base, setting: null }), false);
+  // المسار الحقيقي: المستدعي يمرّر `return_goods_on_post` الخام بلا تحويل، فردٌّ
+  // ناجح بلا الحقل يصل `undefined` — والافتراض «ask» تملكه هذه الدالّة وحدها.
+  const settingsWithoutField: { return_goods_on_post?: ReturnGoodsOnPostSetting } = {};
+  assert.equal(
+    returnShipPromptNeeded({ ...base, setting: settingsWithoutField.return_goods_on_post }),
+    true,
   );
 });
 

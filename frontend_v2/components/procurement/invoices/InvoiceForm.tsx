@@ -96,6 +96,10 @@ import {
 import { AttachmentsSection } from "@/components/forms/shared/AttachmentsSection";
 import { PurchaseInvoiceAccountingPanel } from "./PurchaseInvoiceAccountingPanel";
 import { askReceiveOnPost, receiveOnPostApplies } from "./receiveOnPostPrompt";
+import {
+  resolveReturnShipOnPost,
+  type ReturnGoodsOnPostSetting,
+} from "./returnOnPostPrompt";
 import { ReceiveGoodsModal } from "./ReceiveGoodsModal";
 import {
   DocumentPaymentPanel,
@@ -326,9 +330,19 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
   /* T-RECVOPT: الإعداد العام هو **افتراضُ** مربّع «استلام مع الترحيل» لا حاكمه.
      يبقى `true` حال تعذّر قراءة الإعدادات — وهو افتراضي الخادم نفسه. */
   const [receiveOnPostDefault, setReceiveOnPostDefault] = useState(true);
+  /* PRET-M6d: وعد إعداد إخراج بضاعة مرتجع الفاتورة — القيمة الخام (`undefined`
+     إن غاب الحقل من ردٍّ ناجح)، و`null` عند فشل الجلب؛ لا يرفض أبداً. الترحيل
+     ينتظره بدل قراءة حالة، فضغطةٌ قبل وصول الإعدادات لا تُرحِّل بلا سؤال. */
+  const returnGoodsOnPostRef =
+    useRef<Promise<ReturnGoodsOnPostSetting | null | undefined> | null>(null);
   useEffect(() => {
     let cancelled = false;
-    purchaseInvoiceApi.getSettings()
+    const settingsRequest = purchaseInvoiceApi.getSettings();
+    returnGoodsOnPostRef.current = settingsRequest.then(
+      (s) => s.return_goods_on_post,
+      () => null,
+    );
+    settingsRequest
       .then((s) => {
         if (cancelled) return;
         setSerialMode(s.serial_entry_mode || "off");
@@ -1033,12 +1047,50 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
     const answer = await askReceiveChoice();
     if (answer === null) return false;
     const receiveChoice = answer;
+
+    /* PRET-M6d: مرتجع الفاتورة يسأل عن إخراج Y من المخزن عند الترحيل — نفس
+       دالّة القرار التي تستعملها لوحة المحاسبة، لا نسخة ثانية. الخادم يرحّل
+       البنود **المحفوظة** لا ما في النموذج (قد يحمل تعديلاً غير محفوظ)، فكل
+       مدخلات القرار من الفاتورة المحفوظة كما في اللوحة. */
+    let shipChoice: boolean | undefined;
+    if (formData.isReturn) {
+      let saved: PurchaseInvoiceDto | null = null;
+      try {
+        saved = await purchaseInvoiceApi.get(Number(targetId));
+      } catch (error) {
+        console.warn(
+          "[purchase-return] تعذّر جلب المرتجع المحفوظ — يُرحَّل بلا ship_goods_on_post",
+          error,
+        );
+      }
+      if (saved) {
+        const decision = await resolveReturnShipOnPost({
+          confirm,
+          invoice: {
+            isReturn: true,
+            returnMode: saved.return_mode,
+            originalInvoiceId: saved.original_invoice,
+            isPosted: Boolean(saved.is_posted),
+            shipGoodsOnPost: saved.ship_goods_on_post,
+            items: (saved.items || []).map((item) => ({
+              returnOfItem: item.return_of_item,
+              quantity: item.quantity,
+            })),
+          },
+          setting: await returnGoodsOnPostRef.current,
+        });
+        if (decision.cancelled) return false;
+        shipChoice = decision.shipGoodsOnPost;
+      }
+    }
+
     setAccErr(null);
     setAccMsg(null);
     setPosting(true);
     try {
       const res = await purchaseInvoiceApi.postToAccounting(
-        Number(targetId), receiveChoice,
+        Number(targetId),
+        { receiveOnPost: receiveChoice, shipGoodsOnPost: shipChoice },
       );
       setAccMsg(res.message || `تم الترحيل — قيد محاسبي #${res.journal_id}`);
       setViewMode(true);

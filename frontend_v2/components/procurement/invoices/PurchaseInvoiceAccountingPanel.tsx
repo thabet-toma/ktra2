@@ -7,7 +7,7 @@
  *  - معاينة القيد المحاسبي قبل الترحيل
  *  - زر ترحيل يستدعي post-to-accounting الآمن (مع تحقق توازن)
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
   Trash2,
@@ -31,6 +31,10 @@ import type {
 } from "@/types/purchaseInvoice";
 import { ReceiveGoodsModal } from "./ReceiveGoodsModal";
 import { askReceiveOnPost, receiveOnPostApplies } from "./receiveOnPostPrompt";
+import {
+  resolveReturnShipOnPost,
+  type ReturnGoodsOnPostSetting,
+} from "./returnOnPostPrompt";
 import { useConfirm } from "@/contexts/ConfirmContext";
 import { AccountTreeField } from "@/components/accounting/AccountTreePicker";
 import type { AccountPurpose } from "@/utils/accountTree";
@@ -85,9 +89,20 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
   /* T-RECVOPT: الإعداد العام افتراضُ مربّع «استلام مع الترحيل» لا حاكمه.
      يبقى `true` حال تعذّر القراءة — وهو افتراضي الخادم نفسه. */
   const [receiveOnPostDefault, setReceiveOnPostDefault] = useState(true);
+  /* PRET-M6d: وعد إعداد إخراج بضاعة المرتجع. اللوحة تجلب الإعدادات بنفسها أصلاً،
+     فقراءته من النداء نفسه أبسط من تمرير prop من الأب وتبقيها مستقلة عند فتحها.
+     يحلّ إلى القيمة الخام (`undefined` إن غاب الحقل)، و`null` عند الفشل؛ لا يرفض
+     أبداً، والترحيل ينتظره فلا يُرحِّل بلا سؤال قبل وصول الإعدادات. */
+  const returnGoodsOnPostRef =
+    useRef<Promise<ReturnGoodsOnPostSetting | null | undefined> | null>(null);
   useEffect(() => {
     let cancelled = false;
-    purchaseInvoiceApi.getSettings()
+    const settingsRequest = purchaseInvoiceApi.getSettings();
+    returnGoodsOnPostRef.current = settingsRequest.then(
+      (s) => s.return_goods_on_post,
+      () => null,
+    );
+    settingsRequest
       .then((s) => { if (!cancelled) setReceiveOnPostDefault(s.receive_on_post !== false); })
       .catch(() => { /* بلا إعدادات: يبقى الافتراضي — الشاشة كما كانت */ });
     return () => { cancelled = true; };
@@ -202,8 +217,8 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
   // ─── ترحيل ──────────────────────────────────────────────────────────────
   const post = async () => {
     if (!invoice) return;
+    const opts: { receiveOnPost?: boolean; shipGoodsOnPost?: boolean } = {};
     // T-RECVOPT: نفس سؤال شريط أدوات المحرّر ونفس شرطه — مصدرٌ واحد.
-    let receiveChoice: boolean | undefined;
     if (receiveOnPostApplies({
       isReturn: Boolean(invoice.is_return),
       receiptStatus: invoice.receipt_status,
@@ -213,7 +228,27 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
         confirmDialog, receiveOnPostDefault,
       );
       if (answer === null) return;
-      receiveChoice = answer;
+      opts.receiveOnPost = answer;
+    }
+    // PRET-M6d: مرتجع الفاتورة — نفس دالّة القرار التي يستعملها شريط المحرّر.
+    if (invoice.is_return) {
+      const decision = await resolveReturnShipOnPost({
+        confirm: confirmDialog,
+        invoice: {
+          isReturn: true,
+          returnMode: invoice.return_mode,
+          originalInvoiceId: invoice.original_invoice,
+          isPosted: Boolean(invoice.is_posted),
+          shipGoodsOnPost: invoice.ship_goods_on_post,
+          items: (invoice.items || []).map((item) => ({
+            returnOfItem: item.return_of_item,
+            quantity: item.quantity,
+          })),
+        },
+        setting: await returnGoodsOnPostRef.current,
+      });
+      if (decision.cancelled) return;
+      opts.shipGoodsOnPost = decision.shipGoodsOnPost;
     }
     setPosting(true);
     setError(null);
@@ -222,7 +257,7 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
       // حفظ تلقائي قبل الترحيل لضمان تزامن البيانات
       await saveAccountingFields();
       const result = await purchaseInvoiceApi.postToAccounting(
-        invoiceId, receiveChoice,
+        invoiceId, opts,
       );
       setSuccess(
         `✅ تم الترحيل بنجاح — رقم القيد: ${result.journal_id}`
@@ -693,8 +728,13 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* معاينة القيد */}
-        {preview && (
+        {/* معاينة القيد — لا تُعرض للمرتجع: اتجاهها اتجاه شراء معاكس، والقيد
+            الفعلي يُحسب عند الترحيل ويُرى في دفتر اليومية. */}
+        {invoice.is_return ? (
+          <div className="rounded-lg border ktra-border-soft dark:ktra-border-soft ktra-bg-panel dark:ktra-bg-panel/50 p-4 text-sm ktra-text-soft">
+            قيد المرتجع يُحسب عند الترحيل ويظهر في دفتر اليومية.
+          </div>
+        ) : preview && (
           <div className="rounded-lg border ktra-border-soft dark:ktra-border-soft ktra-bg-panel dark:ktra-bg-panel/50 overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2 ktra-bg-panel dark:ktra-bg-panel text-xs font-semibold ktra-text-ink dark:ktra-text-soft">
               <span>معاينة القيد المحاسبي</span>
@@ -761,10 +801,10 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
             </button>
             <button
               onClick={post}
-              disabled={posting || !preview?.isBalanced}
+              disabled={posting || (!invoice.is_return && !preview?.isBalanced)}
               className="flex items-center gap-2 px-5 py-2 ktra-bg-panel hover:ktra-bg-panel disabled:ktra-bg-panel disabled:cursor-not-allowed text-white rounded-lg font-medium"
               title={
-                !preview?.isBalanced
+                !invoice.is_return && !preview?.isBalanced
                   ? "القيد غير متوازن — لا يمكن الترحيل"
                   : "ترحيل القيد إلى دفتر اليومية"
               }

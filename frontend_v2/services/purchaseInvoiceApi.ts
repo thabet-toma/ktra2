@@ -7,6 +7,7 @@ import { resolveTenantId } from "../utils/tenantContext";
 import { apiFetch } from "./restApi";
 import { humanizeDrfError, extractDrfFieldErrors } from "../utils/drfError";
 import type { AccrualKind, AllocatableDoc } from "../utils/voucherAllocation";
+import type { ReturnGoodsOnPostSetting } from "../utils/purchaseReturnSplit";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
 const BASE = `${API_BASE}/logistics/purchase-invoices`;
@@ -23,6 +24,8 @@ export interface PurchaseSettingsDto {
   /** ISSUE #117: تفعيل خطوة «أمر الشراء» بين عرض السعر والفاتورة (افتراضياً معطّلة). */
   use_purchase_orders: boolean;
   receive_on_post: boolean;
+  /** PRET-M6d: خيار إخراج البضاعة المستلمة عند ترحيل مرتجع الفاتورة (مرآة receive_on_post). */
+  return_goods_on_post?: ReturnGoodsOnPostSetting;
   /** تسمية مستند الاستلام المرتبط بفاتورة (يحرّرها المستخدم). */
   receipt_doc_label: string;
   /** تسمية المستند بلا فاتورة مرتبطة. */
@@ -212,7 +215,8 @@ export interface PurchaseReturnableLineDto {
   return_mode: "invoice" | "legacy_combined";
 }
 
-/** PRET-M6b: جسم `POST purchase-invoices/returns/` (بلا `ship_goods_on_post` — ذلك M6d). */
+/** PRET-M6b: جسم `POST purchase-invoices/returns/` — بلا `ship_goods_on_post`:
+ *  ذلك يُسأل عند **الترحيل** (M6d) لا عند الإنشاء، مرآة `receive_on_post`. */
 export interface PurchaseReturnCreatePayload {
   original_invoice: number | null;
   supplier: number;
@@ -313,17 +317,22 @@ export const purchaseInvoiceApi = {
   /**
    * T-RECVOPT: `receiveOnPost` خيارُ هذه الفاتورة وحدها. إغفاله ⇒ يحكم الإعداد
    * العام للشركة كما كان (فالنداءات القديمة تبقى على سلوكها حرفياً).
+   *
+   * PRET-M6d: `shipGoodsOnPost` خيار مرتجع الفاتورة عند الترحيل — يُرسَل
+   * `ship_goods_on_post` فقط حين يعطيه المستخدم قيمة؛ والجسم `{}` حين لا خيارات،
+   * فيبقى الخادم المرجع النهائي.
    */
   postToAccounting: async (
     id: number,
-    receiveOnPost?: boolean
+    opts?: { receiveOnPost?: boolean; shipGoodsOnPost?: boolean },
   ): Promise<{ journal_id: number; message: string }> => {
+    const body: Record<string, boolean> = {};
+    if (opts?.receiveOnPost !== undefined) body.receive_on_post = opts.receiveOnPost;
+    if (opts?.shipGoodsOnPost !== undefined) body.ship_goods_on_post = opts.shipGoodsOnPost;
     const res = await safeFetch(`${BASE}/${id}/post-to-accounting/`, {
       method: "POST",
       headers: headers(),
-      body: JSON.stringify(
-        receiveOnPost === undefined ? {} : { receive_on_post: receiveOnPost }
-      ),
+      body: JSON.stringify(body),
     });
     await handle(res, "postToAccounting");
     return res.json();

@@ -11,8 +11,10 @@
  * لا يُقسَّم أصلاً — الكمية كلها `legacyOut` وتخرج من المخزن عند الترحيل.
  *
  * دالّة نقيّة تُستهلَك من محرّر مرتجع الفاتورة
- * (`frontend_v2/components/sales/PurchaseReturnEditor.tsx`) وحده؛ لا JSX ولا
- * متصفح كي تُختبر بـ`node --test`.
+ * (`frontend_v2/components/sales/PurchaseReturnEditor.tsx`) ومن قرار الترحيل
+ * (`frontend_v2/components/procurement/invoices/returnOnPostPrompt.tsx`) ومن
+ * شارة النوع في `frontend_v2/components/procurement/invoices/InvoiceList.tsx`؛
+ * لا JSX ولا متصفح كي تُختبر بـ`node --test`.
  */
 
 export type ReturnMode = "invoice" | "legacy_combined";
@@ -91,6 +93,95 @@ export function splitReturnQuantity(input: ReturnSplitInput): ReturnSplit {
     exceeds,
     invalid: false,
   };
+}
+
+/* ─── PRET-M6d: سؤال «إخراج البضاعة المستلمة عند الترحيل» ─────────────────── */
+
+/** `PurchaseSettings.return_goods_on_post` — تعريفٌ واحد للخدمة والشاشة. */
+export type ReturnGoodsOnPostSetting = 'ask' | 'always' | 'never';
+
+/** سطر مرتجع الفاتورة كما تصل به الشاشة (المحوّل يسمّيه `returnOfItem`). */
+export interface ReturnShipLine {
+  returnOfItem?: number | string | null;
+  quantity: unknown;
+}
+
+/** ما يعيده `returnable-lines/` عن بندٍ أصلي — شكلٌ محلي لا استيراد من `services/`. */
+export interface ReturnableLineForShip {
+  return_of_item: number | string;
+  U: unknown;
+  returnable: unknown;
+  return_mode?: ReturnMode | null;
+}
+
+/**
+ * Y: مجموع الجزء المستلم من كميات المرتجع — أي ما يلزمه إخراجٌ من المخزن عند
+ * الترحيل (docs/decisions/purchase_returns_split.md §3.2). تُجمع كميات البنود
+ * المتكرّرة لنفس `return_of_item` **قبل** التقسيم على U ذلك البند، فبندان
+ * (2+1) وU=2 يعطيان Y=1 لا 0. بندٌ بلا `return_of_item`، أو غائبٌ عن
+ * `returnable`، أو `return_mode='legacy_combined'` لا يدخل في Y.
+ */
+export function returnReceivedPortion(
+  returnLines: ReturnShipLine[],
+  returnable: ReturnableLineForShip[],
+): number {
+  const byItem = new Map<string, ReturnableLineForShip>();
+  for (const row of returnable) {
+    byItem.set(String(row.return_of_item), row);
+  }
+
+  const totals = new Map<string, { row: ReturnableLineForShip; quantity: number }>();
+  for (const line of returnLines) {
+    const rawKey = line.returnOfItem;
+    if (rawKey === null || rawKey === undefined || String(rawKey).trim() === '') continue;
+    const key = String(rawKey);
+    const row = byItem.get(key);
+    if (!row) continue;
+    const current = totals.get(key);
+    totals.set(key, {
+      row,
+      quantity: round4((current?.quantity ?? 0) + toQty(line.quantity)),
+    });
+  }
+
+  let received = 0;
+  for (const { row, quantity } of totals.values()) {
+    const split = splitReturnQuantity({
+      quantity,
+      U: row.U,
+      returnable: row.returnable,
+      returnMode: row.return_mode ?? undefined,
+    });
+    received += split.received;
+  }
+  return round4(received);
+}
+
+export interface ReturnShipPromptInput {
+  isReturn: boolean;
+  returnMode?: ReturnMode | null;
+  /** هل للمرتجع فاتورة أصلية؟ (الحرّ يُخرج دائماً بلا سؤال). */
+  hasOriginal: boolean;
+  isPosted?: boolean;
+  /**
+   * `PurchaseSettings.return_goods_on_post`: غيابه (undefined) من ردٍّ ناجح =
+   * «ask» افتراض الخادم. `null` وحدها تعني «تعذّر جلب الإعداد» فلا سؤال.
+   */
+  setting?: ReturnGoodsOnPostSetting | null;
+  receivedQty: unknown;
+}
+
+/**
+ * هل يُسأل المستخدم عن إخراج Y؟ الشرط المجموع من التذكرة: مرتجع فاتورة
+ * (`invoice`) له أصل، غير مرحّل، والإعداد «ask» (أو غائب)، وY > 0.
+ */
+export function returnShipPromptNeeded(input: ReturnShipPromptInput): boolean {
+  return Boolean(input.isReturn)
+    && input.returnMode === 'invoice'
+    && Boolean(input.hasOriginal)
+    && !input.isPosted
+    && (input.setting === 'ask' || input.setting === undefined)
+    && toQty(input.receivedQty) > 0;
 }
 
 export interface ReturnSplitSummary {

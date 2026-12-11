@@ -84,6 +84,8 @@ export interface InvoiceItem {
     receivedQuantity?: number;
     /** T-RECVIS: الباقي = الكمية − المستلَم، محسوباً على الخادم لا هنا. */
     remainingQuantity?: number;
+    /** PRET-M6d: البند الأصلي لسطر المرتجع — به تُربط كمية الإرجاع بـU بندها. */
+    returnOfItem?: number;
     unitPrice: number;
     totalPrice: number;
     modelNumber?: string;

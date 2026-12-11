@@ -30,6 +30,8 @@ export function mapPurchaseInvoiceDtoToInvoice(dto: PurchaseInvoiceDto): Invoice
       // الأرقام في الحمولة ولا تصل الشاشة أبداً.
       receivedQuantity: Number(item.received_quantity ?? 0),
       remainingQuantity: Number(item.remaining_quantity ?? 0),
+      // PRET-M6d: ربط سطر المرتجع ببنده الأصلي — به تُحسب Y عند الترحيل.
+      returnOfItem: item.return_of_item != null ? Number(item.return_of_item) : undefined,
       unitPrice: Number(item.unit_price),
       totalPrice: Number(item.total_price),
       hsCodePrimary: item.hs_code || undefined,
