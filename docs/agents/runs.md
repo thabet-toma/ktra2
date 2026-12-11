@@ -560,3 +560,8 @@
 | 2026-12-11 | SHARE-GRR تنفيذ | المنفّذ · DeepSeek V4.1 Flash max | `goods_return` في اتحاد ShareDocType بعد supplier_payment؛ shareDocTypes رُئي فاشلاً أولاً («ينقص… goods_return») ثم أخضر | — | — |
 | 2026-12-11 | SHARE-GRR مراجعة | مراجعان · Opus | كلاهما نظيف؛ nit تجميلي (ذكر M5f في صفّ CHANGELOG) أُسقط | — | — |
 | 2026-12-11 | SHARE-GRR بوّابة وإيداع | المنسّق | pytest كاملاً 8860 passed و6 المعروفة فقط (20 د)، lint 3 kept، tsc 0، npm test 1474/1474 fail 0 لأول مرة، build OK، check=0؛ commit 21217786، hash 5f30a9db، دُفع | — | — |
+| 2026-12-11 | M6c تنفيذ | المنفّذ · DeepSeek V4.1 Flash max | زرّ «مرتجع فاتورة» على الفاتورة المرحّلة بدالّة صلاحية خالصة (purchaseReturnSplit)، حارس canView، رابط عميق ?invoice= يجلب الفاتورة الغائبة، return_mode في الأنواع والمحوّلين، شارة القائمة، ونصّ الشريط حسب الوضع؛ e2e جديد | — | — |
+| 2026-12-11 | M6c مراجعة | مراجعان · Opus | Spec وStandards: load() يمحو خيار الرابط العميق (should-fix)، وحارس المسودّة اليتيمة يحجبها بعد رابطٍ عميق (should-fix)؛ nit نصّ الشريط الحرّ للـbacklog؛ ملفات الجذر الشاردة تُعالج بالـstaging الصريح | — | — |
+| 2026-12-11 | M6c تصليح 1 | المنفّذ · DeepSeek V4.1 Flash max | جولة أولى على الملاحظات؛ بقي سباق load والحارس اليتيم | — | — |
+| 2026-12-11 | M6c تصليح 2 | المنفّذ · Sonnet 5.5 high | deepLinkOptionRef يُبقي الخيار بعد load، وفصل applyDraft عن onRestoreDraft فلا يُحجب «فتح» اليتيمة؛ اختباران e2e رُئيا فاشلين أولاً؛ نحو 382 ث، 21 أداة | — | — |
+| 2026-12-11 | M6c بوّابة وإيداع | المنسّق | pytest كاملاً 8860 passed و6 المعروفة فقط، lint 3 kept، tsc 0، npm test 1476/1476، build OK، e2e الثلاثة 17 passed بلا إعادة، لقطة 08 رُئيت، check=0؛ commit 6e319adf، hash efd6b1ba، دُفع | — | — |
