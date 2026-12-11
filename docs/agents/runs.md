@@ -543,3 +543,8 @@
 | 2026-12-10 | M5h تصليح 1 | المنفّذ · opencode-go/deepseek-v4.1-flash max | الملاحظات العشر مطبّقة، 4 ملفات وثائق فقط | — | — |
 | 2026-12-11 | M5h بوّابة+إيداع | المنسّق | 8838 passed، 9 failed = 6 المعروفة + 3 TodayApiTest تمرّ منفردةً (12 passed، توقيت بوّابة 3 ساعات)؛ lint 3 kept؛ 6f4d9bb0 + hash 1a7e2f4f؛ دُفع | 3 س | — |
 | 2026-12-11 | M6a تنفيذ (PRET-M6a-BACKEND-CONTRACT) | المنفّذ · opencode-go/deepseek-v4.1-flash max | أُرسل | — | — |
+| 2026-12-11 | M6a مراجعة+تصليح 1 | مراجعان · Opus ثم المنفّذ · opencode-go/deepseek-v4.1-flash max | ملاحظات المراجعة الأولى طُبّقت (SP/brief-m6a-fix1.txt)؛ المراجعتان النهائيتان بلا مانع، nits إلى الـbacklog (حالة استلام بلا فاتورة، 400 على ترحيل مسودة GRR في M6e) | — | — |
+| 2026-12-11 | M6a بوّابة+إيداع | المنسّق | 8853 passed، 6 failed = المعروفة فقط (27 دقيقة)؛ lint 3/0؛ الهجرات No changes؛ أُودع `a9743df2` وhash `8467b495` ودُفع | — | — |
+| 2026-12-11 | M6b تنفيذ (PRET-M6b-RETURN-EDITOR) | المنفّذ · opencode-go/deepseek-v4.1-flash max | purchaseReturnSplit.ts+11 اختباراً، createReturn، المنتقي بخمسة أعمدة، معاينة التقسيم ومنع التجاوز؛ tsc 0، npm test 1469/1470 (shareDocTypes قائم قبله)، build OK | — | — |
+| 2026-12-11 | M6b مراجعة 1 | مراجعان · Opus | Standards: تعليقات ورسالة نجاح تصف إخراج المخزون المستبدل + 4 nits؛ Spec: «فوق الشبكة» خطأ في frontend.md + 3 nits؛ بلا عوائق | — | — |
+| 2026-12-11 | M6b تصليح 1 | المنفّذ · opencode-go/deepseek-v4.1-flash max | 7 ملاحظات + e2e بصري بـAPI وهمي (MySQL المحلي متوقّف) — أُرسل | — | — |
