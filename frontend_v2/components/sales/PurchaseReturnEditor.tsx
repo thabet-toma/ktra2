@@ -18,7 +18,7 @@ import { purchaseInvoiceApi, type PurchaseReturnCreatePayload } from "../../serv
 import { formatMoney, formatQuantity } from "../../utils/formatNumber";
 import { formatTimeValue } from "../../utils/formatDate";
 import { resolveTenantId } from "../../utils/tenantContext";
-import { splitReturnQuantity, summarizeReturnSplit } from "../../utils/purchaseReturnSplit";
+import { splitReturnQuantity, summarizeReturnSplit, type ReturnMode } from "../../utils/purchaseReturnSplit";
 import {
   KitDocumentShell,
   KitGrid,
@@ -72,6 +72,8 @@ interface ReturnLine {
   /** PRET-M6b: U غير المستلم المفتوح وreturnable من الفاتورة الأصلية — يغذّيان معاينة التقسيم. */
   U?: string;
   returnable?: string;
+  /** PRET-M6b2: اختياري — السطر الحرّ والمسودّة المحلية القديمة بلا وضعٍ من الخادم. */
+  return_mode?: ReturnMode;
 }
 
 // PRET-M6b: صف في منتقي بنود المرجع — Q مفوتر · R مستلم · C مرتجع سابقاً ·
@@ -86,6 +88,7 @@ interface PickerRow {
   C: string;
   U: string;
   returnable: string;
+  return_mode: ReturnMode;
   selected: boolean;
   return_qty: string;
 }
@@ -115,7 +118,8 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   const [msg, setMsg] = useState<string | null>(null);
 
   const [originalInvoiceId, setOriginalInvoiceId] = useState<number | "">("");
-  // الدولية تُعكس بنسبة قيدها في الخادم (`_international_return_split`) — تنبيهٌ قبل الحفظ.
+  // الدولية: المؤهَّلة (2110 + حصص مورّد) مرتجع فاتورة مالي بلا حركة مخزون، وغير المؤهَّلة
+  // تُعكس بنسبة قيدها بالمسار القديم (`_international_return_split`) — الشريط يوضّح أيّهما.
   const isInternationalOriginal = useMemo(
     () => originalInvoices.find((i) => i.id === originalInvoiceId)?.invoice_type === "international",
     [originalInvoices, originalInvoiceId],
@@ -198,6 +202,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         C: l.C,
         U: l.U,
         returnable: l.returnable,
+        return_mode: l.return_mode,
         // البنود التي لم يبقَ منها شيء تبدأ غير مختارة ومعطّلة.
         selected: Number(l.returnable) > 0,
         return_qty: formatQuantity(l.returnable, "0"),
@@ -242,6 +247,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         total: (q * (Number(r.unit_price) || 0)).toFixed(2),
         U: r.U,
         returnable: r.returnable,
+        return_mode: r.return_mode,
       } as ReturnLine;
     });
     setLines(clamped);
@@ -279,7 +285,12 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   /** PRET-M6b: تقسيم سطر مرتجع الفاتورة — null للسطر الحرّ أو مسودّة قديمة بلا returnable. */
   const splitForLine = (l: ReturnLine) =>
     l.return_of_item != null && l.returnable != null
-      ? splitReturnQuantity({ quantity: l.quantity, U: l.U, returnable: l.returnable })
+      ? splitReturnQuantity({
+          quantity: l.quantity,
+          U: l.U,
+          returnable: l.returnable,
+          returnMode: l.return_mode,
+        })
       : null;
 
   // معاينة التقسيم لسطور الفاتورة الأصلية وحدها (السطر الحرّ لا يدخل التقسيم).
@@ -288,10 +299,21 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       summarizeReturnSplit(
         lines
           .filter((l) => l.return_of_item != null && l.returnable != null)
-          .map((l) => ({ quantity: l.quantity, U: l.U, returnable: l.returnable })),
+          .map((l) => ({
+            quantity: l.quantity,
+            U: l.U,
+            returnable: l.returnable,
+            returnMode: l.return_mode,
+          })),
       ),
     [lines],
   );
+
+  // PRET-M6b2: سطورٌ مختارة فعلاً ووضعها من الخادم — الشريط الدولي يتبعها لا نوع الأصل وحده.
+  const pickedLines = lines.filter((l) => l.return_of_item != null);
+  const hasLegacyPickedLines = pickedLines.some((l) => l.return_mode === "legacy_combined");
+  const hasInvoicePickedLines = pickedLines.some((l) => l.return_mode === "invoice");
+  const legacyOutTotal = returnSplitSummary.legacyOut ?? 0;
 
   /* ISSUE #121: مسودّة محلية (IndexedDB، issue #118) — هذه الشاشة تُنشئ
    * مرجعاً جديداً دائماً (لا تحرير مرجعٍ قائم)، فـ`docId`/`isPosted`/
@@ -375,35 +397,38 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       );
       return;
     }
-    const payloadLines = lines
-      .filter((l) => (l.return_of_item != null || Boolean(l.product_id)) && Number(l.quantity) > 0)
-      .map((l) => {
-        const line: PurchaseReturnCreatePayload["lines"][number] = {
-          quantity: l.quantity,
-          unit_price: l.unit_price || "0",
-        };
-        if (l.return_of_item != null) {
-          line.return_of_item = l.return_of_item;
+    const sendable = lines.filter(
+      (l) => (l.return_of_item != null || Boolean(l.product_id)) && Number(l.quantity) > 0,
+    );
+    const payloadLines = sendable.map((l) => {
+      const line: PurchaseReturnCreatePayload["lines"][number] = {
+        quantity: l.quantity,
+        unit_price: l.unit_price || "0",
+      };
+      if (l.return_of_item != null) {
+        line.return_of_item = l.return_of_item;
+      }
+      if (l.product_id) {
+        const pid = Number(l.product_id);
+        if (Number.isFinite(pid) && pid > 0) {
+          line.product = pid;
         }
-        if (l.product_id) {
-          const pid = Number(l.product_id);
-          if (Number.isFinite(pid) && pid > 0) {
-            line.product = pid;
-          }
-        }
-        return line;
-      });
+      }
+      return line;
+    });
     if (payloadLines.length === 0) {
       setErr("أضِف بنداً واحداً على الأقل بكمية موجبة.");
       return;
     }
+    // PRET-M6b2: أي سطرٍ مُرسَل بالمسار القديم يخرج كامل كمية المرتجع من المخزن عند الترحيل.
+    const hasLegacySent = sendable.some((l) => l.return_mode === "legacy_combined");
     setSaving(true);
     setErr(null);
     setMsg(null);
     try {
-      // مرتجع الفاتورة ماليٌّ بلا حركة مخزون: غير المستلم تسويةٌ فقط، والمستلم
-      // يُخرَج بمرتجع إرسالية أو عند الترحيل وفق إعداد «الإخراج عند ترحيل مرتجع
-      // الفاتورة». الحفظ هنا مسودّة؛ القيد العكسي يُرحّل عند الترحيل.
+      // سطور `invoice` ماليةٌ بلا حركة مخزون: غير المستلم تسويةٌ، والمستلم يُخرَج بمرتجع
+      // إرسالية أو عند الترحيل وفق الإعداد؛ وسطور `legacy_combined` تُخرج كامل كميتها من
+      // المخزن عند الترحيل. الحفظ هنا مسودّة؛ القيد العكسي يُرحّل عند الترحيل.
       const payload: PurchaseReturnCreatePayload = {
         original_invoice: originalInvoiceId || null,
         supplier: Number(supplierId),
@@ -414,7 +439,8 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       const ret = await purchaseInvoiceApi.createReturn(payload);
       const num = ret?.invoice_number ? ` رقم ${ret.invoice_number}` : "";
       setMsg(
-        `✓ تم حفظ مرتجع الشراء${num} كمسودة. افتحه من «فواتير الشراء» واضغط «ترحيل» لتخفيض ذمم المورد.`
+        `✓ تم حفظ مرتجع الشراء${num} كمسودة. افتحه من «فواتير الشراء» واضغط «ترحيل» لتخفيض ذمم المورد.` +
+        (hasLegacySent ? " ترحيله يُخرج الكمية من المخزن." : "")
       );
       setLines([{ _idx: 0, product_id: "", product_name: "", quantity: "1", unit_price: "", total: "0" }]);
       setOriginalInvoiceId("");
@@ -554,11 +580,21 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         <div style={{ padding: "8px" }}>
           {err && <div className="ktra-banner ktra-banner--err" style={{ marginBottom: "8px" }}><AlertTriangle className="w-3 h-3 inline" /> {err}</div>}
           {msg && <div className="ktra-banner" style={{ marginBottom: "8px", color: "var(--ktra-ok, #2d7d46)" }}>{msg}</div>}
-          {isInternationalOriginal && (
+          {isInternationalOriginal && hasLegacyPickedLines && (
             <div className="ktra-banner mb-2" data-testid="international-return-note">
               مرتجع فاتورة دولية: سعر البند محمَّل (بضاعة + شحن + تخليص + نقل) ويُقرأ من الفاتورة.
               يُعكس قيدها بنسبة ما يُرجَع — ذمّة المورد بحصّته وحدها، وحصص الشحن والتخليص والنقل
               تعود مصروفاً، والمخزون بالمحمَّل. إجمالي المرتجع بعد الحفظ = ما يُردّ على المورد.
+            </div>
+          )}
+          {isInternationalOriginal && hasInvoicePickedLines && !hasLegacyPickedLines && (
+            <div className="ktra-banner mb-2" data-testid="international-return-note">
+              <div>
+                مرتجع فاتورة دولية مؤهَّلة: ماليٌّ بالكامل — لا يحرّك المخزون.
+              </div>
+              <div className="mt-1">
+                يُدان المورد بحصّته وحدها، ويُعكس وسيط الاستلام (2110) بالكلفة المحمَّلة لا المخزون؛ ويذهب فرق حصص الشحن والتخليص والنقل إلى «فروقات أسعار الشراء» ولا تُعكس مستحقّاتها. والكمية المستلمة تُخرَج بمرتجع إرسالية أو تلقائياً عند الترحيل وفق إعداد «الإخراج عند ترحيل مرتجع الفاتورة».
+              </div>
             </div>
           )}
 
@@ -572,16 +608,30 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
             emptyHint="ابدأ إدخال البنود المرتجعة للمورد"
           />
 
-          {(returnSplitSummary.notReceived > 0 || returnSplitSummary.received > 0) && (
+          {(returnSplitSummary.notReceived > 0 ||
+            returnSplitSummary.received > 0 ||
+            legacyOutTotal > 0) && (
             <div
               className="mt-2 rounded border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)]"
               data-testid="return-split-preview"
             >
-              <div>
-                منها <b className="ktra-num">{formatQuantity(returnSplitSummary.notReceived)}</b> غير مستلم: تسوية فقط
-                {" · "}
-                منها <b className="ktra-num">{formatQuantity(returnSplitSummary.received)}</b> مستلم: يحتاج إخراجاً من المخزن
-              </div>
+              {(returnSplitSummary.notReceived > 0 || returnSplitSummary.received > 0) && (
+                <div>
+                  منها <b className="ktra-num">{formatQuantity(returnSplitSummary.notReceived)}</b> غير مستلم: تسوية فقط
+                  {" · "}
+                  منها <b className="ktra-num">{formatQuantity(returnSplitSummary.received)}</b> مستلم: يحتاج إخراجاً من المخزن
+                </div>
+              )}
+              {legacyOutTotal > 0 && (
+                <>
+                  <div>
+                    منها <b className="ktra-num">{formatQuantity(legacyOutTotal)}</b> بالمسار القديم: تخرج كلها من المخزن عند الترحيل
+                  </div>
+                  <div className="mt-1 text-[var(--color-text-muted)]">
+                    هذه البنود لم تمرّ بوسيط الاستلام (2110) أو فاتورتها دولية غير مؤهَّلة، فيُرجعها النظام بالمسار القديم.
+                  </div>
+                </>
+              )}
               {returnSplitSummary.received > 0 && (
                 <div className="mt-1 text-[var(--color-text-muted)]">
                   الكمية المستلمة تُخرَج من المخزن عند الترحيل وفق إعداد «الإخراج عند ترحيل مرتجع الفاتورة»،
@@ -705,7 +755,12 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
                     {pickerRows.map((r, i) => {
                       const returnable = Number(r.returnable) || 0;
                       const exhausted = returnable <= 0;
-                      const split = splitReturnQuantity({ quantity: r.return_qty, U: r.U, returnable: r.returnable });
+                      const split = splitReturnQuantity({
+                        quantity: r.return_qty,
+                        U: r.U,
+                        returnable: r.returnable,
+                        returnMode: r.return_mode,
+                      });
                       return (
                         <tr key={r.return_of_item} className={`border-b border-[var(--color-border)] ${exhausted ? "opacity-50" : ""}`}>
                           <td className="p-2 text-center">
@@ -737,9 +792,15 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
                               }}
                             />
                             {r.selected && split.quantity > 0 && (
-                              <div className="mt-0.5 text-[10px] leading-tight text-[var(--color-text-muted)]">
-                                منها {formatQuantity(split.notReceived)} غير مستلم · {formatQuantity(split.received)} مستلم
-                              </div>
+                              r.return_mode === "legacy_combined" ? (
+                                <div className="mt-0.5 text-[10px] leading-tight text-[var(--color-text-muted)]">
+                                  المسار القديم: تخرج الكمية كلها من المخزن عند الترحيل
+                                </div>
+                              ) : (
+                                <div className="mt-0.5 text-[10px] leading-tight text-[var(--color-text-muted)]">
+                                  منها {formatQuantity(split.notReceived)} غير مستلم · {formatQuantity(split.received)} مستلم
+                                </div>
+                              )
                             )}
                           </td>
                         </tr>

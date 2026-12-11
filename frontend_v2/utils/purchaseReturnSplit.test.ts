@@ -117,6 +117,37 @@ test('summarize: يجمع ويعدّ المتجاوز وغير الصالح بد
   assert.equal(summary.notReceived, 0.3);
 });
 
+test('legacy_combined: الكمية كلها بالمسار القديم بلا تسوية ولا مستلم', () => {
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 3, U: 2, returnable: 4, returnMode: 'legacy_combined' }),
+    { quantity: 3, notReceived: 0, received: 0, legacyOut: 3, exceeds: false, invalid: false },
+  );
+});
+
+test('legacy_combined: تجاوز returnable يبقى exceeds', () => {
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 5, U: 2, returnable: 4, returnMode: 'legacy_combined' }),
+    { quantity: 5, notReceived: 0, received: 0, legacyOut: 5, exceeds: true, invalid: false },
+  );
+});
+
+test('legacy_combined: مدخل غير صالح يبقى invalid بلا كمية قديمة', () => {
+  assert.deepEqual(
+    splitReturnQuantity({ quantity: 0, U: 2, returnable: 4, returnMode: 'legacy_combined' }),
+    { quantity: 0, notReceived: 0, received: 0, exceeds: false, invalid: true },
+  );
+});
+
+test('summarize: يجمع legacyOut بالدقّة نفسها', () => {
+  assert.deepEqual(
+    summarizeReturnSplit([
+      { quantity: 3, U: 2, returnable: 4, returnMode: 'legacy_combined' },
+      { quantity: 2, U: 2, returnable: 4 },
+    ]),
+    { notReceived: 2, received: 0, legacyOut: 3, exceedingCount: 0, invalidCount: 0 },
+  );
+});
+
 test('summarize: العدّادات والصفوف المتجاوزة وغير الصالحة', () => {
   assert.deepEqual(
     summarizeReturnSplit([

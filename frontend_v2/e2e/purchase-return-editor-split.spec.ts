@@ -47,6 +47,7 @@ const RETURN_LINES = {
       returned_qty: '0.0000',
       remaining_qty: '4.0000',
       unit_price: '10.0000',
+      return_mode: 'invoice',
     },
     {
       return_of_item: 502,
@@ -62,9 +63,30 @@ const RETURN_LINES = {
       returned_qty: '1.0000',
       remaining_qty: '4.0000',
       unit_price: '20.0000',
+      return_mode: 'invoice',
     },
   ],
 };
+
+/** PRET-M6b2: أصلٌ دوليّ لنصّ الشريط — وضع السطر يقرّر أيّ النصّين يظهر. */
+const INVOICE_INTERNATIONAL = {
+  ...INVOICE,
+  invoice_number: 'PI-INT-100',
+  invoice_type: 'international',
+};
+
+const internationalLines = (returnMode: 'invoice' | 'legacy_combined') => ({
+  ...RETURN_LINES,
+  invoice_number: 'PI-INT-100',
+  lines: [
+    {
+      ...RETURN_LINES.lines[0],
+      return_of_item: 701,
+      name: 'منتج دولي',
+      return_mode: returnMode,
+    },
+  ],
+});
 
 type PostedReturnBody = {
   original_invoice: number | null;
@@ -73,7 +95,14 @@ type PostedReturnBody = {
   ship_goods_on_post?: unknown;
 };
 
-const mockCommonRoutes = async (page: Page, userId: string, postedBodies: PostedReturnBody[]) => {
+const mockCommonRoutes = async (
+  page: Page,
+  userId: string,
+  postedBodies: PostedReturnBody[],
+  options: { invoice?: typeof INVOICE; lines?: typeof RETURN_LINES } = {},
+) => {
+  const invoice = options.invoice ?? INVOICE;
+  const returnLines = options.lines ?? RETURN_LINES;
   await page.addInitScript((id) => {
     localStorage.setItem('token', 'return-split-token');
     localStorage.setItem('userId', id);
@@ -115,10 +144,10 @@ const mockCommonRoutes = async (page: Page, userId: string, postedBodies: Posted
     if (url.pathname.endsWith('/health/')) {
       return route.fulfill({ status: 200, contentType: 'text/plain', body: 'OK' });
     }
-    if (url.pathname.endsWith('/logistics/purchase-invoices/10/returnable-lines/')) {
-      return json(RETURN_LINES);
+    if (url.pathname.endsWith(`/logistics/purchase-invoices/${invoice.id}/returnable-lines/`)) {
+      return json(returnLines);
     }
-    if (url.pathname.endsWith('/logistics/purchase-invoices/')) return json([INVOICE]);
+    if (url.pathname.endsWith('/logistics/purchase-invoices/')) return json([invoice]);
     if (url.pathname.endsWith('/sales/invoices/lookup/')) return json([]);
     if (url.pathname.includes('/inventory/products/') || url.pathname.includes('/lookup/products/')) {
       return json([]);
@@ -232,6 +261,90 @@ test('المنتقي بخمسة أعمدة، والمعاينة تقسم، وا�
   await expect(page.getByText(
     '✓ تم حفظ مرتجع الشراء رقم PRET-900 كمسودة. افتحه من «فواتير الشراء» واضغط «ترحيل» لتخفيض ذمم المورد.',
   )).toBeVisible();
+  // كل السطور invoice: لا لاحقة المسار القديم في رسالة النجاح.
+  await expect(page.getByText(/ترحيله يُخرج الكمية من المخزن/)).toHaveCount(0);
   // النصّ القديم («لإخراج الكمية») وصف سلوكاً استُبدل — لا يعود.
   await expect(page.getByText(/لإخراج الكمية/)).toHaveCount(0);
+});
+
+test('بند legacy: تلميح المنتقي والمعاينة ورسالة النجاح تعلن خروج الكمية من المخزن', async ({ page }) => {
+  const postedBodies: PostedReturnBody[] = [];
+  const lines = {
+    ...RETURN_LINES,
+    lines: [
+      {
+        ...RETURN_LINES.lines[0],
+        return_of_item: 601,
+        name: 'منتج قديم',
+        return_mode: 'legacy_combined',
+      },
+    ],
+  };
+  await mockCommonRoutes(page, 'return-legacy-user', postedBodies, { lines });
+
+  await page.goto('/purchase-returns');
+  await page.getByLabel(/فاتورة الشراء الأصلية/).selectOption({ value: '10' });
+
+  const pickerTable = page.locator('table').filter({
+    has: page.getByRole('columnheader', { name: 'مفوتر', exact: true }),
+  });
+  const row = pickerTable.locator('tbody tr').filter({ hasText: 'منتج قديم' });
+  await expect(row).toContainText('المسار القديم: تخرج الكمية كلها من المخزن عند الترحيل');
+  await page.screenshot({ path: `${SHOTS}/04-legacy-picker-hint.png`, fullPage: true });
+
+  await page.getByRole('button', { name: 'إضافة البنود المختارة' }).click();
+  await page.locator('#ktra-grid-input-0-quantity').fill('2');
+
+  const preview = page.getByTestId('return-split-preview');
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText('منها 2 بالمسار القديم: تخرج كلها من المخزن عند الترحيل');
+  await expect(preview).not.toContainText('غير مستلم');
+  await page.screenshot({ path: `${SHOTS}/05-legacy-preview.png`, fullPage: true });
+
+  await page.getByRole('button', { name: /حفظ المرتجع كمسودة/ }).click();
+  await expect.poll(() => postedBodies.length).toBe(1);
+  expect(postedBodies[0].lines.map((line) => line.quantity)).toEqual(['2']);
+  await expect(page.getByText(/يُخرج الكمية من المخزن/)).toBeVisible();
+});
+
+test('الشريط الدولي: أصل legacy يبقى على نصّ عكس المخزون بالمحمَّل', async ({ page }) => {
+  const postedBodies: PostedReturnBody[] = [];
+  await mockCommonRoutes(page, 'return-intl-legacy', postedBodies, {
+    invoice: INVOICE_INTERNATIONAL,
+    lines: internationalLines('legacy_combined'),
+  });
+
+  await page.goto('/purchase-returns');
+  await page.getByLabel(/فاتورة الشراء الأصلية/).selectOption({ value: '10' });
+  // قبل اختيار البنود لا سطور — لا نصّ.
+  await expect(page.getByTestId('international-return-note')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'إضافة البنود المختارة' }).click();
+  const note = page.getByTestId('international-return-note');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('سعر البند محمَّل');
+  await expect(note).toContainText('المخزون بالمحمَّل');
+  await expect(note).not.toContainText('لا يحرّك المخزون');
+  await page.screenshot({ path: `${SHOTS}/06-international-legacy-note.png`, fullPage: true });
+});
+
+test('الشريط الدولي: أصل مؤهَّل يعرض النصّ المالي الجديد لا نصّ المحمَّل', async ({ page }) => {
+  const postedBodies: PostedReturnBody[] = [];
+  await mockCommonRoutes(page, 'return-intl-invoice', postedBodies, {
+    invoice: INVOICE_INTERNATIONAL,
+    lines: internationalLines('invoice'),
+  });
+
+  await page.goto('/purchase-returns');
+  await page.getByLabel(/فاتورة الشراء الأصلية/).selectOption({ value: '10' });
+  await expect(page.getByTestId('international-return-note')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'إضافة البنود المختارة' }).click();
+  const note = page.getByTestId('international-return-note');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('ماليٌّ بالكامل');
+  await expect(note).toContainText('لا يحرّك المخزون');
+  await expect(note).toContainText('فروقات أسعار الشراء');
+  await expect(note).not.toContainText('سعر البند محمَّل');
+  await page.screenshot({ path: `${SHOTS}/07-international-invoice-note.png`, fullPage: true });
 });

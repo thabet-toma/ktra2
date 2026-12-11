@@ -208,6 +208,8 @@ export interface PurchaseReturnableLineDto {
   U: string;
   returnable: string;
   locked_unit_price?: string | null;
+  /** PRET-M6b2: ما سيُنشئه الخادم لهذا البند — legacy تخرج كاملته من المخزن عند الترحيل. */
+  return_mode: "invoice" | "legacy_combined";
 }
 
 /** PRET-M6b: جسم `POST purchase-invoices/returns/` (بلا `ship_goods_on_post` — ذلك M6d). */

@@ -4051,14 +4051,36 @@ def _unbackfilled_legacy_returned_by_item(
     return extra_returned
 
 
+def _is_pre_gr_ir_item(item, gr_ir_acc_id) -> bool:
+    """بند بضاعة في فاتورة قديمة رُحّلت قبل وسيط الاستلام (2110).
+
+    بلا `expense_account` ومرحَّلٌ على حسابٍ غير وسيط الاستلام — الحالة التي يعيدها
+    `_create_invoice_mode_return` إلى `legacy_combined`. المصدر الوحيد للشرط: يستدعيه
+    الإنشاء والتنبؤ (`returnable_lines_for_invoice`) معاً كي لا يفترقا.
+
+    يأخذ **رقم** حساب 2110 لا كائنه: التنبؤ يقرأ الحساب قراءةً فقط، وإن غاب فكل بندٍ
+    مرحَّل على حساب وبلا حساب مصروف «قبل GR/IR» — وهو ما سيفعله الإنشاء فعلاً حين
+    يُنشئ 2110 جديداً لا يطابق أيّ `posted_account_id` قديم.
+    """
+    return (
+        item.expense_account_id is None
+        and item.posted_account_id is not None
+        and item.posted_account_id != gr_ir_acc_id
+    )
+
+
 def returnable_lines_for_invoice(original_invoice):
     """W6 + PRET-M3b: بنود الفاتورة الأصلية القابلة للإرجاع، صفّاً لكل بندٍ أصلي.
 
     تعيد لكل بند: `return_of_item`, `product`, `name`, `Q`, `R`, `C`, `U` (مقصوصاً عند 0),
     `returnable` (= Q − C), `locked_unit_price` (`posted_net_base / Q` نصّاً أو `None`),
+    `return_mode` (ما سيُنشئه `create_purchase_return` لهذا البند: `invoice` أو
+    `legacy_combined` — الدولية المؤهَّلة كلها `invoice` وغير المؤهَّلة كلها
+    `legacy_combined`، والمحلية البند قبل GR/IR وحده `legacy_combined`)،
     ومفاتيح التوافق السابقة (`invoiced_qty`, `returned_qty`, `remaining_qty`, `unit_price`).
     تحتسب C من `returned_quantity` (مرتجعات الفاتورة المرحّلة والقديم المجمّع المُسنَد)
     مع إضافة أيّ مرتجعات `legacy_combined` مرحّلة غير مُسنَدة بعد دون ازدواج.
+    قراءةٌ فقط: تقرأ 2110 إن وُجد ولا تُنشئه ولا تفشل على تعارض رمزه.
     """
     from decimal import Decimal as _D
     from inventory.services import product_display_name
@@ -4069,6 +4091,20 @@ def returnable_lines_for_invoice(original_invoice):
     items = list(original_invoice.items.select_related('product').order_by('id'))
     if not items:
         return []
+
+    from .models import PurchaseInvoice
+
+    international = _is_international_return(original_invoice)
+    international_eligible = (
+        _international_invoice_mode_eligible(original_invoice) if international else False
+    )
+    # قراءةٌ فقط: لا `_resolve_gr_ir_account` هنا كي لا تُنشئ حساباً أو تُسقط على تعارض رمزه.
+    gr_ir_acc_id = None
+    if not international:
+        gr_ir_acc = Account.objects.filter(
+            tenant=original_invoice.tenant, code=GR_IR_ACCOUNT_CODE,
+        ).first()
+        gr_ir_acc_id = gr_ir_acc.id if gr_ir_acc else None
 
     extra_returned = _unbackfilled_legacy_returned_by_item(original_invoice, items)
 
@@ -4095,6 +4131,15 @@ def returnable_lines_for_invoice(original_invoice):
             else str(_D(str(it.unit_price or 0)))
         )
         name = it.name or (product_display_name(it.product) if it.product_id else str(it.id))
+        if international:
+            return_mode = (
+                PurchaseInvoice.RETURN_MODE_INVOICE if international_eligible
+                else PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED
+            )
+        elif _is_pre_gr_ir_item(it, gr_ir_acc_id):
+            return_mode = PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED
+        else:
+            return_mode = PurchaseInvoice.RETURN_MODE_INVOICE
         out.append({
             'return_of_item': it.id,
             'product': it.product_id,
@@ -4105,6 +4150,7 @@ def returnable_lines_for_invoice(original_invoice):
             'U': str(u_clipped),
             'returnable': str(returnable),
             'locked_unit_price': locked_unit_price,
+            'return_mode': return_mode,
             'invoiced_qty': str(q),
             'returned_qty': str(c_ret),
             'remaining_qty': str(returnable),
@@ -4770,10 +4816,7 @@ def _create_invoice_mode_return(
         # خلط بنود GR/IR مع ما قبله يُرفض، وبنود المصروف لا تدخل هذا الفرع.
         gr_ir_acc = _resolve_gr_ir_account(tenant)
         pre_gr_ir_items = [
-            it for it in involved_items
-            if it.expense_account_id is None
-            and it.posted_account_id is not None
-            and it.posted_account_id != gr_ir_acc.id
+            it for it in involved_items if _is_pre_gr_ir_item(it, gr_ir_acc.id)
         ]
         if pre_gr_ir_items:
             if len(pre_gr_ir_items) != len(involved_items):
