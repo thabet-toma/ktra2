@@ -17,6 +17,15 @@
 
 export type ReturnMode = "invoice" | "legacy_combined";
 
+/**
+ * PRET-M6c: تسمية وضع المرتجع كما يراها المستخدم — `invoice` مرتجع فاتورة
+ * ماليّ، وأي شيء آخر (ومنه `legacy_combined` والقيمة الغائبة) مرتجع قديم
+ * مجمّع. مصدرٌ واحد لشارة النوع في قائمة فواتير الشراء.
+ */
+export function purchaseReturnLabel(returnMode?: ReturnMode | null): string {
+  return returnMode === "invoice" ? "مرتجع فاتورة" : "مرتجع قديم";
+}
+
 /** تقريب كل ناتج لأربع منازل — يقتل أخطاء float مثل 0.30000000000000004. */
 function round4(value: number): number {
   const rounded = Math.round(value * 1e4) / 1e4;

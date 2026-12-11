@@ -292,6 +292,26 @@ export const invoiceActionPermissions = (
 };
 
 /**
+ * PRET-M6c: زرّ «مرتجع فاتورة» على الفاتورة نفسها.
+ *
+ * يظهر لفاتورةٍ محفوظةٍ **مرحّلة** ليست هي نفسها مرتجعاً، ولمن يملك
+ * `purchase.invoice.create` — وهي صلاحية `create_return` في الخادم
+ * (`logistics/views/invoices.py`، `@requires_perm('purchase.invoice.create')`).
+ * الدولية مشمولة: الفاتورة المؤهَّلة مرتجعُ فاتورةٍ ماليّ، وغير المؤهَّلة يقرّر
+ * الخادم مسارها القديم عند الإنشاء.
+ */
+export const canCreateInvoiceReturn = (
+  doc: { id?: string | number | null; isPosted?: boolean; isReturn?: boolean },
+  can: (key: string) => boolean,
+): boolean => {
+  const id = Number(doc.id);
+  return Number.isFinite(id) && id > 0
+    && Boolean(doc.isPosted)
+    && !doc.isReturn
+    && can("purchase.invoice.create");
+};
+
+/**
  * T-PERMBOX: تحويل نقرة **خانة اختيار** واحدة إلى تجاوز فردي للعضو.
  *
  * الخانة تعرض الحالة الفعلية (مؤشَّرة = ممنوحة)، والمخزون ثلاثيّ: منح، منع، أو

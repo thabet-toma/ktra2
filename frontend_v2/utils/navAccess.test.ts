@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { visibleLinks, groupVisible, linkVisible, type NavAccessLink } from './navAccess.ts';
 import { SIMPLE_VIEWS } from './uiMode.ts';
 import {
+  canCreateInvoiceReturn,
   devicesNavPlacement,
   invoiceActionPermissions,
   memberOverrideForCheckbox,
@@ -79,6 +80,18 @@ test('حفظ وترحيل مسودة قائمة يحتاج التعديل وال
     canOf(['purchase.invoice.edit', 'purchase.invoice.post']),
   );
   assert.deepEqual(editor, { canSave: true, canPost: true, canSaveAndPost: true });
+});
+
+test('زرّ «مرتجع فاتورة»: فاتورة محفوظة مرحّلة ليست مرتجعاً + صلاحية الإنشاء وحدها', () => {
+  const allow = canOf(['purchase.invoice.create']);
+  assert.equal(canCreateInvoiceReturn({ id: '88', isPosted: true, isReturn: false }, allow), true);
+
+  assert.equal(canCreateInvoiceReturn({ isPosted: true, isReturn: false }, allow), false);
+  assert.equal(canCreateInvoiceReturn({ id: '88', isPosted: false, isReturn: false }, allow), false);
+  assert.equal(canCreateInvoiceReturn({ id: '88', isPosted: true, isReturn: true }, allow), false);
+  assert.equal(canCreateInvoiceReturn({ id: '88', isPosted: true, isReturn: false }, canOf([])), false);
+  // معرّف 0 ليس فاتورة محفوظة.
+  assert.equal(canCreateInvoiceReturn({ id: '0', isPosted: true, isReturn: false }, allow), false);
 });
 
 test('خانة صلاحية العضو تُخزَّن تجاوزاً فقط إن خالفت دوره', () => {

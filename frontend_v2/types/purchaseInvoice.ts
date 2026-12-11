@@ -120,6 +120,10 @@ export interface PurchaseInvoiceListDto {
   receipt_status_display?: string;
   is_posted: boolean;
   is_return?: boolean;
+  /** PRET-M6c: وضع المرتجع — `invoice` ماليّ، `legacy_combined` المسار القديم. */
+  return_mode?: "invoice" | "legacy_combined";
+  /** PRET-M6c: إخراج الكمية المستلمة تلقائياً عند ترحيل مرتجع الفاتورة. */
+  ship_goods_on_post?: boolean;
   journal_id_display?: number | null;
   /** صفقة أرشيف: ترحيل الفاتورة ممنوع (قيد LOGISTICS_DEAL حيّ) — للاطلاع فقط. */
   is_archive_locked?: boolean;
@@ -236,6 +240,10 @@ export interface PurchaseInvoiceDto {
   is_return?: boolean;
   original_invoice?: number | null;
   original_invoice_number?: string | null;
+  /** PRET-M6c: وضع المرتجع — يرسله الخادم في التفاصيل أيضاً. */
+  return_mode?: "invoice" | "legacy_combined";
+  /** PRET-M6c: هل يُخرج الترحيل الكمية المستلمة تلقائياً بمرتجع إرسالية؟ */
+  ship_goods_on_post?: boolean;
   journal?: number | null;
   journal_id_display?: number | null;
   firestore_id?: string | null;

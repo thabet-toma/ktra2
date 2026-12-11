@@ -2500,7 +2500,10 @@ const App: React.FC = () => {
         return <SalesReturnEditor onBack={() => setAppView("sales-invoices")} />;
 
       case "purchase-return":
-        return <PurchaseReturnEditor onBack={() => setAppView("purchase-invoices")} />;
+        if (canView(appView)) {
+          return <PurchaseReturnEditor onBack={() => setAppView("purchase-invoices")} />;
+        }
+        return noPermission();
 
       case "supplier-payments":
         return <SupplierPaymentsPage />;

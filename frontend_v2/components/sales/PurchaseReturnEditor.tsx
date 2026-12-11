@@ -11,7 +11,8 @@
  *
  * يَعتمد على N8-T11 backend.
  */
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import { apiGetList } from "../../services/restApi";
 import { listPickerProducts } from "../../services/inventoryApi";
 import { purchaseInvoiceApi, type PurchaseReturnCreatePayload } from "../../services/purchaseInvoiceApi";
@@ -110,9 +111,18 @@ interface PurchaseReturnDraftPayload {
 
 export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   const today = new Date().toISOString().slice(0, 10);
+  const location = useLocation();
   const [originalInvoices, setOriginalInvoices] = useState<PurchaseInvoice[]>([]);
+  /** PRET-M6c: نسخةٌ حيّة من القائمة لـeffect الرابط العميق، كي لا تكون القائمة
+   *  في deps — تغيّرها (ردّ StrictMode الثاني مثلاً) كان يُلغي الطلب الجاري. */
+  const originalInvoicesRef = useRef<PurchaseInvoice[]>([]);
+  useEffect(() => { originalInvoicesRef.current = originalInvoices; }, [originalInvoices]);
+  /** PRET-M6c (تصليح 2): فاتورة الرابط العميق المجلوبة بـ`get` (خارج أول 200) — `load()`
+   *  يستبدل القائمة كلها عند «تحديث» أو في سباق StrictMode، فيُبقيها هذا الـref في الصدارة. */
+  const deepLinkOptionRef = useRef<PurchaseInvoice | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
+  const [listLoaded, setListLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -159,13 +169,19 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       ]);
       if (invs.status === "fulfilled") {
         // مرحّلة فقط، وليست هي نفسها مرجعاً — صالحة كـ«فاتورة أصلية».
-        setOriginalInvoices(invs.value.filter((i) => i.is_posted && !i.is_return));
+        const fetched = invs.value.filter((i) => i.is_posted && !i.is_return);
+        // خيار الرابط العميق المحقون يتصدّر القائمة المجلوبة إن لم تحوِه — لا يُمسح بالتحديث.
+        const injected = deepLinkOptionRef.current;
+        setOriginalInvoices(
+          injected && !fetched.some((i) => i.id === injected.id) ? [injected, ...fetched] : fetched,
+        );
       }
       if (prods.status === "fulfilled") setProducts(prods.value);
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "فشل التحميل");
     } finally {
       setLoading(false);
+      setListLoaded(true);
     }
   }, []);
 
@@ -221,6 +237,64 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     if (originalInvoiceId !== "") void openPicker(Number(originalInvoiceId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [originalInvoiceId]);
+
+  /* PRET-M6c: رابط عميق من زرّ «مرتجع فاتورة» في الفاتورة —
+     `/purchase-returns?invoice=NN`. يُقرأ مرّة واحدة بعد وصول قائمة الأصول
+     (نمط `GoodsReceiptsPage.tsx`)، ولا يُعاد فتح المنتقي عند كل render أو عند
+     تغيّر القائمة لاحقاً. فاتورة خارج أوّل 200 تُجلب بتفاصيلها وتُضاف خياراً
+     (فيرثها منتقي البنود ومورّدها بالمسار القائم)، وغير المرحّلة والمرتجع
+     و404 تبقى بلا منتقٍ مع رسالةٍ تشرح المخرج. */
+  const deepLinkInvoiceId = useMemo(() => {
+    const id = Number(new URLSearchParams(location.search).get("invoice") || 0);
+    return Number.isFinite(id) && id > 0 ? id : 0;
+  }, [location.search]);
+  const deepLinkAppliedRef = useRef(false);
+  /* ISSUE #121 بنمط `GoodsReceiptsPage.tsx` (`cameFromDeepLinkRef`): فتحٌ
+     بـ`?invoice=` نيّةٌ صريحة لفاتورةٍ بعينها، فلا تُغلَب بمسودّةٍ محفوظة. */
+  const cameFromDeepLinkRef = useRef(deepLinkInvoiceId > 0);
+  useEffect(() => {
+    if (!deepLinkInvoiceId || !listLoaded || deepLinkAppliedRef.current) return;
+    deepLinkAppliedRef.current = true;
+    const known = originalInvoicesRef.current.find((i) => i.id === deepLinkInvoiceId);
+    if (known) {
+      setOriginalInvoiceId(known.id);
+      return;
+    }
+    let alive = true;
+    void (async () => {
+      try {
+        const dto = await purchaseInvoiceApi.get(deepLinkInvoiceId);
+        if (!alive) return;
+        if (!dto.id || !dto.is_posted || dto.is_return) {
+          setErr(
+            "لا يمكن إنشاء مرتجع فاتورة لهذه الفاتورة: يجب أن تكون فاتورة شراء مرحّلة وليست مرتجعاً. اختر فاتورة أصلية من القائمة.",
+          );
+          return;
+        }
+        const option: PurchaseInvoice = {
+          id: Number(dto.id),
+          invoice_number: dto.invoice_number || `#${dto.id}`,
+          partner: dto.partner,
+          partner_name: dto.partner_name,
+          invoice_date: dto.invoice_date || undefined,
+          is_posted: Boolean(dto.is_posted),
+          is_return: Boolean(dto.is_return),
+          invoice_type: dto.invoice_type,
+        };
+        deepLinkOptionRef.current = option;
+        // مُحدِّث دالّي: لا لقطة قديمة، والفاتورة المجلوبة تتصدّر بلا تكرار.
+        setOriginalInvoices((prev) => [option, ...prev.filter((i) => i.id !== option.id)]);
+        setOriginalInvoiceId(option.id);
+      } catch {
+        if (!alive) return;
+        setErr(
+          "تعذّر فتح الفاتورة المطلوبة — قد تكون محذوفة أو لا تملك صلاحية عرضها. اختر فاتورة أصلية من القائمة.",
+        );
+      }
+    })();
+    // الإلغاء لفكّ المكوّن وحده: القائمة خارج deps عمداً (تُقرأ عبر ref).
+    return () => { alive = false; };
+  }, [deepLinkInvoiceId, listLoaded]);
 
   const setPickerField = (i: number, patch: Partial<PickerRow>) => {
     setPickerRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
@@ -324,7 +398,9 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     [originalInvoiceId, returnDate, supplierId, supplierName, reason, lines],
   );
 
-  const onRestoreDraft = useCallback((restored: PurchaseReturnDraftPayload) => {
+  /** يطبّق حمولة مسودّةٍ على الشاشة بلا حارس — لقرارٍ صريح من المستخدم (فتح يتيم،
+   *  «استعرض مسودتي») عبر `DocumentDraftBanners`، حتى بعد رابطٍ عميق. */
+  const applyDraft = useCallback((restored: PurchaseReturnDraftPayload) => {
     setOriginalInvoiceId(restored.originalInvoiceId);
     setReturnDate(restored.returnDate);
     setSupplierId(restored.supplierId);
@@ -336,6 +412,13 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     setTouched(true);
   }, []);
 
+  /** الاستعادة التلقائية للخطّاف وحدها: رابطٌ عميقٌ صريحٌ لفاتورةٍ بعينها يسبق أيّ
+   *  مسودّةٍ محفوظة — وإلا ناقضتها. لا تحجب فتح اليتيم يدوياً (`applyDraft`). */
+  const onRestoreDraft = useCallback((restored: PurchaseReturnDraftPayload) => {
+    if (cameFromDeepLinkRef.current) return;
+    applyDraft(restored);
+  }, [applyDraft]);
+
   const draftApi = useDocumentDraft<PurchaseReturnDraftPayload>({
     docType: "purchase_return",
     docId: null,
@@ -346,6 +429,12 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     docUpdatedAt: null,
   });
   const { draftSavedAt, draftSaveFailed, discardDraft } = draftApi;
+  /* ISSUE #118 بنمط `GoodsReceiptsPage.tsx`: لا شريط «استعادة» لمسودّةٍ لم
+     تُطبَّق تلقائياً لأن رابطاً عميقاً سبقها؛ يُخفى `restoredBanner` وحده، وحفظُ
+     المسودة الفاشل واليتامى يبقيان — وفتح اليتيم يدوياً يمرّ عبر `applyDraft`. */
+  const draftApiForBanner = cameFromDeepLinkRef.current
+    ? { ...draftApi, restoredBanner: null }
+    : draftApi;
 
   /* ISSUE #120: الحارسُ مقلوب — يعترض المغادرةَ فقط إن فشل الحفظُ المحلّيّ فعلاً. */
   useEffect(() => {
@@ -709,7 +798,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
           </>
         }
       >
-        <DocumentDraftBanners draft={draftApi} onApplyDraft={onRestoreDraft} onUndo={handleUndoDraft} isTouched={touched} />
+        <DocumentDraftBanners draft={draftApiForBanner} onApplyDraft={applyDraft} onUndo={handleUndoDraft} isTouched={touched} />
       </KitDocumentShell>
 
       {/* W6 + PRET-M6b: منتقي بنود المرجع — Q/R/C/U وreturnable وسقف كمية الإرجاع. */}

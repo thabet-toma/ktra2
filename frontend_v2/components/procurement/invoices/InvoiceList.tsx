@@ -117,6 +117,7 @@ const RECEIPT_BADGE: Record<
 
 import { formatMoney } from "@/utils/formatNumber";
 import { formatDateLocalized } from "../../../utils/formatDate";
+import { purchaseReturnLabel } from "@/utils/purchaseReturnSplit";
 const fmtNum = (s: string | number | undefined | null) => formatMoney(s, "—");
 
 export const InvoiceList: React.FC<InvoiceListProps> = ({
@@ -242,20 +243,22 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       header: "النوع",
       width: "90px",
       align: "center",
-      render: (r) => (
-        <span
-          style={{
-            fontSize: "10px",
-            fontWeight: 700,
-            padding: "1px 6px",
-            borderRadius: "4px",
-            color: r.isReturn ? "#b04a00" : "var(--ktra-accent, #2563eb)",
-            background: r.isReturn ? "rgba(176,74,0,0.12)" : "rgba(37,99,235,0.10)",
-          }}
-        >
-          {r.isReturn ? "مرتجع" : r.invoiceType === "international" ? "فاتورة دولية" : "فاتورة"}
-        </span>
-      ),
+      render: (r) => {
+        // PRET-M6c: المرتجع يُميَّز بوضعه — مالي (`invoice`) أو قديم مجمّع —
+        // بثلاثة ألوان لا لونين: مرتجع / دولية / فاتورة.
+        const tone = r.isReturn
+          ? "text-[#b04a00] bg-[#b04a001f]"
+          : r.invoiceType === "international"
+            ? "text-[var(--ktra-accent,#2563eb)] bg-[var(--ktra-accent-bg,#bcd3e8)]"
+            : "text-[var(--ktra-ok)] bg-[var(--ktra-ok-bg)]";
+        return (
+          <span className={`inline-block rounded px-[6px] py-px text-[10px] font-bold ${tone}`}>
+            {r.isReturn
+              ? purchaseReturnLabel(r.returnMode)
+              : r.invoiceType === "international" ? "فاتورة دولية" : "فاتورة"}
+          </span>
+        );
+      },
     },
     {
       key: "invoiceDate",

@@ -141,7 +141,7 @@ import {
   InvoicePartnerLedgerTab,
   InvoiceAttachmentsTab,
 } from "@/components/shared/DocumentContextTabs";
-import { invoiceActionPermissions } from "@/utils/viewPermissions";
+import { invoiceActionPermissions, canCreateInvoiceReturn } from "@/utils/viewPermissions";
 import { getPurchaseInvoiceFeeEditorState } from "./purchaseInvoiceFeeEditorState";
 import { formatDateLocalized, formatTimeValue } from "../../../utils/formatDate";
 import { useDocumentDraft } from "@/hooks/useDocumentDraft";
@@ -2115,32 +2115,55 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
     </div>
   );
 
+  /* PRET-M6c: شريط هوية المرتجع — مكانه جسم المستند لا تبويب «بيانات
+     الفاتورة»، لأن الفاتورة المرحّلة تُفتح في `viewMode` حيث لا تُركَّب تلك
+     التبويبات. النصّ يتبع وضع المستند: مرتجع الفاتورة ماليّ لا يحرّك المخزون،
+     والقديم المجمّع يُخرج الكمية (`logistics/services.py`
+     `_post_invoice_mode_return` و`_post_free_invoice_mode_return`). */
+  const isInvoiceModeReturn = Boolean(formData.isReturn) && formData.returnMode === "invoice";
+  const returnBanner = formData.isReturn ? (
+    <div
+      className="mb-2 flex flex-wrap items-center gap-3 rounded-md bg-[var(--ktra-danger-bg,#fef2f2)] px-3 py-2 font-semibold text-[var(--ktra-danger,#b91c1c)]"
+      data-testid="purchase-return-banner"
+    >
+      <span className="rounded-full bg-[var(--ktra-danger,#b91c1c)] px-2.5 py-0.5 text-xs text-white">
+        مرتجع شراء ↩
+      </span>
+      {isInvoiceModeReturn ? (
+        <>
+          <span className="font-normal" data-testid="purchase-return-banner-invoice">
+            مستند ماليّ يخفّض ذمّة المورد ولا يحرّك المخزون.
+          </span>
+          {/* الجملة الثانية تصف ما جرى فعلاً: الخادم يحسم الإخراج عند الترحيل
+              ويحفظ نتيجته في `ship_goods_on_post` (`resolve_ship_goods_on_post`). */}
+          <span className="font-normal" data-testid="purchase-return-banner-ship">
+            {formData.isPosted && formData.shipGoodsOnPost === true
+              ? "عند ترحيله خرجت الكمية المستلمة الزائدة تلقائياً بمرتجع إرسالية."
+              : formData.isPosted && formData.shipGoodsOnPost === false
+                ? "لم يُخرج بضاعةً عند ترحيله؛ الكمية المستلمة تخرج بمرتجع إرسالية منفصل."
+                : "الكمية المستلمة تخرج بمرتجع إرسالية، أو تلقائياً عند الترحيل إن كان «إخراج البضاعة عند الترحيل» مفعّلاً."}
+          </span>
+        </>
+      ) : (
+        <span className="font-normal">
+          هذا مستند إرجاع بضاعة للمورد — يعكس فاتورة الشراء (يُخرج الكمية ويُخفّض ذمم المورد).
+        </span>
+      )}
+      {formData.originalInvoiceId && (
+        <a
+          href={`#/purchase-invoices/${formData.originalInvoiceId}`}
+          onClick={(e) => { e.preventDefault(); if (formData.originalInvoiceId) openInNewTab(`/purchase-invoices/${formData.originalInvoiceId}`); }}
+          className="cursor-pointer underline"
+          title="فتح الفاتورة الأصلية"
+        >
+          الفاتورة الأصلية #{formData.originalInvoiceNumber || formData.originalInvoiceId}
+        </a>
+      )}
+    </div>
+  ) : null;
+
   const basicInfoTab = (
     <div className="ktra-legacy-tab">
-      {/* W7a: هوية مستند المرجع — شارة + رابط الفاتورة الأصلية + لغة معكوسة. */}
-      {formData.isReturn && (
-        <div
-          className="ktra-banner"
-          style={{ marginBottom: "8px", display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap", background: "var(--color-danger-bg, #fef2f2)", color: "var(--color-danger, #b91c1c)", fontWeight: 600 }}
-        >
-          <span style={{ padding: "2px 10px", borderRadius: "999px", background: "var(--color-danger, #b91c1c)", color: "#fff", fontSize: "12px" }}>
-            مرتجع شراء ↩
-          </span>
-          <span style={{ fontWeight: 400 }}>
-            هذا مستند إرجاع بضاعة للمورد — يعكس فاتورة الشراء (يُخرج الكمية ويُخفّض ذمم المورد).
-          </span>
-          {formData.originalInvoiceId && (
-            <a
-              href={`#/purchase-invoices/${formData.originalInvoiceId}`}
-              onClick={(e) => { e.preventDefault(); if (formData.originalInvoiceId) openInNewTab(`/purchase-invoices/${formData.originalInvoiceId}`); }}
-              style={{ textDecoration: "underline", cursor: "pointer" }}
-              title="فتح الفاتورة الأصلية"
-            >
-              الفاتورة الأصلية #{formData.originalInvoiceNumber || formData.originalInvoiceId}
-            </a>
-          )}
-        </div>
-      )}
       {/* ملاحظة عاجلة مستحقة على هذا المورد — تظهر لكل مستخدم قبل إتمام الفاتورة. */}
       <PartnerNoteAlert partnerId={formData.supplierId || null} className="mb-2" />
       {formData.supplierId && (
@@ -3323,6 +3346,18 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
       icon: <Truck />,
       onClick: () => openInNewTab(`/purchase-receipts/new?invoice=${formData.id}`),
     } as KitToolbarAction] : []),
+    // PRET-M6c: مدخل مرتجع الفاتورة من الفاتورة نفسها — نفس شرط الخادم
+    // (`create_return` بـ`purchase.invoice.create`). يظهر في وضع العرض أيضاً
+    // لأن الفاتورة المرحّلة تُفتح فيه، والحارس الخالص في `utils/viewPermissions.ts`.
+    ...(canCreateInvoiceReturn(
+      { id: formData.id, isPosted: formData.isPosted, isReturn: formData.isReturn },
+      canPerm,
+    ) ? [{
+      key: "invoice-return",
+      label: "مرتجع فاتورة",
+      icon: <Undo2 />,
+      onClick: () => openInNewTab(`/purchase-returns?invoice=${formData.id}`),
+    } as KitToolbarAction] : []),
     { key: "print", label: "طباعة (F2)", icon: <Printer />, onClick: () => setShowPrintView(true), separatorBefore: true },
     // DOC-SHARE: المشاركة تلزمها فاتورة محفوظة — الرابط يشير إلى صفٍّ في القاعدة.
     // وجمهور هذه الصفحة **المورّد**، فصلاحيتها `purchase.document.share` لا
@@ -4190,6 +4225,7 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
       }
     >
       <DocumentDraftBanners draft={draftApi} onApplyDraft={onRestoreDraft} onUndo={handleUndoDraft} isTouched={dirtyRef.current} readOnly={effectiveReadOnly} />
+      {returnBanner}
       {saveErrorBanner}
       {accBanner}
       {/* وضع القراءة: مستند مُنسَّق بدل شبكة الإدخال المعطّلة. */}

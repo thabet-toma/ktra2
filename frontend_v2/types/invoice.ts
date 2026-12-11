@@ -293,6 +293,10 @@ export interface Invoice {
     archiveLockReason?: string;
     /** مرجع شراء (إرجاع بضاعة للمورد) بدل فاتورة شراء عادية. */
     isReturn?: boolean;
+    /** PRET-M6c: وضع المرتجع — `invoice` ماليّ، `legacy_combined` قديم مجمّع. */
+    returnMode?: 'invoice' | 'legacy_combined';
+    /** PRET-M6c: إخراج الكمية المستلمة تلقائياً عند ترحيل المرتجع. */
+    shipGoodsOnPost?: boolean;
     /** رقم الفاتورة الأصلية المرتبطة بالمرجع (W7a). */
     originalInvoiceId?: string;
     originalInvoiceNumber?: string;

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  purchaseReturnLabel,
   splitReturnQuantity,
   summarizeReturnSplit,
   toQty,
@@ -8,6 +9,12 @@ import {
 
 // PRET-M6b: نموذج الكميات (Q مفوتر · R مستلم · C مرتجع سابقاً · U = Q − C − R).
 // المرتجع x ينقسم: notReceived = min(x, U) تسوية، وreceived = x − notReceived مستلم.
+
+test('purchaseReturnLabel: invoice مرتجع فاتورة، وغيره (ومنه الغائب) مرتجع قديم', () => {
+  assert.equal(purchaseReturnLabel('invoice'), 'مرتجع فاتورة');
+  assert.equal(purchaseReturnLabel('legacy_combined'), 'مرتجع قديم');
+  assert.equal(purchaseReturnLabel(undefined), 'مرتجع قديم');
+});
 
 test('toQty: نصوص Decimal وأرقام تُقرَّب لأربع منازل', () => {
   assert.equal(toQty('2.5000'), 2.5);

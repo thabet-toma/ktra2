@@ -152,6 +152,10 @@ export function mapPurchaseInvoiceDtoToInvoice(dto: PurchaseInvoiceDto): Invoice
     archiveLockReason: dto.archive_lock_reason || undefined,
     // W7a: هوية مستند المرجع (شارة + رابط الفاتورة الأصلية + لغة معكوسة).
     isReturn: Boolean(dto.is_return),
+    // PRET-M6c: وضع المرتجع وإخراج البضاعة عند الترحيل — يقرأهما الشريط
+    // وشارة القائمة؛ غيابهما = المسار القديم.
+    returnMode: dto.return_mode,
+    shipGoodsOnPost: dto.ship_goods_on_post != null ? Boolean(dto.ship_goods_on_post) : undefined,
     originalInvoiceId: dto.original_invoice != null ? String(dto.original_invoice) : undefined,
     originalInvoiceNumber: dto.original_invoice_number || undefined,
     // T-PLINEAGE: من أين جاءت الفاتورة — عرض سعر أو طلبية، مع جدّها إن وُجد.

@@ -53,6 +53,8 @@ function sqlListToInvoice(row: PurchaseInvoiceListDto): Invoice {
     isArchiveLocked: Boolean(row.is_archive_locked),
     archiveLockReason: row.archive_lock_reason || undefined,
     isReturn: Boolean(row.is_return),
+    returnMode: row.return_mode,
+    shipGoodsOnPost: row.ship_goods_on_post != null ? Boolean(row.ship_goods_on_post) : undefined,
     subtotal: row.subtotal,
     discountAmount: row.discount_amount,
     taxRate: row.tax_rate,
