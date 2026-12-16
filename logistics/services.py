@@ -1781,7 +1781,7 @@ def annotate_purchase_supplier_share(queryset):
 def annotate_purchase_invoice_payment_summary(queryset):
     """نسخة SQL لملخص الدفع تُستخدم في القوائم والفلترة قبل pagination."""
     from django.db.models import (
-        Case, CharField, DecimalField, ExpressionWrapper, F, OuterRef,
+        Case, CharField, DecimalField, F, OuterRef,
         Subquery, Sum, Value, When,
     )
     from django.db.models.functions import Coalesce, Greatest
@@ -1928,6 +1928,12 @@ def annotate_purchase_invoice_payment_summary(queryset):
         .values("total")[:1]
     )
     zero = Value(Decimal("0.00"), output_field=money)
+    # نفس مجموع `list_return_settled`، ويُشارَك في `list_recorded_paid` بدل
+    # تعشيش Case داخل Case (داخل شرط `invoice_return_doc` هو القيمة نفسها).
+    return_settled_total = (
+        Coalesce(Subquery(return_source_allocated, output_field=money), zero)
+        + Coalesce(Subquery(return_refunded, output_field=money), zero)
+    )
 
     queryset = queryset.annotate(
         list_import_ap_credit=Case(
@@ -1948,14 +1954,7 @@ def annotate_purchase_invoice_payment_summary(queryset):
         list_note_credit=Coalesce(Subquery(note_credit, output_field=money), zero),
         list_return_allocated_paid=Coalesce(Subquery(return_allocated_paid, output_field=money), zero),
         list_return_settled=Case(
-            When(
-                invoice_return_doc,
-                then=ExpressionWrapper(
-                    Coalesce(Subquery(return_source_allocated, output_field=money), zero)
-                    + Coalesce(Subquery(return_refunded, output_field=money), zero),
-                    output_field=money,
-                ),
-            ),
+            When(invoice_return_doc, then=return_settled_total),
             default=zero,
             output_field=money,
         ),
@@ -1967,23 +1966,25 @@ def annotate_purchase_invoice_payment_summary(queryset):
     ).annotate(
         list_payable_total=Case(
             When(invoice_return_doc, then=F("grand_total")),
-            default=ExpressionWrapper(
+            default=(
                 Coalesce(
                     F("list_import_ap_credit"),
-                    ExpressionWrapper(F("grand_total") + F("list_fees_total"), output_field=money),
+                    F("grand_total") + F("list_fees_total"),
                     output_field=money,
-                ) + F("list_note_credit"),
-                output_field=money,
+                ) + F("list_note_credit")
             ),
             output_field=money,
         ),
         list_recorded_paid=Case(
-            When(invoice_return_doc, then=F("list_return_settled")),
-            default=ExpressionWrapper(
-                F("list_linked_paid") + F("list_allocated_paid") + F("list_legacy_paid")
-                + F("list_journal_settled") + F("list_deal_paid") + F("list_note_debit")
-                + F("list_return_allocated_paid"),
-                output_field=money,
+            When(invoice_return_doc, then=return_settled_total),
+            default=(
+                # جمعٌ متوازن (3+4) بدل سلسلة يسارية من 7 حدود — القيمة نفسها
+                # والعمق أقلّ طبقتين على الأقل.
+                (F("list_linked_paid") + F("list_legacy_paid") + F("list_allocated_paid"))
+                + (
+                    (F("list_journal_settled") + F("list_deal_paid"))
+                    + (F("list_note_debit") + F("list_return_allocated_paid"))
+                )
             ),
             output_field=money,
         ),
@@ -1997,11 +1998,10 @@ def annotate_purchase_invoice_payment_summary(queryset):
             output_field=money,
         ),
     ).annotate(
+        # max(P - min(R, P), 0) = max(P - R, 0) — يزيل طبقة list_amount_paid
+        # من تعشيش SQL ويحفظ القيمة نفسها للأعداد المنتهية.
         list_remaining_balance=Greatest(
-            ExpressionWrapper(
-                F("list_payable_total") - F("list_amount_paid"),
-                output_field=money,
-            ),
+            F("list_payable_total") - F("list_recorded_paid"),
             zero,
         ),
     ).annotate(
@@ -2010,24 +2010,33 @@ def annotate_purchase_invoice_payment_summary(queryset):
         # ولا حالة الدفع، فما لم يُرحَّل ليس مدفوعاً في الدفاتر.
         list_pending_payment_total=Case(
             When(is_posted=True, then=zero),
-            default=ExpressionWrapper(
+            default=(
                 F("attached_cash_amount")
-                + Coalesce(Subquery(pending_cheques, output_field=money), zero),
-                output_field=money,
+                + Coalesce(Subquery(pending_cheques, output_field=money), zero)
             ),
             output_field=money,
         ),
     ).annotate(
+        # list_payment_status خالٍ من إعادة تضمين السلسلة: R وP وحدهما. لأن
+        # list_amount_paid = min(R, P) و list_remaining_balance = max(P - R, 0):
+        # A >= P ⇔ R >= P، و A > 0 ⇔ R > 0 و P > 0، و max(P-R,0) <= 0 ⇔ R >= P.
         list_payment_status=Case(
-            When(invoice_return_doc & Q(list_remaining_balance__lte=0), then=Value("paid")),
-            When(invoice_return_doc & Q(list_amount_paid__gt=0), then=Value("partially_paid")),
+            When(
+                invoice_return_doc & Q(list_recorded_paid__gte=F("list_payable_total")),
+                then=Value("paid"),
+            ),
+            When(
+                invoice_return_doc
+                & Q(list_recorded_paid__gt=0, list_payable_total__gt=0),
+                then=Value("partially_paid"),
+            ),
             When(invoice_return_doc, then=Value("unpaid")),
             When(list_payable_total__lte=0, then=Value("unpaid")),
             When(
-                list_amount_paid__gte=F("list_payable_total"),
+                list_recorded_paid__gte=F("list_payable_total"),
                 then=Value("paid"),
             ),
-            When(list_amount_paid__gt=0, then=Value("partially_paid")),
+            When(list_recorded_paid__gt=0, then=Value("partially_paid")),
             default=Value("unpaid"),
             output_field=CharField(),
         ),
