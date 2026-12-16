@@ -31,10 +31,12 @@ import type {
 } from "@/types/purchaseInvoice";
 import { ReceiveGoodsModal } from "./ReceiveGoodsModal";
 import { askReceiveOnPost, receiveOnPostApplies } from "./receiveOnPostPrompt";
+import { resolveReturnShipOnPost } from "./returnOnPostPrompt";
 import {
-  resolveReturnShipOnPost,
+  returnOnPostInvoiceFromDto,
+  settingsReturnGoodsOnPost,
   type ReturnGoodsOnPostSetting,
-} from "./returnOnPostPrompt";
+} from "@/utils/purchaseReturnSplit";
 import { useConfirm } from "@/contexts/ConfirmContext";
 import { AccountTreeField } from "@/components/accounting/AccountTreePicker";
 import type { AccountPurpose } from "@/utils/accountTree";
@@ -83,6 +85,8 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
   const [cashAccountId, setCashAccountId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [posting, setPosting] = useState(false);
+  // PRET-M6d-FOLLOWUP: حارس متزامن يمنع الترحيل المزدوج قبل أول await.
+  const postInFlightRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [showReceive, setShowReceive] = useState(false);
@@ -98,10 +102,7 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
   useEffect(() => {
     let cancelled = false;
     const settingsRequest = purchaseInvoiceApi.getSettings();
-    returnGoodsOnPostRef.current = settingsRequest.then(
-      (s) => s.return_goods_on_post,
-      () => null,
-    );
+    returnGoodsOnPostRef.current = settingsReturnGoodsOnPost(settingsRequest);
     settingsRequest
       .then((s) => { if (!cancelled) setReceiveOnPostDefault(s.receive_on_post !== false); })
       .catch(() => { /* بلا إعدادات: يبقى الافتراضي — الشاشة كما كانت */ });
@@ -217,43 +218,35 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
   // ─── ترحيل ──────────────────────────────────────────────────────────────
   const post = async () => {
     if (!invoice) return;
-    const opts: { receiveOnPost?: boolean; shipGoodsOnPost?: boolean } = {};
-    // T-RECVOPT: نفس سؤال شريط أدوات المحرّر ونفس شرطه — مصدرٌ واحد.
-    if (receiveOnPostApplies({
-      isReturn: Boolean(invoice.is_return),
-      receiptStatus: invoice.receipt_status,
-      autoReceiveSetting: receiveOnPostDefault,
-    })) {
-      const answer = await askReceiveOnPost(
-        confirmDialog, receiveOnPostDefault,
-      );
-      if (answer === null) return;
-      opts.receiveOnPost = answer;
-    }
-    // PRET-M6d: مرتجع الفاتورة — نفس دالّة القرار التي يستعملها شريط المحرّر.
-    if (invoice.is_return) {
-      const decision = await resolveReturnShipOnPost({
-        confirm: confirmDialog,
-        invoice: {
-          isReturn: true,
-          returnMode: invoice.return_mode,
-          originalInvoiceId: invoice.original_invoice,
-          isPosted: Boolean(invoice.is_posted),
-          shipGoodsOnPost: invoice.ship_goods_on_post,
-          items: (invoice.items || []).map((item) => ({
-            returnOfItem: item.return_of_item,
-            quantity: item.quantity,
-          })),
-        },
-        setting: await returnGoodsOnPostRef.current,
-      });
-      if (decision.cancelled) return;
-      opts.shipGoodsOnPost = decision.shipGoodsOnPost;
-    }
+    if (postInFlightRef.current) return;
+    postInFlightRef.current = true;
     setPosting(true);
-    setError(null);
-    setSuccess(null);
     try {
+      const opts: { receiveOnPost?: boolean; shipGoodsOnPost?: boolean } = {};
+      // T-RECVOPT: نفس سؤال شريط أدوات المحرّر ونفس شرطه — مصدرٌ واحد.
+      if (receiveOnPostApplies({
+        isReturn: Boolean(invoice.is_return),
+        receiptStatus: invoice.receipt_status,
+        autoReceiveSetting: receiveOnPostDefault,
+      })) {
+        const answer = await askReceiveOnPost(
+          confirmDialog, receiveOnPostDefault,
+        );
+        if (answer === null) return;
+        opts.receiveOnPost = answer;
+      }
+      // PRET-M6d: مرتجع الفاتورة — نفس دالّة القرار التي يستعملها شريط المحرّر.
+      if (invoice.is_return) {
+        const decision = await resolveReturnShipOnPost({
+          confirm: confirmDialog,
+          invoice: returnOnPostInvoiceFromDto(invoice),
+          setting: await returnGoodsOnPostRef.current,
+        });
+        if (decision.cancelled) return;
+        opts.shipGoodsOnPost = decision.shipGoodsOnPost;
+      }
+      setError(null);
+      setSuccess(null);
       // حفظ تلقائي قبل الترحيل لضمان تزامن البيانات
       await saveAccountingFields();
       const result = await purchaseInvoiceApi.postToAccounting(
@@ -267,6 +260,7 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر الترحيل");
     } finally {
+      postInFlightRef.current = false;
       setPosting(false);
     }
   };
@@ -404,6 +398,7 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
   return (
     <div
       dir="rtl"
+      data-testid="purchase-invoice-accounting-panel"
       className="mt-6 rounded-2xl border-2 border-[var(--color-border)] dark:border-[var(--color-border)] ktra-bg-field dark:ktra-bg-panel shadow-sm overflow-hidden"
     >
       {/* Header */}

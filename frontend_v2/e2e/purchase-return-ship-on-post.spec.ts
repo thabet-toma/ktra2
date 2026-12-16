@@ -20,7 +20,7 @@ const SHOTS = 'e2e/purchase-return-split-shots';
 const REJECTION =
   '1 مستلمة: أنشئ مرتجع إرسالية أولاً أو اختر الإخراج عند الترحيل';
 
-type Calls = { returnable: number; settings: number };
+type Calls = { returnable: number; settings: number; invoiceAfterLoad: number };
 type Posted = { body: Record<string, unknown> };
 
 interface OpenOptions {
@@ -31,6 +31,8 @@ interface OpenOptions {
    * 3 تعني Y=0 مع كمية 3 لأن U ≥ الكمية.
    */
   u?: string;
+  /** `ship_goods_on_post` المحفوظة على المرتجع (افتراض المربّع). */
+  shipGoodsOnPost?: boolean;
   rejectWhenShipFalse?: boolean;
   /** `returnable-lines/` يعيد 500. */
   returnableFails?: boolean;
@@ -43,6 +45,8 @@ interface OpenOptions {
   loadedQuantity?: string;
   /** ردّ `purchase-settings/current/` لا يُرسَل حتى يُحَلّ هذا الوعد. */
   settingsGate?: Promise<void>;
+  /** ردّ `returnable-lines/` لا يُرسَل حتى يُحَلّ هذا الوعد. */
+  returnableGate?: Promise<void>;
 }
 
 const RETURN_INVOICE = (opts: OpenOptions = {}, quantity = '3.0000') => ({
@@ -68,7 +72,7 @@ const RETURN_INVOICE = (opts: OpenOptions = {}, quantity = '3.0000') => ({
   return_mode: opts.returnMode ?? 'invoice',
   original_invoice: 88,
   original_invoice_number: 'PINV-0088',
-  ship_goods_on_post: true,
+  ship_goods_on_post: opts.shipGoodsOnPost ?? true,
   receipt_status: 'not_received',
   receipt_status_display: 'غير مستلمة',
   amount_paid: 0,
@@ -125,7 +129,7 @@ const openReturn = async (
   page: Page,
   opts: OpenOptions = {},
 ): Promise<{ calls: Calls; posts: Posted[] }> => {
-  const calls: Calls = { returnable: 0, settings: 0 };
+  const calls: Calls = { returnable: 0, settings: 0, invoiceAfterLoad: 0 };
   const posts: Posted[] = [];
   // `loaded` يُرفع بعد اكتمال تحميل المحرّر (أسفل الدالة)، لا بعدّ طلبات GET:
   // وضع التطوير قد يجلب الفاتورة مرّتين عند التحميل (StrictMode)، فعدّاد «أول
@@ -196,6 +200,7 @@ const openReturn = async (
     }
     if (url.pathname.endsWith('/purchase-invoices/88/returnable-lines/')) {
       calls.returnable += 1;
+      if (opts.returnableGate) await opts.returnableGate;
       if (opts.returnableFails) return json({ error: 'تعذّر' }, 500);
       return json(RETURN_LINES(opts.u ?? '2.0000'));
     }
@@ -208,6 +213,8 @@ const openReturn = async (
       return json({ journal_id: 777, message: 'تم الترحيل بنجاح' });
     }
     if (url.pathname.endsWith('/purchase-invoices/95/')) {
+      // جلب الفاتورة المحفوظة قبل الترحيل (لا إعادة التحميل بعده).
+      if (loaded && posts.length === 0) calls.invoiceAfterLoad += 1;
       const quantity = !loaded && opts.loadedQuantity ? opts.loadedQuantity : '3.0000';
       return json(RETURN_INVOICE(opts, quantity));
     }
@@ -281,6 +288,96 @@ test('الإعداد always: لا نافذة، والجسم بلا ship_goods_on
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect(posts[0].body).toEqual({});
   expect(calls.returnable).toBe(0);
+  expect(calls.invoiceAfterLoad).toBe(0);
+});
+
+test('الإعداد never: لا نافذة ولا returnable-lines ولا جلب للفاتورة المحفوظة، والجسم {}', async ({ page }) => {
+  const { calls, posts } = await openReturn(page, { setting: 'never' });
+  await expect.poll(() => calls.settings).toBeGreaterThan(0);
+
+  await clickToolbarPost(page);
+
+  await expect.poll(() => posts.length).toBe(1);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(posts[0].body).toEqual({});
+  expect(calls.returnable).toBe(0);
+  expect(calls.invoiceAfterLoad).toBe(0);
+});
+
+test('ship_goods_on_post المحفوظة false: المربّع غير مؤشَّر والتأكيد يرسل false', async ({ page }) => {
+  const { posts } = await openReturn(page, { shipGoodsOnPost: false });
+
+  await clickToolbarPost(page);
+  await expect(page.getByText('إخراج 1 من المخزن الآن؟')).toBeVisible();
+  await expect(page.getByRole('alertdialog').getByRole('checkbox')).not.toBeChecked();
+
+  await page.getByRole('alertdialog').getByRole('button', { name: 'ترحيل', exact: true }).click();
+
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].body).toEqual({ ship_goods_on_post: false });
+});
+
+test('حارس الترحيل المزدوج في الشريط: ضغطتان متزامنتان ⇒ returnable واحد ونافذة واحدة وPOST واحد', async ({ page }) => {
+  let releaseReturnable: () => void = () => {};
+  const returnableGate = new Promise<void>((resolve) => { releaseReturnable = resolve; });
+  const { calls, posts } = await openReturn(page, { returnableGate });
+
+  const postButton = page.getByRole('button', { name: /^ترحيل/ }).first();
+  await expect(postButton).toBeEnabled();
+  // ضغطتان في المهمّة المتزامنة نفسها قبل أي إعادة تصيير: كلتاهما ترى posting=false.
+  await postButton.evaluate((el) => {
+    (el as HTMLButtonElement).click();
+    (el as HTMLButtonElement).click();
+  });
+  await expect.poll(() => calls.returnable).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: /^\.\.\.ترحيل/ }).first()).toBeDisabled();
+
+  releaseReturnable();
+  await expect(page.getByText('إخراج 1 من المخزن الآن؟')).toBeVisible();
+  expect(calls.returnable).toBe(1);
+  await expect(page.getByRole('alertdialog')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^\.\.\.ترحيل/ }).first()).toBeDisabled();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'ترحيل', exact: true }).click();
+
+  await expect.poll(() => posts.length).toBe(1);
+  // إشارة الاكتمال: «...ترحيل» يعود «ترحيل» في `finally` بعد معالجة ردّ الـPOST
+  // وإعادة التحميل، فأي POST ثانٍ كان سيصل قبلها. لا نومَ ثابت.
+  await expect(page.getByRole('button', { name: /^ترحيل/ }).first()).toBeEnabled();
+  expect(posts.length).toBe(1);
+  expect(posts[0].body).toEqual({ ship_goods_on_post: true });
+});
+
+test('حارس الترحيل المزدوج في اللوحة: ضغطتان متزامنتان ⇒ returnable واحد ونافذة واحدة وPOST واحد', async ({ page }) => {
+  let releaseReturnable: () => void = () => {};
+  const returnableGate = new Promise<void>((resolve) => { releaseReturnable = resolve; });
+  const { calls, posts } = await openReturn(page, { returnableGate });
+
+  await page.getByRole('button', { name: 'تحرير' }).first().click();
+  await page.getByRole('tab', { name: 'المحاسبة والقيد' }).click();
+  const panel = page.getByTestId('purchase-invoice-accounting-panel');
+  const postButton = panel.getByRole('button', { name: 'ترحيل للمحاسبة' });
+  await expect(postButton).toBeEnabled();
+  // ضغطتان في المهمّة المتزامنة نفسها قبل أي إعادة تصيير: كلتاهما ترى posting=false.
+  await postButton.evaluate((el) => {
+    (el as HTMLButtonElement).click();
+    (el as HTMLButtonElement).click();
+  });
+  await expect.poll(() => calls.returnable).toBeGreaterThan(0);
+  await expect(postButton).toBeDisabled();
+
+  releaseReturnable();
+  await expect(page.getByText('إخراج 1 من المخزن الآن؟')).toBeVisible();
+  expect(calls.returnable).toBe(1);
+  await expect(page.getByRole('alertdialog')).toHaveCount(1);
+  await expect(postButton).toBeDisabled();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'ترحيل', exact: true }).click();
+
+  await expect.poll(() => posts.length).toBe(1);
+  // إشارة الاكتمال: زرّ اللوحة يعود مفعَّلاً في `finally` بعد معالجة ردّ الـPOST
+  // وإعادة التحميل، فأي POST ثانٍ كان سيصل قبلها. لا نومَ ثابت.
+  await expect(postButton).toBeEnabled();
+  expect(posts.length).toBe(1);
+  expect(posts[0].body).toEqual({ ship_goods_on_post: true });
 });
 
 test('شريط المحرّر: Y من البنود المحفوظة لا من النموذج (النموذج 2 والمحفوظ 3 ⇒ إخراج 1)', async ({ page }) => {
@@ -353,6 +450,7 @@ test('فشل الإعدادات (500): لا نافذة ولا جلب returnable-
   expect(posts.length).toBe(1);
   expect(posts[0].body).toEqual({});
   expect(calls.returnable).toBe(0);
+  expect(calls.invoiceAfterLoad).toBe(0);
 });
 
 test('legacy_combined: لا نافذة ولا نداء returnable-lines', async ({ page }) => {
@@ -379,7 +477,8 @@ test('تبويب المحاسبة: رفض «مستلمة» يظهر حرفياً
 
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0].body).toEqual({ ship_goods_on_post: false });
-  await expect(page.getByText(REJECTION)).toBeVisible();
+  const panel = page.getByTestId('purchase-invoice-accounting-panel');
+  await expect(panel.getByText(REJECTION)).toBeVisible();
 });
 
 test('تبويب المحاسبة للمرتجع: المعاينة غائبة والسطر البديل ظاهر، وزرّه يمرّ بالنافذة', async ({ page }) => {

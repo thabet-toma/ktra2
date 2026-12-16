@@ -6,21 +6,19 @@
  * يحسم `ship_goods_on_post` (docs/decisions/purchase_returns_split.md §3.2 و§3.8).
  *
  * مصدرٌ واحد لمسارَي الترحيل (شريط أدوات المحرّر · لوحة «المحاسبة والقيد»)؛
- * نسختان تفترقان يوماً في الشرط أو في الافتراضي أو في حساب Y.
+ * نسختان تفترقان يوماً في الشرط أو في الافتراضي أو في حساب Y. نواة القرار بلا DOM
+ * `resolveReturnShipOnPost` تسكن `utils/purchaseReturnSplit.ts` كي تُختبر بلا DOM،
+ * وهنا غلافها الذي يربطها بالشبكة والسؤال.
  */
 import React from "react";
 import { formatQuantity } from "@/utils/formatNumber";
 import { purchaseInvoiceApi } from "@/services/purchaseInvoiceApi";
-import {
-  returnReceivedPortion,
-  returnShipPromptNeeded,
-  type ReturnableLineForShip,
-  type ReturnGoodsOnPostSetting,
-  type ReturnMode,
-  type ReturnShipLine,
+import { resolveReturnShipOnPost as resolveReturnShipOnPostCore } from "@/utils/purchaseReturnSplit";
+import type {
+  ReturnGoodsOnPostSetting,
+  ReturnOnPostInvoice,
+  ReturnShipDecision,
 } from "@/utils/purchaseReturnSplit";
-
-export type { ReturnGoodsOnPostSetting };
 
 type ConfirmFn = (opts: {
   title?: string;
@@ -29,22 +27,6 @@ type ConfirmFn = (opts: {
   danger?: boolean;
 }) => Promise<boolean>;
 
-/** ما يلزم القرار من الفاتورة — الشكل المشترك بين DTO الخادم و`Invoice` المحوَّلة. */
-export interface ReturnOnPostInvoice {
-  isReturn: boolean;
-  returnMode?: ReturnMode | null;
-  originalInvoiceId?: string | number | null;
-  isPosted?: boolean;
-  /** قيمة `ship_goods_on_post` المحفوظة على المرتجع — افتراض المربّع. */
-  shipGoodsOnPost?: boolean;
-  items: ReturnShipLine[];
-}
-
-export interface ReturnShipDecision {
-  cancelled: boolean;
-  shipGoodsOnPost?: boolean;
-}
-
 /**
  * يسأل عن إخراج Y من المخزن. يعيد الاختيار، أو `null` إن ألغى المستخدم.
  *
@@ -52,7 +34,7 @@ export interface ReturnShipDecision {
  * يُرسم في مزوّد خارج هذا المكوّن، فربطه بحالة React هنا يعني إعادة رسمه مع
  * كل نقرة.
  */
-export async function askReturnOnPost(
+async function askReturnOnPost(
   confirm: ConfirmFn,
   receivedQty: number,
   defaultValue: boolean,
@@ -88,67 +70,18 @@ export async function askReturnOnPost(
   return accepted ? choice.value : null;
 }
 
-/**
- * قرار المسارين: يجلب `returnable-lines` فقط حين تتحقّق بقية الشروط (مرتجع
- * فاتورة، أصل، غير مرحّل، إعداد «ask»)، ثم يحسب Y ويسأل.
- *
- * `setting`: قيمة `return_goods_on_post` الخام كما وصلت، بلا تحويل من المستدعي:
- *  - `null` = تعذّر جلب الإعدادات ⇒ لا نافذة ويُرحَّل بلا الحقل.
- *  - `undefined` = ردٌّ ناجح بلا الحقل ⇒ «ask» (افتراض الخادم)، ويملك هذا
- *    الافتراضَ `returnShipPromptNeeded` وحده.
- *  - غير ذلك: القيمة المحفوظة.
- * المستدعي ينتظر وصول الإعدادات قبل التمرير، فـ«لم تصل بعد» ليست حالةً هنا.
- *
- * فشل جلب `returnable-lines` أو غياب Y لا يحجب الترحيل: يُرسَل بلا
- * `ship_goods_on_post` ويبقى الخادم المرجع النهائي. `cancelled` وحدها تعني
- * «لا ترحيل ولا طلب».
- */
+/** غلاف `resolveReturnShipOnPost` النقيّ: يربط جلب `returnable-lines` ونافذة التأكيد. */
 export async function resolveReturnShipOnPost(input: {
   confirm: ConfirmFn;
   invoice: ReturnOnPostInvoice;
   setting: ReturnGoodsOnPostSetting | null | undefined;
 }): Promise<ReturnShipDecision> {
-  const { invoice } = input;
-  const base = {
-    isReturn: invoice.isReturn,
-    returnMode: invoice.returnMode,
-    hasOriginal:
-      invoice.originalInvoiceId !== null
-      && invoice.originalInvoiceId !== undefined
-      && String(invoice.originalInvoiceId).trim() !== "",
-    isPosted: Boolean(invoice.isPosted),
+  return resolveReturnShipOnPostCore({
+    invoice: input.invoice,
     setting: input.setting,
-  };
-
-  // شرطٌ رخيص قبل الشبكة: لا نطلب returnable-lines لحالةٍ لن يُسأل فيها أصلاً.
-  if (!returnShipPromptNeeded({ ...base, receivedQty: 1 })) {
-    return { cancelled: false };
-  }
-
-  let returnable: ReturnableLineForShip[];
-  try {
-    const data = await purchaseInvoiceApi.getReturnableLines(
-      Number(invoice.originalInvoiceId),
-    );
-    returnable = data.lines;
-  } catch (error) {
-    console.warn(
-      "[purchase-return] تعذّر جلب returnable-lines — يُرحَّل بلا ship_goods_on_post",
-      error,
-    );
-    return { cancelled: false };
-  }
-
-  const receivedQty = returnReceivedPortion(invoice.items, returnable);
-  if (!returnShipPromptNeeded({ ...base, receivedQty })) {
-    return { cancelled: false };
-  }
-
-  const answer = await askReturnOnPost(
-    input.confirm,
-    receivedQty,
-    invoice.shipGoodsOnPost !== false,
-  );
-  if (answer === null) return { cancelled: true };
-  return { cancelled: false, shipGoodsOnPost: answer };
+    getReturnableLines: async (originalInvoiceId) =>
+      (await purchaseInvoiceApi.getReturnableLines(originalInvoiceId)).lines,
+    ask: (receivedQty, defaultValue) =>
+      askReturnOnPost(input.confirm, receivedQty, defaultValue),
+  });
 }

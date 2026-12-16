@@ -1,13 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { PurchaseInvoiceDto } from '../types/purchaseInvoice.ts';
 import {
   purchaseReturnLabel,
+  resolveReturnShipOnPost,
+  returnOnPostInvoiceFromDto,
   returnReceivedPortion,
+  returnShipPreconditions,
   returnShipPromptNeeded,
+  returnShipSettingAllowsPrompt,
+  settingsReturnGoodsOnPost,
   splitReturnQuantity,
   summarizeReturnSplit,
   toQty,
-  type ReturnGoodsOnPostSetting,
+  type ReturnOnPostInvoice,
+  type ReturnShipPreconditionsInput,
   type ReturnShipPromptInput,
 } from './purchaseReturnSplit.ts';
 
@@ -217,6 +224,25 @@ test('returnReceivedPortion: بند غائب عن returnable لا يدخل في 
   );
 });
 
+test('returnReceivedPortion: كمية تتجاوز returnable ⇒ null (لا سؤال والخادم يرفض)', () => {
+  // Q=4 C=0 R=2 (U=2، returnable=4) وبند المرتجع عُدّل إلى 6.
+  assert.equal(
+    returnReceivedPortion([{ returnOfItem: 501, quantity: 6 }], [RETURNABLE()]),
+    null,
+  );
+  // الجمع قبل الفحص: بندان (3+3) لنفس البند يتجاوزان returnable=4.
+  assert.equal(
+    returnReceivedPortion(
+      [
+        { returnOfItem: 501, quantity: 3 },
+        { returnOfItem: 501, quantity: 3 },
+      ],
+      [RETURNABLE()],
+    ),
+    null,
+  );
+});
+
 test('returnReceivedPortion: الكميات العشرية بتقريب أربع منازل', () => {
   assert.equal(
     returnReceivedPortion(
@@ -249,13 +275,194 @@ test('returnShipPromptNeeded: ask وY>0 ⇒ true، وكل شرطٍ يُسقطه 
   // الإعداد غائب من ردٍّ ناجح = ask (افتراضي الخادم). null وحدها «تعذّر الجلب» فلا سؤال.
   assert.equal(returnShipPromptNeeded({ ...base, setting: undefined }), true);
   assert.equal(returnShipPromptNeeded({ ...base, setting: null }), false);
-  // المسار الحقيقي: المستدعي يمرّر `return_goods_on_post` الخام بلا تحويل، فردٌّ
-  // ناجح بلا الحقل يصل `undefined` — والافتراض «ask» تملكه هذه الدالّة وحدها.
-  const settingsWithoutField: { return_goods_on_post?: ReturnGoodsOnPostSetting } = {};
+});
+
+test('returnShipPreconditions: الشروط الرخيصة وحدها بلا كمية Y', () => {
+  const base: ReturnShipPreconditionsInput = {
+    isReturn: true,
+    returnMode: 'invoice',
+    hasOriginal: true,
+    isPosted: false,
+    setting: 'ask',
+  };
+  assert.equal(returnShipPreconditions(base), true);
+  assert.equal(returnShipPreconditions({ ...base, setting: undefined }), true);
+  assert.equal(returnShipPreconditions({ ...base, isReturn: false }), false);
+  assert.equal(returnShipPreconditions({ ...base, returnMode: 'legacy_combined' }), false);
+  assert.equal(returnShipPreconditions({ ...base, returnMode: undefined }), false);
+  assert.equal(returnShipPreconditions({ ...base, hasOriginal: false }), false);
+  assert.equal(returnShipPreconditions({ ...base, isPosted: true }), false);
+  assert.equal(returnShipPreconditions({ ...base, setting: 'always' }), false);
+  assert.equal(returnShipPreconditions({ ...base, setting: 'never' }), false);
+  assert.equal(returnShipPreconditions({ ...base, setting: null }), false);
+});
+
+test('returnShipSettingAllowsPrompt: ask والغائب يسمحان، وalways/never/null لا', () => {
+  assert.equal(returnShipSettingAllowsPrompt('ask'), true);
+  assert.equal(returnShipSettingAllowsPrompt(undefined), true);
+  assert.equal(returnShipSettingAllowsPrompt('always'), false);
+  assert.equal(returnShipSettingAllowsPrompt('never'), false);
+  assert.equal(returnShipSettingAllowsPrompt(null), false);
+});
+
+test('returnOnPostInvoiceFromDto: يحوّل حقول DTO المرتجع إلى مدخل القرار', () => {
+  const dto: PurchaseInvoiceDto = {
+    partner: 4,
+    subtotal: 30,
+    grand_total: 30,
+    status: 'completed',
+    is_return: true,
+    return_mode: 'invoice',
+    original_invoice: 88,
+    is_posted: false,
+    ship_goods_on_post: true,
+    items: [
+      {
+        name: 'منتج الاختبار',
+        quantity: 3,
+        unit_price: 10,
+        total_price: 30,
+        return_of_item: 501,
+      },
+    ],
+  };
+  assert.deepEqual(returnOnPostInvoiceFromDto(dto), {
+    isReturn: true,
+    returnMode: 'invoice',
+    originalInvoiceId: 88,
+    isPosted: false,
+    shipGoodsOnPost: true,
+    items: [{ returnOfItem: 501, quantity: 3 }],
+  });
+});
+
+test('returnOnPostInvoiceFromDto: is_return الغائب ⇒ isReturn false', () => {
+  const dto: PurchaseInvoiceDto = {
+    partner: 4,
+    subtotal: 0,
+    grand_total: 0,
+    status: 'draft',
+    items: [],
+  };
+  assert.equal(returnOnPostInvoiceFromDto(dto).isReturn, false);
+});
+
+test('settingsReturnGoodsOnPost: القيمة الخام، والغائب undefined، والفشل null بلا رفض', async () => {
   assert.equal(
-    returnShipPromptNeeded({ ...base, setting: settingsWithoutField.return_goods_on_post }),
-    true,
+    await settingsReturnGoodsOnPost(Promise.resolve({ return_goods_on_post: 'always' as const })),
+    'always',
   );
+  assert.equal(await settingsReturnGoodsOnPost(Promise.resolve({})), undefined);
+  assert.equal(
+    await settingsReturnGoodsOnPost(Promise.reject(new Error('500'))),
+    null,
+  );
+});
+
+const PROMPT_INVOICE = (overrides: Partial<ReturnOnPostInvoice> = {}): ReturnOnPostInvoice => ({
+  isReturn: true,
+  returnMode: 'invoice',
+  originalInvoiceId: 88,
+  isPosted: false,
+  shipGoodsOnPost: true,
+  items: [{ returnOfItem: 501, quantity: 3 }],
+  ...overrides,
+});
+
+test('resolveReturnShipOnPost: إلغاء النافذة ⇒ cancelled بلا shipGoodsOnPost', async () => {
+  const asked: Array<{ receivedQty: number; defaultValue: boolean }> = [];
+  const result = await resolveReturnShipOnPost({
+    invoice: PROMPT_INVOICE(),
+    setting: 'ask',
+    getReturnableLines: async () => [RETURNABLE()],
+    ask: async (receivedQty, defaultValue) => {
+      asked.push({ receivedQty, defaultValue });
+      return null;
+    },
+  });
+  assert.deepEqual(result, { cancelled: true });
+  assert.deepEqual(asked, [{ receivedQty: 1, defaultValue: true }]);
+});
+
+test('resolveReturnShipOnPost: فشل returnable-lines ⇒ يُرحَّل بلا قيمة ولا سؤال', async () => {
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    let askCalls = 0;
+    const result = await resolveReturnShipOnPost({
+      invoice: PROMPT_INVOICE(),
+      setting: 'ask',
+      getReturnableLines: async () => { throw new Error('500'); },
+      ask: async () => { askCalls += 1; return true; },
+    });
+    assert.deepEqual(result, { cancelled: false });
+    assert.equal('shipGoodsOnPost' in result, false);
+    assert.equal(askCalls, 0);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test('resolveReturnShipOnPost: Y=0 ⇒ لا سؤال وبلا قيمة', async () => {
+  let askCalls = 0;
+  const result = await resolveReturnShipOnPost({
+    invoice: PROMPT_INVOICE(),
+    setting: 'ask',
+    getReturnableLines: async () => [RETURNABLE({ U: '3.0000' })],
+    ask: async () => { askCalls += 1; return true; },
+  });
+  assert.deepEqual(result, { cancelled: false });
+  assert.equal('shipGoodsOnPost' in result, false);
+  assert.equal(askCalls, 0);
+});
+
+test('resolveReturnShipOnPost: كمية تتجاوز returnable ⇒ لا سؤال والخادم يرفض', async () => {
+  let askCalls = 0;
+  const result = await resolveReturnShipOnPost({
+    invoice: PROMPT_INVOICE({ items: [{ returnOfItem: 501, quantity: 6 }] }),
+    setting: 'ask',
+    getReturnableLines: async () => [RETURNABLE()],
+    ask: async () => { askCalls += 1; return true; },
+  });
+  assert.deepEqual(result, { cancelled: false });
+  assert.equal('shipGoodsOnPost' in result, false);
+  assert.equal(askCalls, 0);
+});
+
+test('resolveReturnShipOnPost: افتراض المربّع من ship_goods_on_post المحفوظة، والجواب يعود', async () => {
+  const defaults: boolean[] = [];
+  const result = await resolveReturnShipOnPost({
+    invoice: PROMPT_INVOICE({ shipGoodsOnPost: false }),
+    setting: 'ask',
+    getReturnableLines: async () => [RETURNABLE()],
+    ask: async (_receivedQty, defaultValue) => {
+      defaults.push(defaultValue);
+      return defaultValue;
+    },
+  });
+  assert.deepEqual(defaults, [false]);
+  assert.deepEqual(result, { cancelled: false, shipGoodsOnPost: false });
+});
+
+test('resolveReturnShipOnPost: always/never/legacy/null ⇒ بلا جلب returnable-lines وبلا سؤال', async () => {
+  for (const scenario of [
+    { setting: 'always' as const, invoice: PROMPT_INVOICE() },
+    { setting: 'never' as const, invoice: PROMPT_INVOICE() },
+    { setting: 'ask' as const, invoice: PROMPT_INVOICE({ returnMode: 'legacy_combined' }) },
+    { setting: null, invoice: PROMPT_INVOICE() },
+  ]) {
+    let fetches = 0;
+    let askCalls = 0;
+    const result = await resolveReturnShipOnPost({
+      invoice: scenario.invoice,
+      setting: scenario.setting,
+      getReturnableLines: async () => { fetches += 1; return [RETURNABLE()]; },
+      ask: async () => { askCalls += 1; return true; },
+    });
+    assert.deepEqual(result, { cancelled: false });
+    assert.equal(fetches, 0);
+    assert.equal(askCalls, 0);
+  }
 });
 
 test('summarize: العدّادات والصفوف المتجاوزة وغير الصالحة', () => {

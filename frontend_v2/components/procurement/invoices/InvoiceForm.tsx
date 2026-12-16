@@ -96,10 +96,13 @@ import {
 import { AttachmentsSection } from "@/components/forms/shared/AttachmentsSection";
 import { PurchaseInvoiceAccountingPanel } from "./PurchaseInvoiceAccountingPanel";
 import { askReceiveOnPost, receiveOnPostApplies } from "./receiveOnPostPrompt";
+import { resolveReturnShipOnPost } from "./returnOnPostPrompt";
 import {
-  resolveReturnShipOnPost,
+  returnOnPostInvoiceFromDto,
+  returnShipSettingAllowsPrompt,
+  settingsReturnGoodsOnPost,
   type ReturnGoodsOnPostSetting,
-} from "./returnOnPostPrompt";
+} from "@/utils/purchaseReturnSplit";
 import { ReceiveGoodsModal } from "./ReceiveGoodsModal";
 import {
   DocumentPaymentPanel,
@@ -206,6 +209,8 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
   const [saving, setSaving] = useState(false);
   // M2: ترحيل/تراجع داخل المحرر — توحيداً مع شاشة المبيعات (شريط أدوات واحد).
   const [posting, setPosting] = useState(false);
+  // PRET-M6d-FOLLOWUP: حارس متزامن يمنع الترحيل المزدوج قبل أول await.
+  const postInFlightRef = useRef(false);
   const [accMsg, setAccMsg] = useState<string | null>(null);
   // SAVE-3: سبب فشل الحفظ كان يُعرض في toast يختفي بعد ثوانٍ، فيبقى المستخدم
   // أمام نموذج ممتلئ بلا تفسير. الآن يبقى في لافتة ثابتة حتى الحفظ التالي،
@@ -338,10 +343,7 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
   useEffect(() => {
     let cancelled = false;
     const settingsRequest = purchaseInvoiceApi.getSettings();
-    returnGoodsOnPostRef.current = settingsRequest.then(
-      (s) => s.return_goods_on_post,
-      () => null,
-    );
+    returnGoodsOnPostRef.current = settingsReturnGoodsOnPost(settingsRequest);
     settingsRequest
       .then((s) => {
         if (cancelled) return;
@@ -1043,51 +1045,46 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
       return false;
     }
     const targetId = idOverride ?? formData.id;
-    if (!targetId || posting) return false;
-    const answer = await askReceiveChoice();
-    if (answer === null) return false;
-    const receiveChoice = answer;
-
-    /* PRET-M6d: مرتجع الفاتورة يسأل عن إخراج Y من المخزن عند الترحيل — نفس
-       دالّة القرار التي تستعملها لوحة المحاسبة، لا نسخة ثانية. الخادم يرحّل
-       البنود **المحفوظة** لا ما في النموذج (قد يحمل تعديلاً غير محفوظ)، فكل
-       مدخلات القرار من الفاتورة المحفوظة كما في اللوحة. */
-    let shipChoice: boolean | undefined;
-    if (formData.isReturn) {
-      let saved: PurchaseInvoiceDto | null = null;
-      try {
-        saved = await purchaseInvoiceApi.get(Number(targetId));
-      } catch (error) {
-        console.warn(
-          "[purchase-return] تعذّر جلب المرتجع المحفوظ — يُرحَّل بلا ship_goods_on_post",
-          error,
-        );
-      }
-      if (saved) {
-        const decision = await resolveReturnShipOnPost({
-          confirm,
-          invoice: {
-            isReturn: true,
-            returnMode: saved.return_mode,
-            originalInvoiceId: saved.original_invoice,
-            isPosted: Boolean(saved.is_posted),
-            shipGoodsOnPost: saved.ship_goods_on_post,
-            items: (saved.items || []).map((item) => ({
-              returnOfItem: item.return_of_item,
-              quantity: item.quantity,
-            })),
-          },
-          setting: await returnGoodsOnPostRef.current,
-        });
-        if (decision.cancelled) return false;
-        shipChoice = decision.shipGoodsOnPost;
-      }
-    }
-
-    setAccErr(null);
-    setAccMsg(null);
+    if (!targetId || posting || postInFlightRef.current) return false;
+    postInFlightRef.current = true;
     setPosting(true);
     try {
+      const answer = await askReceiveChoice();
+      if (answer === null) return false;
+      const receiveChoice = answer;
+
+      /* PRET-M6d: مرتجع الفاتورة يسأل عن إخراج Y من المخزن عند الترحيل — نفس
+         دالّة القرار التي تستعملها لوحة المحاسبة، لا نسخة ثانية. الخادم يرحّل
+         البنود **المحفوظة** لا ما في النموذج (قد يحمل تعديلاً غير محفوظ)، فكل
+         مدخلات القرار من الفاتورة المحفوظة كما في اللوحة. */
+      let shipChoice: boolean | undefined;
+      if (formData.isReturn) {
+        const setting = await returnGoodsOnPostRef.current;
+        // returnShipSettingAllowsPrompt: always/never/فشل الجلب ⇒ لا سؤال: لا جلب للفاتورة المحفوظة ولا returnable-lines.
+        if (returnShipSettingAllowsPrompt(setting)) {
+          let saved: PurchaseInvoiceDto | null = null;
+          try {
+            saved = await purchaseInvoiceApi.get(Number(targetId));
+          } catch (error) {
+            console.warn(
+              "[purchase-return] تعذّر جلب المرتجع المحفوظ — يُرحَّل بلا ship_goods_on_post",
+              error,
+            );
+          }
+          if (saved) {
+            const decision = await resolveReturnShipOnPost({
+              confirm,
+              invoice: returnOnPostInvoiceFromDto(saved),
+              setting,
+            });
+            if (decision.cancelled) return false;
+            shipChoice = decision.shipGoodsOnPost;
+          }
+        }
+      }
+
+      setAccErr(null);
+      setAccMsg(null);
       const res = await purchaseInvoiceApi.postToAccounting(
         Number(targetId),
         { receiveOnPost: receiveChoice, shipGoodsOnPost: shipChoice },
@@ -1101,6 +1098,7 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
       setAccErr(humanizeThrown(e, "تعذّر ترحيل الفاتورة"));
       return false;
     } finally {
+      postInFlightRef.current = false;
       setPosting(false);
     }
   };

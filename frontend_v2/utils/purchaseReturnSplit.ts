@@ -10,12 +10,17 @@
  * PRET-M6b2: البند الذي يعيده الخادم بالمسار القديم (`returnMode='legacy_combined'`)
  * لا يُقسَّم أصلاً — الكمية كلها `legacyOut` وتخرج من المخزن عند الترحيل.
  *
- * دالّة نقيّة تُستهلَك من محرّر مرتجع الفاتورة
+ * دوالّ التقسيم نقيّة تُستهلَك من محرّر مرتجع الفاتورة
  * (`frontend_v2/components/sales/PurchaseReturnEditor.tsx`) ومن قرار الترحيل
  * (`frontend_v2/components/procurement/invoices/returnOnPostPrompt.tsx`) ومن
- * شارة النوع في `frontend_v2/components/procurement/invoices/InvoiceList.tsx`؛
- * لا JSX ولا متصفح كي تُختبر بـ`node --test`.
+ * شارة النوع في `frontend_v2/components/procurement/invoices/InvoiceList.tsx`
+ * ومن مسارَي الترحيل في `frontend_v2/components/procurement/invoices/InvoiceForm.tsx`
+ * و`frontend_v2/components/procurement/invoices/PurchaseInvoiceAccountingPanel.tsx`.
+ * والملف يضمّ أيضاً نواة قرار الترحيل `resolveReturnShipOnPost` بحقن الشبكة
+ * والسؤال، لا تقسيم الكميات وحده؛ لا JSX ولا متصفح كي تُختبر بـ`node --test`.
  */
+
+import type { PurchaseInvoiceDto } from "../types/purchaseInvoice";
 
 export type ReturnMode = "invoice" | "legacy_combined";
 
@@ -100,7 +105,17 @@ export function splitReturnQuantity(input: ReturnSplitInput): ReturnSplit {
 /** `PurchaseSettings.return_goods_on_post` — تعريفٌ واحد للخدمة والشاشة. */
 export type ReturnGoodsOnPostSetting = 'ask' | 'always' | 'never';
 
-/** سطر مرتجع الفاتورة كما تصل به الشاشة (المحوّل يسمّيه `returnOfItem`). */
+/**
+ * هل يسمح الإعداد بالسؤال عن إخراج البضاعة عند الترحيل؟ `ask` والغائب من ردٍّ
+ * ناجح (`undefined` = افتراض الخادم) نعم؛ `always`/`never`/`null` (تعذّر الجلب) لا.
+ */
+export function returnShipSettingAllowsPrompt(
+  setting: ReturnGoodsOnPostSetting | null | undefined,
+): boolean {
+  return setting === 'ask' || setting === undefined;
+}
+
+/** سطر مرتجع الفاتورة الذي يحسب منه قرار الترحيل Y (يُبنى من DTO عبر `returnOnPostInvoiceFromDto`). */
 export interface ReturnShipLine {
   returnOfItem?: number | string | null;
   quantity: unknown;
@@ -120,11 +135,14 @@ export interface ReturnableLineForShip {
  * المتكرّرة لنفس `return_of_item` **قبل** التقسيم على U ذلك البند، فبندان
  * (2+1) وU=2 يعطيان Y=1 لا 0. بندٌ بلا `return_of_item`، أو غائبٌ عن
  * `returnable`، أو `return_mode='legacy_combined'` لا يدخل في Y.
+ *
+ * `null` حين يتجاوز مجموع كمية المرتجع لأيّ `return_of_item` قيمةَ `returnable`
+ * لذلك البند: لا معنى للسؤال والخادم سيرفض الترحيل برسالته الحرفية.
  */
 export function returnReceivedPortion(
   returnLines: ReturnShipLine[],
   returnable: ReturnableLineForShip[],
-): number {
+): number | null {
   const byItem = new Map<string, ReturnableLineForShip>();
   for (const row of returnable) {
     byItem.set(String(row.return_of_item), row);
@@ -152,12 +170,13 @@ export function returnReceivedPortion(
       returnable: row.returnable,
       returnMode: row.return_mode ?? undefined,
     });
+    if (split.exceeds) return null;
     received += split.received;
   }
   return round4(received);
 }
 
-export interface ReturnShipPromptInput {
+export interface ReturnShipPreconditionsInput {
   isReturn: boolean;
   returnMode?: ReturnMode | null;
   /** هل للمرتجع فاتورة أصلية؟ (الحرّ يُخرج دائماً بلا سؤال). */
@@ -168,6 +187,21 @@ export interface ReturnShipPromptInput {
    * «ask» افتراض الخادم. `null` وحدها تعني «تعذّر جلب الإعداد» فلا سؤال.
    */
   setting?: ReturnGoodsOnPostSetting | null;
+}
+
+/**
+ * الشروط الرخيصة للسؤال قبل أي شبكة: مرتجع فاتورة (`invoice`) له أصل، غير
+ * مرحّل، والإعداد يسمح بالسؤال (`ask` أو غائب؛ `always`/`never`/`null` لا).
+ */
+export function returnShipPreconditions(input: ReturnShipPreconditionsInput): boolean {
+  return Boolean(input.isReturn)
+    && input.returnMode === 'invoice'
+    && Boolean(input.hasOriginal)
+    && !input.isPosted
+    && returnShipSettingAllowsPrompt(input.setting);
+}
+
+export interface ReturnShipPromptInput extends ReturnShipPreconditionsInput {
   receivedQty: unknown;
 }
 
@@ -176,12 +210,121 @@ export interface ReturnShipPromptInput {
  * (`invoice`) له أصل، غير مرحّل، والإعداد «ask» (أو غائب)، وY > 0.
  */
 export function returnShipPromptNeeded(input: ReturnShipPromptInput): boolean {
-  return Boolean(input.isReturn)
-    && input.returnMode === 'invoice'
-    && Boolean(input.hasOriginal)
-    && !input.isPosted
-    && (input.setting === 'ask' || input.setting === undefined)
-    && toQty(input.receivedQty) > 0;
+  return returnShipPreconditions(input) && toQty(input.receivedQty) > 0;
+}
+
+/** ما يلزم القرار من الفاتورة المحفوظة — يبنيه `returnOnPostInvoiceFromDto` من DTO الخادم وحده. */
+export interface ReturnOnPostInvoice {
+  isReturn: boolean;
+  returnMode?: ReturnMode | null;
+  originalInvoiceId?: string | number | null;
+  isPosted?: boolean;
+  /** قيمة `ship_goods_on_post` المحفوظة على المرتجع — افتراض المربّع. */
+  shipGoodsOnPost?: boolean;
+  items: ReturnShipLine[];
+}
+
+/**
+ * وعد إعداد `return_goods_on_post`: يحلّ للقيمة الخام (`undefined` إن غاب
+ * الحقل من ردٍّ ناجح)، و`null` عند فشل الجلب؛ لا يرفض أبداً، والترحيل ينتظره.
+ */
+export function settingsReturnGoodsOnPost(
+  request: Promise<{ return_goods_on_post?: ReturnGoodsOnPostSetting }>,
+): Promise<ReturnGoodsOnPostSetting | null | undefined> {
+  return request.then(
+    (s) => s.return_goods_on_post,
+    () => null,
+  );
+}
+
+/** تعيين DTO المرتجع المحفوظ ← مدخل قرار الترحيل، مرّةً واحدة للمسارين. */
+export function returnOnPostInvoiceFromDto(dto: PurchaseInvoiceDto): ReturnOnPostInvoice {
+  return {
+    isReturn: Boolean(dto.is_return),
+    returnMode: dto.return_mode,
+    originalInvoiceId: dto.original_invoice,
+    isPosted: Boolean(dto.is_posted),
+    shipGoodsOnPost: dto.ship_goods_on_post,
+    items: (dto.items || []).map((item) => ({
+      returnOfItem: item.return_of_item,
+      quantity: item.quantity,
+    })),
+  };
+}
+
+export interface ReturnShipDecision {
+  cancelled: boolean;
+  shipGoodsOnPost?: boolean;
+}
+
+export type ReturnableLinesFetcher = (
+  originalInvoiceId: number,
+) => Promise<ReturnableLineForShip[]>;
+
+export type ReturnShipAsker = (
+  receivedQty: number,
+  defaultValue: boolean,
+) => Promise<boolean | null>;
+
+/**
+ * قرار مسارَي الترحيل (نواة بلا DOM بحقن الشبكة والسؤال): يجلب `returnable-lines`
+ * فقط حين تتحقّق شروط `returnShipPreconditions`، ثم يحسب Y ويسأل.
+ *
+ * `setting`: قيمة `return_goods_on_post` الخام كما وصلت، بلا تحويل من المستدعي:
+ *  - `null` = تعذّر جلب الإعدادات ⇒ لا نافذة ويُرحَّل بلا الحقل.
+ *  - `undefined` = ردٌّ ناجح بلا الحقل ⇒ «ask» (افتراض الخادم)، ويملك هذا
+ *    الافتراضَ `returnShipSettingAllowsPrompt` (عبر `returnShipPreconditions`).
+ *  - غير ذلك: القيمة المحفوظة.
+ * المستدعي ينتظر وصول الإعدادات قبل التمرير، فـ«لم تصل بعد» ليست حالةً هنا.
+ *
+ * فشل جلب `returnable-lines`، أو تجاوز `returnable`، أو غياب Y لا يحجب
+ * الترحيل: يُرسَل بلا `ship_goods_on_post` ويبقى الخادم المرجع النهائي.
+ * `cancelled` وحدها تعني «لا ترحيل ولا طلب».
+ */
+export async function resolveReturnShipOnPost(input: {
+  invoice: ReturnOnPostInvoice;
+  setting: ReturnGoodsOnPostSetting | null | undefined;
+  getReturnableLines: ReturnableLinesFetcher;
+  ask: ReturnShipAsker;
+}): Promise<ReturnShipDecision> {
+  const { invoice } = input;
+  const base = {
+    isReturn: invoice.isReturn,
+    returnMode: invoice.returnMode,
+    hasOriginal:
+      invoice.originalInvoiceId !== null
+      && invoice.originalInvoiceId !== undefined
+      && String(invoice.originalInvoiceId).trim() !== "",
+    isPosted: Boolean(invoice.isPosted),
+    setting: input.setting,
+  };
+
+  if (!returnShipPreconditions(base)) {
+    return { cancelled: false };
+  }
+
+  let returnable: ReturnableLineForShip[];
+  try {
+    returnable = await input.getReturnableLines(Number(invoice.originalInvoiceId));
+  } catch (error) {
+    console.warn(
+      "[purchase-return] تعذّر جلب returnable-lines — يُرحَّل بلا ship_goods_on_post",
+      error,
+    );
+    return { cancelled: false };
+  }
+
+  const receivedQty = returnReceivedPortion(invoice.items, returnable);
+  if (
+    receivedQty === null
+    || !returnShipPromptNeeded({ ...base, receivedQty })
+  ) {
+    return { cancelled: false };
+  }
+
+  const answer = await input.ask(receivedQty, invoice.shipGoodsOnPost !== false);
+  if (answer === null) return { cancelled: true };
+  return { cancelled: false, shipGoodsOnPost: answer };
 }
 
 export interface ReturnSplitSummary {
