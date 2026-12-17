@@ -128,6 +128,7 @@ export function mapPurchaseInvoiceDtoToInvoice(dto: PurchaseInvoiceDto): Invoice
     conversionMetadata:
       (dto.conversion_metadata_json as Invoice["conversionMetadata"]) || undefined,
     currency: dto.currency_code === "USD" ? "USD" : "ILS",
+    currencyCode: dto.currency_code || undefined,
     // السعر يُعرض لعملةٍ أجنبية فقط؛ للشيكل يفرض الخادم 1 ولا شيء يُعرض.
     exchangeRate:
       dto.currency_code === "USD" && dto.exchange_rate != null

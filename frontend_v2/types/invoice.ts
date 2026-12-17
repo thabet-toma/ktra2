@@ -248,6 +248,8 @@ export interface Invoice {
         dealTransferCommissionsFromShipmentShareIls?: number;
     };
     currency?: 'USD' | 'ILS';
+    /** رمز عملة الفاتورة الحقيقي من الخادم (`currency_code`) — قد تكون غير USD/ILS. */
+    currencyCode?: string;
     /** سعر صرف الفاتورة لعملة غير الشيكل (نص كما يكتبه المستخدم أو يعيده الخادم). */
     exchangeRate?: number | string;
     imageUrls?: string[];

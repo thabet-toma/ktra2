@@ -3,9 +3,25 @@ import assert from 'node:assert/strict';
 import {
   allocationAmountError,
   defaultAllocationAmount,
+  fillReturnAllocations,
+  openReturnCredits,
   settlementStatusLabel,
   settlementStatusTone,
 } from './purchaseReturnSettlement.ts';
+import type { SurplusRow } from './partySurplus.ts';
+
+const surplusRow = (overrides: Partial<SurplusRow> = {}): SurplusRow => ({
+  source: 'purchase_return',
+  id: 1,
+  label: 'مرتجع فاتورة',
+  date: '2026-12-01',
+  amount: '100.00',
+  unallocated: '100.00',
+  currency: 1,
+  currency_code: 'ILS',
+  exchange_rate: '1',
+  ...overrides,
+});
 
 test('settlementStatusLabel: التسميات الثلاث', () => {
   assert.equal(settlementStatusLabel('settled'), 'مسوّى');
@@ -58,4 +74,73 @@ test('allocationAmountError: المتبقّي أصغر من المفتوح ⇒ �
     allocationAmountError('50.01', '100.00', '50.00'),
     'المبلغ يتجاوز متبقّي الفاتورة (50).',
   );
+});
+
+test('openReturnCredits: يُسقط غير purchase_return ويُبقي مرتجعات الفاتورة بعملة الفاتورة وترتيبها', () => {
+  const rows = [
+    surplusRow({ source: 'supplier_payment', id: 1, unallocated: '999.00' }),
+    surplusRow({ id: 2, unallocated: '100.00' }),
+    surplusRow({ id: 3, currency_code: 'USD', unallocated: '20.00' }),
+    surplusRow({ id: 4, unallocated: '250.00' }),
+  ];
+  const result = openReturnCredits(rows, 'ILS');
+  assert.deepEqual(result.rows.map((r) => r.id), [2, 4]);
+  assert.equal(result.total, 350);
+});
+
+test('openReturnCredits: currency_code: null يُعامل كـILS', () => {
+  const rows = [surplusRow({ id: 7, currency_code: null, currency: null, unallocated: '40.00' })];
+  const result = openReturnCredits(rows, 'ILS');
+  assert.deepEqual(result.rows.map((r) => r.id), [7]);
+  assert.equal(result.total, 40);
+  assert.equal(openReturnCredits(rows, null).total, 40);
+  assert.equal(openReturnCredits(rows, undefined).total, 40);
+});
+
+test('openReturnCredits: يُسقط unallocated صفري', () => {
+  const rows = [
+    surplusRow({ id: 1, unallocated: '0.00' }),
+    surplusRow({ id: 2, unallocated: '25.00' }),
+  ];
+  const result = openReturnCredits(rows, 'ILS');
+  assert.deepEqual(result.rows.map((r) => r.id), [2]);
+  assert.equal(result.total, 25);
+});
+
+test('openReturnCredits: المجموع بالأغورات 0.1 + 0.2 = 0.3 بالضبط', () => {
+  const result = openReturnCredits(
+    [surplusRow({ id: 1, unallocated: '0.10' }), surplusRow({ id: 2, unallocated: '0.20' })],
+    'ILS',
+  );
+  assert.equal(result.total, 0.3);
+});
+
+test('fillReturnAllocations: متبقٍّ أكبر من الكل ⇒ يوزّع على الجميع بترتيبهم', () => {
+  const rows = [
+    surplusRow({ id: 10, unallocated: '100.00' }),
+    surplusRow({ id: 20, unallocated: '250.00' }),
+  ];
+  assert.deepEqual(fillReturnAllocations(rows, 500), { 10: '100.00', 20: '250.00' });
+});
+
+test('fillReturnAllocations: متبقٍّ أصغر من الأول ⇒ يأخذه الأول وحده', () => {
+  const rows = [
+    surplusRow({ id: 10, unallocated: '100.00' }),
+    surplusRow({ id: 20, unallocated: '250.00' }),
+  ];
+  assert.deepEqual(fillReturnAllocations(rows, 40), { 10: '40.00' });
+});
+
+test('fillReturnAllocations: يقطع الثاني جزئياً ويتوقّف عند نفاد الباقي', () => {
+  const rows = [
+    surplusRow({ id: 10, unallocated: '100.00' }),
+    surplusRow({ id: 20, unallocated: '250.00' }),
+    surplusRow({ id: 30, unallocated: '75.00' }),
+  ];
+  assert.deepEqual(fillReturnAllocations(rows, 150), { 10: '100.00', 20: '50.00' });
+});
+
+test('fillReturnAllocations: متبقٍّ 0 ⇒ {}', () => {
+  const rows = [surplusRow({ id: 10, unallocated: '100.00' })];
+  assert.deepEqual(fillReturnAllocations(rows, 0), {});
 });

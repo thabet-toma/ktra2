@@ -97,6 +97,7 @@ import {
 import { AttachmentsSection } from "@/components/forms/shared/AttachmentsSection";
 import { PurchaseInvoiceAccountingPanel } from "./PurchaseInvoiceAccountingPanel";
 import { PurchaseReturnSettlementPanel } from "./PurchaseReturnSettlementPanel";
+import { PurchaseReturnCreditBanner } from "./PurchaseReturnCreditBanner";
 import { askReceiveOnPost, receiveOnPostApplies } from "./receiveOnPostPrompt";
 import { resolveReturnShipOnPost } from "./returnOnPostPrompt";
 import {
@@ -3835,6 +3836,8 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
     />
   );
 
+  const returnCreditCurrency = formData.currencyCode || formData.currency || "ILS";
+
   return (
     <div
       id="purchase-invoice-print"
@@ -4361,6 +4364,12 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
     >
       <DocumentDraftBanners draft={draftApi} onApplyDraft={onRestoreDraft} onUndo={handleUndoDraft} isTouched={dirtyRef.current} readOnly={effectiveReadOnly} />
       {returnBanner}
+      {!formData.isReturn && Number(formData.supplierId) > 0 && !formData.importPayment ? <PurchaseReturnCreditBanner
+        partnerId={Number(formData.supplierId)} invoiceId={Number(formData.id) || null}
+        currencyCode={returnCreditCurrency} isPosted={Boolean(formData.isPosted)}
+        invoiceRemaining={Number(formData.remainingBalance) || 0}
+        fxSupported={isBaseCurrency({ Code: returnCreditCurrency }) || (returnCreditCurrency === "USD" && Number(formData.exchangeRate) === 1)}
+        onChanged={() => reloadInvoice()} /> : null}
       {saveErrorBanner}
       {accBanner}
       {/* وضع القراءة: مستند مُنسَّق بدل شبكة الإدخال المعطّلة. */}
