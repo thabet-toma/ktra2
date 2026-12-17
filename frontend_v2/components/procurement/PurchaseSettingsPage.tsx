@@ -5,9 +5,10 @@
  * تلقائياً عند اختيار منتج في بند فاتورة الشراء (آخر سعر شراء / أقل سعر شراء).
  */
 import React, { useCallback, useEffect, useState } from "react";
-import { ClipboardList, FileText, Info, Loader2, PackageCheck, Save, ScanBarcode, Stamp, Tags, TrendingUp, Wallet } from "lucide-react";
+import { ClipboardList, FileText, Info, Loader2, PackageCheck, PackageMinus, Save, ScanBarcode, Stamp, Tags, TrendingUp, Wallet } from "lucide-react";
 import { purchaseInvoiceApi } from "../../services/purchaseInvoiceApi";
 import { apiGetList } from "../../services/restApi";
+import { normalizeReturnGoodsOnPost, type ReturnGoodsOnPostSetting } from "../../utils/purchaseReturnSplit";
 import { resolveTenantId } from "../../utils/tenantContext";
 import { KitDocumentShell, type KitToolbarAction } from "../kit";
 import { AccountTreeField } from "../accounting/AccountTreePicker";
@@ -34,6 +35,24 @@ const STRATEGIES: { value: string; label: string; hint: string }[] = [
   },
 ];
 
+const RETURN_GOODS_ON_POST_OPTIONS: { value: ReturnGoodsOnPostSetting; label: string; hint: string }[] = [
+  {
+    value: "ask",
+    label: "اسأل عند الترحيل (الافتراضي)",
+    hint: "تعرض نافذة الترحيل الكمية المستلمة وتسأل: إخراجها من المخزن الآن؟",
+  },
+  {
+    value: "always",
+    label: "أخرِج دائماً",
+    hint: "الترحيل يُخرج الكمية المستلمة من المخزن تلقائياً بمرتجع إرسالية، بلا سؤال.",
+  },
+  {
+    value: "never",
+    label: "لا تُخرج أبداً",
+    hint: "الترحيل محاسبي فقط، وتُخرَج البضاعة لاحقاً بمرتجع إرسالية مستقل.",
+  },
+];
+
 const PurchaseSettingsPage: React.FC = () => {
   const [strategy, setStrategy] = useState<string>("LAST_PURCHASE");
   // T-A4: الصندوق الافتراضي لفواتير الشراء.
@@ -42,6 +61,8 @@ const PurchaseSettingsPage: React.FC = () => {
   const [usePurchaseOrders, setUsePurchaseOrders] = useState(false);
   // استلام البضاعة للمخزن مع الترحيل، أو تأجيله لنافذة الاستلام ببنودها.
   const [receiveOnPost, setReceiveOnPost] = useState(true);
+  // إخراج البضاعة المستلمة عند ترحيل مرتجع الفاتورة: سؤال / دائماً / أبداً.
+  const [returnGoodsOnPost, setReturnGoodsOnPost] = useState<ReturnGoodsOnPostSetting>("ask");
   // مستند الاستلام: تسميتاه (مرتبط/مستقل) وإتاحة المستقل والتعديل.
   const [receiptLabel, setReceiptLabel] = useState("إرسالية شراء");
   const [standaloneLabel, setStandaloneLabel] = useState("سند استلام");
@@ -73,6 +94,7 @@ const PurchaseSettingsPage: React.FC = () => {
       setCashAccount(s.default_cash_account ?? null);
       setUsePurchaseOrders(s.use_purchase_orders === true);
       setReceiveOnPost(s.receive_on_post !== false);
+      setReturnGoodsOnPost(normalizeReturnGoodsOnPost(s.return_goods_on_post));
       setReceiptLabel(s.receipt_doc_label || "إرسالية شراء");
       setStandaloneLabel(s.standalone_receipt_label || "سند استلام");
       setAllowStandalone(s.allow_standalone_receipt !== false);
@@ -106,6 +128,7 @@ const PurchaseSettingsPage: React.FC = () => {
         default_cash_account: cashAccount,
         use_purchase_orders: usePurchaseOrders,
         receive_on_post: receiveOnPost,
+        return_goods_on_post: returnGoodsOnPost,
         receipt_doc_label: receiptLabel.trim() || "إرسالية شراء",
         standalone_receipt_label: standaloneLabel.trim() || "سند استلام",
         allow_standalone_receipt: allowStandalone,
@@ -126,7 +149,7 @@ const PurchaseSettingsPage: React.FC = () => {
       setSaving(false);
     }
   }, [
-    strategy, cashAccount, usePurchaseOrders, receiveOnPost, receiptLabel, standaloneLabel,
+    strategy, cashAccount, usePurchaseOrders, receiveOnPost, returnGoodsOnPost, receiptLabel, standaloneLabel,
     allowStandalone, allowEditReceipt, serialMode,
     leadTimeDays, reviewPeriodDays, forecastAlpha, forecastBeta,
     forecastHistoryWeeks, forecastTrendCapRatio, forecastSafetyFactor,
@@ -251,6 +274,61 @@ const PurchaseSettingsPage: React.FC = () => {
               />
               <span>استلام بضاعة الفاتورة للمخزن تلقائياً عند الترحيل</span>
             </label>
+          </div>
+      ),
+    },
+    // PRET-M6g1: إخراج البضاعة المستلمة عند ترحيل مرتجع الفاتورة — ثلاث حالات.
+    {
+      id: 'return-goods-on-post', title: 'إخراج البضاعة عند ترحيل مرتجع الفاتورة', icon: PackageMinus,
+      description: 'هل يُخرج ترحيل مرتجع الفاتورة ما استُلم من بضاعته من المخزن.',
+      keywords: ['مرتجع', 'مرتجع فاتورة', 'إخراج البضاعة', 'مخزون'],
+      content: (
+          <div>
+            <h3 className="font-bold mb-1 text-[var(--ktra-ink)]">
+              إخراج البضاعة عند ترحيل مرتجع الفاتورة
+            </h3>
+            <p className="text-sm text-[var(--ktra-ink-soft)] mb-3 flex items-start gap-1">
+              <Info className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>
+                يخصّ مرتجع الفاتورة الذي يرجع بنوداً استُلمت للمخزن. البنود غير المستلمة لا
+                تحتاج إخراجاً.
+              </span>
+            </p>
+
+            {loading ? (
+              <div className="flex items-center gap-2 text-[var(--ktra-ink-soft)]">
+                <Loader2 className="h-4 w-4 animate-spin" /> جاري التحميل…
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {RETURN_GOODS_ON_POST_OPTIONS.map((o) => (
+                  <label
+                    key={o.value}
+                    className={`flex items-start gap-2 p-3 border rounded cursor-pointer ${
+                      returnGoodsOnPost === o.value
+                        ? "border-[var(--ktra-accent)] bg-[var(--ktra-accent-soft,#f3f4f6)]"
+                        : "border-[var(--ktra-border)]"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="return_goods_on_post"
+                      value={o.value}
+                      checked={returnGoodsOnPost === o.value}
+                      onChange={() => setReturnGoodsOnPost(o.value)}
+                      disabled={loading}
+                      className="mt-1"
+                    />
+                    <span>
+                      <b className="text-[var(--ktra-ink)]">{o.label}</b>
+                      <span className="block text-sm text-[var(--ktra-ink-soft)]">
+                        {o.hint}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
       ),
     },

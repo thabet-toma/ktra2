@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PurchaseInvoiceDto } from '../types/purchaseInvoice.ts';
 import {
+  normalizeReturnGoodsOnPost,
   purchaseReturnLabel,
   resolveReturnShipOnPost,
   returnOnPostInvoiceFromDto,
@@ -357,6 +358,16 @@ test('settingsReturnGoodsOnPost: القيمة الخام، والغائب undefi
     await settingsReturnGoodsOnPost(Promise.reject(new Error('500'))),
     null,
   );
+});
+
+test('normalizeReturnGoodsOnPost: الثلاث الحرفية تمرّ، وغيرها ask', () => {
+  assert.equal(normalizeReturnGoodsOnPost('ask'), 'ask');
+  assert.equal(normalizeReturnGoodsOnPost('always'), 'always');
+  assert.equal(normalizeReturnGoodsOnPost('never'), 'never');
+  assert.equal(normalizeReturnGoodsOnPost(undefined), 'ask');
+  assert.equal(normalizeReturnGoodsOnPost(null), 'ask');
+  assert.equal(normalizeReturnGoodsOnPost('ALWAYS'), 'ask');
+  assert.equal(normalizeReturnGoodsOnPost('maybe'), 'ask');
 });
 
 const PROMPT_INVOICE = (overrides: Partial<ReturnOnPostInvoice> = {}): ReturnOnPostInvoice => ({

@@ -105,6 +105,11 @@ export function splitReturnQuantity(input: ReturnSplitInput): ReturnSplit {
 /** `PurchaseSettings.return_goods_on_post` — تعريفٌ واحد للخدمة والشاشة. */
 export type ReturnGoodsOnPostSetting = 'ask' | 'always' | 'never';
 
+/** يطبّع قيمة الإعداد الخام: الثلاث الحرفية تمرّ، وغيرها (الغائب/المجهول) «ask». */
+export function normalizeReturnGoodsOnPost(value: unknown): ReturnGoodsOnPostSetting {
+  return value === 'ask' || value === 'always' || value === 'never' ? value : 'ask';
+}
+
 /**
  * هل يسمح الإعداد بالسؤال عن إخراج البضاعة عند الترحيل؟ `ask` والغائب من ردٍّ
  * ناجح (`undefined` = افتراض الخادم) نعم؛ `always`/`never`/`null` (تعذّر الجلب) لا.
