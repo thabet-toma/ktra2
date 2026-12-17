@@ -200,6 +200,12 @@ export interface PurchaseInvoiceDto {
   // task16 C10: حالة الدفع + المبلغ المدفوع + المتبقي (محسوبة في الخادم)
   amount_paid?: string;
   remaining_balance?: string;
+  /** PRET-M6f2: ملخّص المرتجعات على الفاتورة الأصلية (نصوص عشرية من الخادم). */
+  returns_total?: string;
+  net_payable?: string;
+  returns_allocated?: string;
+  due_from_supplier?: string;
+  refunded_total?: string;
   /** T-INTENT: دفعة مرفقة بمسودة لم تُرحَّل بعد — تُعرَض ولا تدخل «المدفوع». */
   pending_payment_total?: string;
   /** شيكات الفاتورة — المسودة منها نيّةُ دفعٍ لم تدخل الدفاتر. */

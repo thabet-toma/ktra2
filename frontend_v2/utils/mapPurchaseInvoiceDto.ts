@@ -78,6 +78,11 @@ export function mapPurchaseInvoiceDtoToInvoice(dto: PurchaseInvoiceDto): Invoice
       dto.supplier_payable_total != null ? Number(dto.supplier_payable_total) : undefined,
     amountPaid: Number(dto.amount_paid || 0),
     remainingBalance: Number(dto.remaining_balance || 0),
+    returnsTotal: Number(dto.returns_total || 0),
+    netPayable: Number(dto.net_payable || 0),
+    returnsAllocated: Number(dto.returns_allocated || 0),
+    dueFromSupplier: Number(dto.due_from_supplier || 0),
+    refundedTotal: Number(dto.refunded_total || 0),
     pendingPaymentTotal: Number(dto.pending_payment_total || 0),
     // كان مفقوداً من المُطابِق كلّه، فقرأت الشاشةُ `undefined` دائماً وبقي
     // حارسُ الفاتورة النقدية في لوحة الدفع ميتاً لا يعمل أبداً.

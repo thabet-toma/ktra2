@@ -50,6 +50,7 @@ import { maxPaymentPrincipalForDeal } from "@/utils/dealPaymentLimits";
 import { resolvePaymentForSwiftInstallment } from "@/utils/dealPaymentMatch";
 import { SupplierModal } from "@/components/common/SupplierModal";
 import { mapPurchaseInvoiceDtoToInvoice } from "@/utils/mapPurchaseInvoiceDto";
+import { purchaseInvoiceReturnSummary } from "@/utils/purchaseInvoiceReturnSummary";
 import { dealsService } from "@/services/dealsService";
 import { shipmentsService } from "@/services/shipmentsService";
 import {
@@ -3464,6 +3465,21 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
   // `payable_total` نفسه الذي يعرضه المربّع والقائمة.
   const costBreakdown = importCostRows(formData.importPayment);
 
+  /* PRET-M6f2: ملخّص المرتجعات على الأصلية — للفرع غير الاستيرادي وحده، ولا
+     يتغيّر شيء حين لا مرتجعات أو على مستند مرتجع. */
+  const returnSummary = formData.importPayment
+    ? null
+    : purchaseInvoiceReturnSummary({
+        isReturn: Boolean(formData.isReturn),
+        returnsTotal: Number(formData.returnsTotal) || 0,
+        netPayable: Number(formData.netPayable) || 0,
+        amountPaid: Number(formData.amountPaid) || 0,
+        returnsAllocated: Number(formData.returnsAllocated) || 0,
+        remainingBalance: Number(formData.remainingBalance) || 0,
+        dueFromSupplier: Number(formData.dueFromSupplier) || 0,
+        refundedTotal: Number(formData.refundedTotal) || 0,
+      });
+
   const invoiceDocumentView = (
     <KitDocumentView<InvoiceItem>
       title={
@@ -3502,7 +3518,14 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
         },
       ] : [
         { label: "إجمالي المستحق", value: invMoney(payableTotal), tone: "info" as const },
-        { label: "المدفوع المرحّل", value: invMoney(Number(formData.amountPaid) || 0), tone: "ok" as const },
+        ...(returnSummary
+          ? [{ label: "المرتجعات", value: invMoney(returnSummary.returns), tone: "info" as const }]
+          : []),
+        {
+          label: "المدفوع المرحّل",
+          value: invMoney(returnSummary ? returnSummary.paid : (Number(formData.amountPaid) || 0)),
+          tone: "ok" as const,
+        },
         ...(settlement.pendingIntent > 0.009
           ? [{
             label: "دفعة غير مرحّلة",
@@ -3512,7 +3535,28 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
           : []),
         // T-RECVIS: «المتبقي» صار يعني شيئين على شاشةٍ واحدة منذ ظهور باقي
         // الاستلام — فالمالي يقول «للدفع» والكمّي يقول «الاستلام».
-        { label: "المتبقي للدفع", value: invMoney(settlement.remainingAfterIntent), tone: "warn" as const },
+        ...(returnSummary
+          ? [
+            ...(returnSummary.showRemaining
+              ? [{
+                label: "المتبقي للدفع",
+                value: invMoney(settlement.remainingAfterIntent),
+                tone: "warn" as const,
+              }]
+              : []),
+            ...(returnSummary.dueFromSupplier > 0
+              ? [{
+                label: "مستحق من المورد",
+                value: invMoney(returnSummary.dueFromSupplier),
+                tone: "ok" as const,
+              }]
+              : []),
+          ]
+          : [{
+            label: "المتبقي للدفع",
+            value: invMoney(settlement.remainingAfterIntent),
+            tone: "warn" as const,
+          }]),
         {
           label: "حالة الدفع",
           value: settlement.intentCoversAll
@@ -3654,12 +3698,38 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
               { label: "المجموع قبل الضريبة", value: fmt(Number(formData.subtotal) || 0) },
               { label: "الضريبة المضافة", value: fmt(Number(formData.taxAmount) || 0) },
               ...invFees.map((fee) => ({ label: fee.description || "رسم إضافي", value: fmt(Number(fee.amount) || 0) })),
-              { label: "المستحق للمورد", value: fmt(payableTotal), emphasis: true },
-              { label: "المدفوع المرحّل", value: fmt(Number(formData.amountPaid) || 0) },
+              ...(returnSummary
+                ? [
+                    { label: "المستحق للمورد", value: fmt(payableTotal) },
+                    { label: "المرتجعات", value: fmt(returnSummary.returns) },
+                    ...(returnSummary.refunded > 0
+                      ? [{
+                          label: "المُسترد من المورد",
+                          value: fmt(returnSummary.refunded),
+                        }]
+                      : []),
+                    { label: "الصافي", value: fmt(returnSummary.net), emphasis: true },
+                  ]
+                : [
+                    { label: "المستحق للمورد", value: fmt(payableTotal), emphasis: true },
+                  ]),
+              {
+                label: "المدفوع المرحّل",
+                value: fmt(returnSummary ? returnSummary.paid : Number(formData.amountPaid) || 0),
+              },
               ...(settlement.pendingIntent > 0.009
                 ? [{ label: "دفعة غير مرحّلة", value: fmt(settlement.pendingIntent) }]
                 : []),
-              { label: "المتبقي للدفع", value: fmt(settlement.remainingAfterIntent), tone: "warn" },
+              ...(returnSummary
+                ? [
+                    ...(returnSummary.showRemaining
+                      ? [{ label: "المتبقي للدفع", value: fmt(settlement.remainingAfterIntent), tone: "warn" as const }]
+                      : []),
+                    ...(returnSummary.dueFromSupplier > 0
+                      ? [{ label: "مستحق من المورد", value: fmt(returnSummary.dueFromSupplier), tone: "ok" as const }]
+                      : []),
+                  ]
+                : [{ label: "المتبقي للدفع", value: fmt(settlement.remainingAfterIntent), tone: "warn" as const }]),
               { label: "رصيد المورد قبل احتساب المتبقي (بالعملة الأساسية)", value: fmt(Number(formData.partnerBalanceBeforeInvoice) || 0) },
               { label: "رصيد المورد الحالي بعد احتسابه (بالعملة الأساسية)", value: fmt(Number(formData.partnerBalanceAfterInvoice) || 0), emphasis: true },
               { label: "إجمالي الكمية", value: formatQuantity(totalQty) },

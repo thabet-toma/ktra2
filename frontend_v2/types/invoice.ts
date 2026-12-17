@@ -317,6 +317,12 @@ export interface Invoice {
     supplierPayableTotal?: number;
     amountPaid?: number;
     remainingBalance?: number;
+    /** PRET-M6f2: ملخّص المرتجعات من الخادم (على الأصلية؛ صفر على المرتجع). */
+    returnsTotal?: number;
+    netPayable?: number;
+    returnsAllocated?: number;
+    dueFromSupplier?: number;
+    refundedTotal?: number;
     /** T-INTENT: دفعة مرفقة بمسودة لم تُرحَّل بعد — تُعرَض ولا تدخل «المدفوع». */
     pendingPaymentTotal?: number;
     /** نقدية (تُدفع فوراً من صندوق/بنك) أو آجلة على ذمم المورّد. */
