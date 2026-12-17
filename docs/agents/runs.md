@@ -583,3 +583,11 @@
 | 2026-12-16 | M6d-FOLLOWUP تصليح 2 | المنفّذ · Sonnet high | F1: expect.poll ثم إشارة اكتمال (عودة الزر مفعّلاً) ثم إعادة التأكيد؛ برهان السقوط بلا الحارس (returnable 2 بدل 1) لكلا المسارين؛ nits مطويّة N1/F3/F4/F7 | — | — |
 | 2026-12-16 | M6d-FOLLOWUP مراجعة الحالة النهائية | مراجع · Opus high | نظيفة: بلا blocker ولا should-fix؛ nitان: (1) اختبارا الضغط المزدوج كاشفهما الوحيد لقطة returnable=1 قد تسبق الطلب الثاني على CI بطيء ← backlog: إعادة تأكيد returnable=1 وalertdialog=0 بعد إشارة الاكتمال وتصحيح التعليق؛ (2) «النقيّ» في تعليق الغلاف ← أُسقط | — | — |
 | 2026-12-16 | M6d-FOLLOWUP بوّابة وإيداع | المنسّق | tsc 0، npm test 1495/1495، e2e ship-on-post 16/16 (+ثلاثة specs مجاورة 16/16)، build ok، pytest كاملاً 8867 passed و6 المعروفة فقط، lint 3 kept، الهجرات بلا تغيير، sync_docs؛ commit c939b634، hash 1de4c3fd، دُفع | — | — |
+| 2026-12-16 | M6e1 قراءة | القارئ · DeepSeek V4.1 Flash max | شاشة الإرسالية وحقول returned/returnable وcreate_goods_return وأنماط النوافذ؛ تحقّق المنسّق من الادّعاءات بالقراءة | — | — |
+| 2026-12-16 | M6e1 تنفيذ | المنفّذ · DeepSeek V4.1 Flash max | زرّ «مرتجع إرسالية» وعمودان، GoodsReturnModal، goodsReturnsApi، goodsReturnDraft + 4 اختبارات unit، e2e | — | — |
+| 2026-12-16 | M6e1 مراجعة أولى | مراجعان · Opus high | ملاحظات Spec وStandards | — | — |
+| 2026-12-16 | M6e1 تصليح 1 | المنفّذ · DeepSeek V4.1 Flash max | ملاحظات المراجعة الأولى؛ e2e 15 | — | — |
+| 2026-12-16 | M6e1 مراجعة نهائية | مراجعان · Opus high | Spec نظيفة (2 minor)؛ Standards: I1 كميات الـstub ليست بشكل الخادم N.0000، I2 زرّ X غير معطّل أثناء الحفظ؛ ادّعاء رفض الإرساليات المستقلة خاطئ (رُفض بالقراءة) | — | — |
+| 2026-12-16 | M6e1 تصليح 2 | المنفّذ · Sonnet high | I1 stub بـN.0000 وتأكيد نصّ كامل يسقط بلا formatQuantity (مُثبت)، I2 disabled={busy} على X مع اختبار تأخير 600ms يسقط أولاً؛ stub يرفض lines فارغة وسطراً بلا مستودع؛ e2e 16 | — | — |
+| 2026-12-17 | M6e1 مراجعة الحالة النهائية | مراجع · Opus high | نظيفة: 0 blocker/important/minor | — | — |
+| 2026-12-17 | M6e1 بوّابة وإيداع | المنسّق | tsc 0، npm test 1499/1499، build ok، e2e ثلاثة specs 16/16، pytest كاملاً 8867 passed و6 المعروفة فقط، lint 3 kept، الهجرات بلا تغيير، sync_docs، diff --check 0؛ commit 2fcfac31، hash ac7846e7، دُفع | — | — |
