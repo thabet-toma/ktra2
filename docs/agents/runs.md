@@ -591,3 +591,8 @@
 | 2026-12-16 | M6e1 تصليح 2 | المنفّذ · Sonnet high | I1 stub بـN.0000 وتأكيد نصّ كامل يسقط بلا formatQuantity (مُثبت)، I2 disabled={busy} على X مع اختبار تأخير 600ms يسقط أولاً؛ stub يرفض lines فارغة وسطراً بلا مستودع؛ e2e 16 | — | — |
 | 2026-12-17 | M6e1 مراجعة الحالة النهائية | مراجع · Opus high | نظيفة: 0 blocker/important/minor | — | — |
 | 2026-12-17 | M6e1 بوّابة وإيداع | المنسّق | tsc 0، npm test 1499/1499، build ok، e2e ثلاثة specs 16/16، pytest كاملاً 8867 passed و6 المعروفة فقط، lint 3 kept، الهجرات بلا تغيير، sync_docs، diff --check 0؛ commit 2fcfac31، hash ac7846e7، دُفع | — | — |
+| 2026-12-17 | M6e2 قراءة | القارئ · DeepSeek V4.1 Flash max | CommercialDocumentsList ومسارات App وviewPermissions وواجهة goodsReturnsApi | — | — |
+| 2026-12-17 | M6e2 تنفيذ | المنفّذ · DeepSeek V4.1 Flash max | GoodsReturnsPage (قائمة + عرض + أفعال)، goodsReturnActions + 5 اختبارات unit، رابط الشريط وBreadcrumb، e2e 16 | — | — |
+| 2026-12-17 | M6e2 مراجعة | مراجعان · Opus high | Spec بلا عوائق؛ Standards ادّعت عائقاً في تأكيد الحذف، رفضه المنسّق بتشغيل الاختبار (ناجح) والتحقق أن ConfirmDialog افتراضيّه danger وزرّ «حذف»؛ مقبول: حيلة CSS لإخفاء «جديد»، spinner قبل التأكيد، «ممنوعة»، formatNumber لعدد البنود، اختبار ناقص | — | — |
+| 2026-12-17 | M6e2 تصليح 1 | المنفّذ · DeepSeek V4.1 Flash max | onNew اختياري في CommercialDocumentsList بدل الحيلة، busyKind بعد التأكيد (e2e يسقط أولاً)، ممنوحة، formatNumber، اختبار posted+create، stub 400 = _void_blocked_message؛ بلا مراجعة إضافية (تسريع 1) | — | — |
+| 2026-12-17 | M6e2 بوّابة وإيداع | المنسّق | tsc 0، npm test 1505/1505، build ok، e2e ثلاثة specs 30/30، lint 3 kept، sync_docs، diff --check 0؛ بلا pytest كامل (تسريع 2: واجهة فقط)؛ commit 9ccc0375، hash ee515c9d، دُفع | — | — |
