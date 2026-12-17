@@ -18,6 +18,7 @@ import {
   Printer,
   Save,
   Trash2,
+  Undo2,
   X,
 } from "lucide-react";
 import {
@@ -44,6 +45,8 @@ import { printReport } from "../../../utils/printReport";
 import { formatProductPrimaryName } from "../../../utils/productDisplayName";
 import { useToast } from "../../../contexts/ToastContext";
 import { useConfirm } from "../../../contexts/ConfirmContext";
+import { usePermissions } from "../../../contexts/PermissionsContext";
+import { GoodsReturnModal } from "./GoodsReturnModal";
 import { KitAutocomplete, KitDateInput } from "../../kit";
 import { useDocumentDraft } from "../../../hooks/useDocumentDraft";
 import { DocumentDraftBanners } from "../../shared/DocumentDraftBanners";
@@ -129,6 +132,7 @@ const receivableToLines = (
 export const GoodsReceiptsPage: React.FC = () => {
   const toast = useToast();
   const confirm = useConfirm();
+  const { can } = usePermissions();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -140,6 +144,7 @@ export const GoodsReceiptsPage: React.FC = () => {
 
   const [mode, setMode] = useState<"list" | "form" | "view">("list");
   const [viewDoc, setViewDoc] = useState<GoodsReceiptDto | null>(null);
+  const [returnOpen, setReturnOpen] = useState(false);
 
   // إعدادات الشراء تحكم التسميات وإتاحة السند المستقل والتعديل.
   const [labels, setLabels] = useState({ linked: "إرسالية شراء", standalone: "سند استلام" });
@@ -1004,6 +1009,10 @@ export const GoodsReceiptsPage: React.FC = () => {
   ];
 
   if (mode === "view" && viewDoc) {
+    const hasReturnable = viewDoc.lines.some(
+      (l) => Number(l.returnable_quantity) > 0
+    );
+    const canCreateReturn = can("purchase.goods_return.create");
     return (
       <div dir="rtl" style={{ padding: "12px" }}>
         <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
@@ -1037,6 +1046,15 @@ export const GoodsReceiptsPage: React.FC = () => {
                 </button>
               </>
             )}
+            {canCreateReturn && hasReturnable && (
+              <button
+                type="button"
+                className="ktra-toolbtn"
+                onClick={() => setReturnOpen(true)}
+              >
+                <Undo2 className="h-4 w-4" /> مرتجع إرسالية
+              </button>
+            )}
             <button type="button" className="ktra-toolbtn" onClick={closeForm}>
               <X className="h-4 w-4" /> إغلاق
             </button>
@@ -1058,6 +1076,8 @@ export const GoodsReceiptsPage: React.FC = () => {
               <th>المستلَم في هذا المستند</th>
               <th>المستلَم تراكمياً</th>
               <th>الباقي</th>
+              <th>مرتجع إرسالياً</th>
+              <th>قابل للإرجاع</th>
               <th>المستودع</th>
             </tr>
           </thead>
@@ -1080,11 +1100,23 @@ export const GoodsReceiptsPage: React.FC = () => {
                 >
                   {formatQuantity(l.remaining_quantity)}
                 </td>
+                <td className="ktra-num">{formatQuantity(l.returned_quantity)}</td>
+                <td className="ktra-num">{formatQuantity(l.returnable_quantity)}</td>
                 <td>{l.warehouse_name || "—"}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        {returnOpen && (
+          <GoodsReturnModal
+            receipt={viewDoc}
+            onClose={() => setReturnOpen(false)}
+            onSaved={() => {
+              setReturnOpen(false);
+              void openView(viewDoc.id);
+            }}
+          />
+        )}
       </div>
     );
   }

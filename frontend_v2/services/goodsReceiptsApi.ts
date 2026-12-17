@@ -26,6 +26,10 @@ export interface GoodsReceiptLineDto {
   received_total: string;
   remaining_quantity: string;
   quantity: string;
+  /** المرتجع إرسالياً المرحّل على سطر الإرسالية (نص Decimal). */
+  returned_quantity: string;
+  /** المتاح للإرجاع من السطر = min(كمية السطر − المرتجع، R) (نص Decimal). */
+  returnable_quantity: string;
   unit_price: string;
   warehouse: number | null;
   warehouse_name?: string | null;
