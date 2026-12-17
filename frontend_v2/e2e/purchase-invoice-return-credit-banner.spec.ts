@@ -272,11 +272,26 @@ async function openInvoice(page: Page, opts: OpenOptions = {}) {
       const body = JSON.parse(request.postData() || '{}') as Record<string, unknown>;
       requests.allocate.push(body);
       const row = surplusRows.find((r) => r.source === 'purchase_return' && r.id === returnId);
-      const amountNumber = Number(body.amount);
+      const rawAmount = body.amount;
+      const amountIsString = typeof rawAmount === 'string';
+      const amountTextRaw = amountIsString ? (rawAmount as string).trim() : String(rawAmount ?? '');
+      if (
+        typeof rawAmount === 'boolean'
+        || rawAmount === null
+        || rawAmount === undefined
+        || (amountIsString && (
+          amountTextRaw === ''
+          || !/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(amountTextRaw)
+        ))
+        || !Number.isFinite(Number(amountTextRaw))
+      ) {
+        return json({ error: 'مبلغ التخصيص يجب أن يكون رقماً صالحاً.' }, 400);
+      }
+      const amountNumber = Number(amountTextRaw);
       const amountCents = Math.round(amountNumber * 100);
       const amountText = (amountCents / 100).toFixed(2);
       const moneyText = (cents: number) => (cents / 100).toFixed(2);
-      if (!Number.isFinite(amountNumber) || amountCents <= 0) {
+      if (amountCents <= 0) {
         return json({ error: 'مبلغ التخصيص يجب أن يكون أكبر من صفر.' }, 400);
       }
       if (!row) {
@@ -292,6 +307,9 @@ async function openInvoice(page: Page, opts: OpenOptions = {}) {
         return json({
           error: `عملة فاتورة الشراء #${invoice.invoice_number} لا تطابق عملة المرتجع.`,
         }, 400);
+      }
+      if (Number(invoice.exchange_rate ?? 1) !== 1) {
+        return json({ error: 'التخصيص لفاتورةٍ بعملة أجنبية غير مدعوم بعد.' }, 400);
       }
       const returnCents = Math.round(Number(row.unallocated) * 100);
       if (amountCents > returnCents) {
@@ -515,4 +533,21 @@ test('e) مسودة برصيد مفتوح ⇒ الشريط وجملة «بعد �
   await expect(banner).toContainText('يمكن تخصيصه على هذه الفاتورة بعد ترحيلها.');
   await expect(banner.getByTestId('return-credit-allocate-toggle')).toHaveCount(0);
   await expect(banner.getByRole('button', { name: 'خصّص على هذه الفاتورة' })).toHaveCount(0);
+});
+
+test('h) تغيير عملة المسودّة من ILS إلى USD: الشريط يختفي', async ({ page }) => {
+  await openInvoice(page, {
+    isPosted: false,
+    rows: defaultSurplusRows().filter((row) => row.source === 'purchase_return'),
+  });
+  const banner = page.getByTestId('purchase-return-credit-banner');
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText('350');
+
+  await page.getByRole('button', { name: 'تحرير', exact: true }).click();
+  const currencySelect = page.getByLabel('العملة');
+  await expect(currencySelect).toHaveValue('ILS');
+  await currencySelect.selectOption('USD');
+
+  await expect(page.getByTestId('purchase-return-credit-banner')).toHaveCount(0);
 });

@@ -316,7 +316,6 @@ const PurchaseSettingsPage: React.FC = () => {
                       value={o.value}
                       checked={returnGoodsOnPost === o.value}
                       onChange={() => setReturnGoodsOnPost(o.value)}
-                      disabled={loading}
                       className="mt-1"
                     />
                     <span>

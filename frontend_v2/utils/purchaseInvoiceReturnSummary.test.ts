@@ -184,10 +184,12 @@ test('المُسترد: refundedTotal=232 ⇒ refunded 232', () => {
     amountPaid: 464,
     returnsAllocated: 0,
     remainingBalance: 0,
-    dueFromSupplier: 232,
+    dueFromSupplier: 0,
     refundedTotal: 232,
   });
   assert.equal(result?.refunded, 232);
+  assert.equal(result?.dueFromSupplier, 0);
+  assert.equal(result?.showRemaining, true);
 });
 
 test('المُسترد دون الأغورة: refundedTotal=0.004 ⇒ refunded 0', () => {

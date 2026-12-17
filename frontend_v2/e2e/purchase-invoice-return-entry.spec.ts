@@ -328,9 +328,9 @@ test('مرتجع فاتورة مرحّل (وضع العرض): الشريط ال�
   await expect(banner).toBeVisible();
   await expect(banner).toContainText('مستند ماليّ يخفّض ذمّة المورد');
   await expect(banner).toContainText('لا يحرّك المخزون');
-  // حُسم الإخراج عند الترحيل: النصّ يقول ما جرى فعلاً لا «إن كان…».
+  // العلم تخويلٌ لا إخراجٌ فعلي: النصّ يقول «إن وُجدت» لا «إن كان…».
   const shipNote = page.getByTestId('purchase-return-banner-ship');
-  await expect(shipNote).toHaveText('عند ترحيله خرجت الكمية المستلمة الزائدة تلقائياً بمرتجع إرسالية.');
+  await expect(shipNote).toHaveText('عند ترحيله خرجت الكمية المستلمة الزائدة، إن وُجدت، تلقائياً بمرتجع إرسالية.');
   await expect(shipNote).not.toContainText('إن كان');
   await expect(banner).toContainText('الفاتورة الأصلية #PINV-0077');
   // النصّ القديم وصف المسار المجمّع — لا يظهر على مرتجع الفاتورة.

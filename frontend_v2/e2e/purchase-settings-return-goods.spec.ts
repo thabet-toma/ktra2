@@ -33,12 +33,14 @@ const BASE_SETTINGS = {
 type ApiStub = {
   patches: Array<Record<string, unknown>>;
   settings: Record<string, unknown>;
+  gets: number;
 };
 
 async function install(page: Page, initialSettings: Record<string, unknown>): Promise<ApiStub> {
   const stub: ApiStub = {
     patches: [],
     settings: { ...BASE_SETTINGS, ...initialSettings },
+    gets: 0,
   };
 
   await page.addInitScript((userId) => {
@@ -105,7 +107,10 @@ async function install(page: Page, initialSettings: Record<string, unknown>): Pr
     }
 
     if (path.endsWith('/logistics/purchase-settings/current/')) {
-      if (method === 'GET') return json(stub.settings);
+      if (method === 'GET') {
+        stub.gets += 1;
+        return json(stub.settings);
+      }
       if (method === 'PATCH') {
         const body = JSON.parse(request.postData() || '{}') as Record<string, unknown>;
         stub.patches.push(body);
@@ -156,10 +161,12 @@ test('الإعداد المحفوظ never ⇒ «لا تُخرج أبداً» م�
 });
 
 test('غياب الإعداد من الرد ⇒ «اسأل عند الترحيل (الافتراضي)» مختار', async ({ page }) => {
-  await install(page, {});
+  const stub = await install(page, {});
   await openSection(page);
 
   await expect(radio(page, 'اسأل عند الترحيل (الافتراضي)')).toBeChecked();
+  expect(stub.gets).toBeGreaterThanOrEqual(1);
+  await expect(page.locator('.ktra-banner--err')).toHaveCount(0);
 });
 
 test('اختيار «أخرِج دائماً» ثم حفظ ⇒ PATCH يحمل always وتظهر رسالة النجاح', async ({ page }) => {

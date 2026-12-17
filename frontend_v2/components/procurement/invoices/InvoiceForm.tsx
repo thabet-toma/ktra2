@@ -2187,14 +2187,15 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
           <span className="font-normal" data-testid="purchase-return-banner-invoice">
             مستند ماليّ يخفّض ذمّة المورد ولا يحرّك المخزون.
           </span>
-          {/* الجملة الثانية تصف ما جرى فعلاً: الخادم يحسم الإخراج عند الترحيل
-              ويحفظ نتيجته في `ship_goods_on_post` (`resolve_ship_goods_on_post`). */}
+          {/* الجملة الثانية تصف التخويل لا الإخراج الفعلي: الخادم يحسم قيمة الإخراج
+              عند الترحيل ويحفظها في `ship_goods_on_post` (`resolve_ship_goods_on_post`)،
+              وقد تكون الكمية المستلمة الزائدة صفراً. */}
           <span className="font-normal" data-testid="purchase-return-banner-ship">
             {formData.isPosted && formData.shipGoodsOnPost === true
-              ? "عند ترحيله خرجت الكمية المستلمة الزائدة تلقائياً بمرتجع إرسالية."
+              ? "عند ترحيله خرجت الكمية المستلمة الزائدة، إن وُجدت، تلقائياً بمرتجع إرسالية."
               : formData.isPosted && formData.shipGoodsOnPost === false
                 ? "لم يُخرج بضاعةً عند ترحيله؛ الكمية المستلمة تخرج بمرتجع إرسالية منفصل."
-                : "الكمية المستلمة تخرج بمرتجع إرسالية، أو تلقائياً عند الترحيل إن كان «إخراج البضاعة عند الترحيل» مفعّلاً."}
+                : "الكمية المستلمة تخرج بمرتجع إرسالية، أو عند الترحيل وفق إعداد «إخراج البضاعة عند ترحيل مرتجع الفاتورة»."}
           </span>
         </>
       ) : (
@@ -3983,7 +3984,7 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
               onChange={(e) => {
                 handleUpdateFinancial("currency", e.target.value);
                 // عند تغيير العملة يُفرَّغ السعر: لا سعر يُورَّث من عملةٍ أخرى.
-                setFormData((prev) => ({ ...prev, exchangeRate: "" }));
+                setFormData((prev) => ({ ...prev, exchangeRate: "", currencyCode: e.target.value }));
                 setPayRate("");
               }}
             >

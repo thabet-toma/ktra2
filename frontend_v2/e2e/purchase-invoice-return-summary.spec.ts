@@ -218,8 +218,11 @@ test('غير مدفوعة ومرتجع غير مخصّص: المتبقي للد�
 });
 
 test('المُسترد من المورد: يظهر في المجاميع بين المرتجعات والصافي', async ({ page }) => {
-  await openInvoice(page, INVOICE({ refunded_total: '232.00' }));
-  const { totals, totalValue } = sections(page);
+  await openInvoice(page, INVOICE({
+    refunded_total: '232.00',
+    due_from_supplier: '0.00',
+  }));
+  const { metrics, totals, metricValue, totalValue } = sections(page);
 
   await expect(totalValue('المرتجعات')).toHaveText('232');
   await expect(totalValue('المُسترد من المورد')).toHaveText('232');
@@ -232,4 +235,8 @@ test('المُسترد من المورد: يظهر في المجاميع بين 
     totals.getByText('المُسترد من المورد', { exact: true }).locator('xpath=../following-sibling::div[1]')
       .getByText('الصافي', { exact: true }),
   ).toBeVisible();
+  await expect(totals.getByText('مستحق من المورد', { exact: true })).toHaveCount(0);
+  await expect(totalValue('المتبقي للدفع')).toHaveText('0');
+  await expect(metrics.getByText('مستحق من المورد', { exact: true })).toHaveCount(0);
+  await expect(metricValue('المتبقي للدفع')).toHaveText('0 ILS');
 });
