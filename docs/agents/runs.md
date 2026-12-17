@@ -608,3 +608,8 @@
 | 2026-12-17 | M6g1 تنفيذ | المنفّذ · DeepSeek V4.1 Flash max | normalizeReturnGoodsOnPost + اختبار، قسم return-goods-on-post في PurchaseSettingsPage (ask/always/never) يقرأ ويحفظ، e2e ثلاثة اختبارات | $0.09 | — |
 | 2026-12-17 | M6g1 مراجعة | مراجعان · Opus high | نظيف بلا عوائق؛ نتف: disabled={loading} ميّت داخل فرع !loading، اختبار «الغائب ⇒ ask» لا يثبت أن GET خُدم، stub يرفض PUT والخادم يقبله، نصّ صف M6c في frontend.md بصيغة تشغيل/إطفاء (تُطوى في M6g3 أو تُسقط) | — | — |
 | 2026-12-17 | M6g1 بوّابة وإيداع | المنسّق | tsc 0، npm test 1525/1525، build ok، e2e ثلاثة specs 8/8، lint 3 kept، sync_docs، diff --check 0؛ بلا pytest كامل (تسريع 2)؛ commit 80d69c0c، hash 124bb11a، دُفع | — | — |
+| 2026-12-17 | M6g2 تنفيذ | المنفّذ · DeepSeek V4.1 Flash max | PurchaseReturnCreditBanner (رصيد مرتجعات المورد المفتوح، تخصيص لفاتورة مرحّلة)، openReturnCredits/fillReturnAllocations + اختبارات، currencyCode في النوع والـmapper، e2e | — | — |
+| 2026-12-17 | M6g2 مراجعة | مراجعان · Opus high | مقبول: انهيار العملة إلى ILS، انتظار onChanged، stub لا يطابق الخادم، اختبار c لا يسقط، اختبارات f وg ناقصة، صياغة الوثيقة؛ مرفوض خارج النطاق: تكرار fill، فحص busy زائد، السعر الفعلي | — | — |
+| 2026-12-17 | M6g2 تصليح 1 | المنفّذ · DeepSeek V4.1 Flash max | الملاحظات الخمس | $0.06 | — |
+| 2026-12-17 | M6g2 مراجعة نهائية | مراجع · Opus high | الخمس مُصلَحة بلا عوائق؛ should-fix منخفض: currencyCode لا يُمسح عند تغيير عملة مسودة (لا زر في المسودة)؛ نتف: صياغة fxSupported، stub بلا فحص السعر ≠1 ونصّ not-finite ← تُطوى في M6g3 | — | — |
+| 2026-12-17 | M6g2 بوّابة وإيداع | المنسّق | tsc 0، npm test 1533/1533، build ok، e2e ثلاثة specs 21/21، lint 3 kept، sync_docs، diff --check 0؛ بلا pytest كامل (تسريع 2)؛ commit d91ab171، hash 6eb1eb54، دُفع | — | — |
