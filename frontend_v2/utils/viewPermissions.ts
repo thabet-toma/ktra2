@@ -29,6 +29,7 @@ export const VIEW_PERMISSIONS: Record<string, string> = {
   "price-offers": "purchase.invoice.view",
   "purchase-return": "purchase.invoice.view",
   "purchase-receipts": "purchase.invoice.view",
+  "goods-returns": "purchase.invoice.view",
   "supplier-payments": "purchase.payment.create",
   "purchase-settings": "purchase.settings.manage",
   "supplier-management": "purchase.supplier.view",
@@ -207,6 +208,7 @@ const GOODS_MOVEMENT_HIDDEN_VIEWS = [
   // البضاعة التي تُسقطها بذرة المكتب. **`supplier-payments` مستثنى عمداً**:
   // سند الصرف يبقى (التذكرة تُبقيه صراحةً) ولو كان مساره تحت اللوجستيات.
   'purchase-invoices', 'price-offers', 'purchase-return', 'purchase-receipts',
+  'goods-returns',
   'purchase-settings',
   // شاشات بضاعةٍ تعيش داخل مجموعة **المبيعات** فبقيت ظاهرةً لمكتبٍ بلا مخزون:
   // الإرسالية تسلّم بضاعة، وأرباح الفواتير تُشتقّ من تكلفة البضاعة المباعة،
@@ -309,6 +311,29 @@ export const canCreateInvoiceReturn = (
     && Boolean(doc.isPosted)
     && !doc.isReturn
     && can("purchase.invoice.create");
+};
+
+/**
+ * PRET-M6e2 — أفعال مرتجع الإرسالية المرئية في رأس العرض.
+ *
+ * الشرط كله هنا (الحالة + صلاحية الفعل) فلا تُكرَّر في الشاشة:
+ * - الترحيل والحذف للمسودة وحدها (post / create).
+ * - الإلغاء للمرحّل اليدوي وحده (void) — الآلي يُلغى من مستنده الأصلي.
+ * - المشاركة لكل حالة غير ملغاة (purchase.document.share).
+ */
+export const goodsReturnActions = (
+  doc: { status?: string | null; autoCreatedBy?: unknown },
+  can: (key: string) => boolean,
+): { canPost: boolean; canDelete: boolean; canVoid: boolean; canShare: boolean } => {
+  const status = doc.status ?? "";
+  const isAuto = doc.autoCreatedBy != null;
+  return {
+    canPost: status === "draft" && can("purchase.goods_return.post"),
+    canDelete: status === "draft" && can("purchase.goods_return.create"),
+    canVoid:
+      status === "posted" && !isAuto && can("purchase.goods_return.void"),
+    canShare: status !== "void" && can("purchase.document.share"),
+  };
 };
 
 /**

@@ -48,6 +48,7 @@ export const VIEW_LABELS: Record<AppView, string> = {
   'sales-settings': 'إعدادات المبيعات',
   'purchase-settings': 'إعدادات الشراء',
   'purchase-receipts': 'إرساليات الشراء',
+  'goods-returns': 'مرتجعات الإرسالية',
   'sales-delivery-notes': 'إرساليات البيع',
   'product-profile': 'بطاقة المنتج',
   'product-group': 'كرت مجمّع (براندات)',

@@ -186,6 +186,7 @@ const StoreSettingsPage = lazyPage(() => import("./components/settings/StoreSett
 const StoreCategoriesPage = lazyPage(() => import("./components/settings/StoreCategoriesPage"));
 const PurchaseSettingsPage = lazyPage(() => import("./components/procurement/PurchaseSettingsPage"));
 const GoodsReceiptsPage = lazyPage(() => import("./components/procurement/receipts/GoodsReceiptsPage"));
+const GoodsReturnsPage = lazyPage(() => import("./components/procurement/receipts/GoodsReturnsPage"));
 const DeliveryNotesPage = lazyPage(() => import("./components/sales/DeliveryNotesPage"));
 const LocalShippingPage = lazyPage(() => import("./components/logistics/LocalShippingPage"));
 // «حسابي» — صفحة المستخدم نفسه (وفيها دفتر مصاريفه الشخصي)، مفتوحة للجميع:
@@ -320,6 +321,7 @@ const VIEW_PATHS: Partial<Record<AppView, string>> = {
   "permissions": "/permissions",
   "purchase-settings": "/purchase-settings",
   "purchase-receipts": "/purchase-receipts",
+  "goods-returns": "/goods-returns",
   "sales-delivery-notes": "/sales/delivery-notes",
   "purchase-invoices": "/purchase-invoices",
   "international-invoices": "/international-invoices",
@@ -791,6 +793,10 @@ const App: React.FC = () => {
     // إرساليات الشراء/البيع: المسار `/…/new?invoice=` يفتح محرّراً بفاتورة مربوطة.
     if (path === "/purchase-receipts" || path.startsWith("/purchase-receipts/")) {
       setAppView("purchase-receipts");
+      return;
+    }
+    if (path === "/goods-returns" || path.startsWith("/goods-returns/")) {
+      setAppView("goods-returns");
       return;
     }
     if (path === "/sales/delivery-notes" || path.startsWith("/sales/delivery-notes/")) {
@@ -1960,6 +1966,12 @@ const App: React.FC = () => {
       case "purchase-receipts":
         if (canView(appView)) {
           return <GoodsReceiptsPage />;
+        }
+        return noPermission();
+
+      case "goods-returns":
+        if (canView(appView)) {
+          return <GoodsReturnsPage />;
         }
         return noPermission();
 

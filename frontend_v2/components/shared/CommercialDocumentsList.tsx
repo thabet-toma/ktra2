@@ -31,7 +31,7 @@ type Props<T extends Record<string, any>> = {
   statusValue?: string;
   statusOptions?: CommercialListOption[];
   onStatusChange?: (value: string) => void;
-  onNew: () => void;
+  onNew?: () => void;
   onReload: () => void;
   newLabel: string;
   nav?: RecordNavigation;
@@ -76,13 +76,15 @@ export function CommercialDocumentsList<T extends Record<string, any>>({
   tableProps,
 }: Props<T>) {
   const actions: KitToolbarAction[] = [
-    { key: "new", label: newLabel, icon: <Plus />, onClick: onNew },
+    ...(onNew
+      ? [{ key: "new", label: newLabel, icon: <Plus />, onClick: onNew }]
+      : []),
     {
       key: "reload",
       label: "تحديث",
       icon: <RefreshCw className={loading ? "animate-spin" : ""} />,
       onClick: onReload,
-      separatorBefore: true,
+      separatorBefore: Boolean(onNew),
     },
     ...extraActions,
   ];

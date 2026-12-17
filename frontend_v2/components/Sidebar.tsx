@@ -20,6 +20,7 @@ import {
   PlayCircle, Network, Fingerprint, CalendarCheck, Inbox, FileSignature, Layers,
   Briefcase as BriefcaseIcon, LifeBuoy, BadgeCheck, ScrollText, UserCog, HeartPulse,
   Send, LayoutDashboard,
+  Undo2,
 } from 'lucide-react';
 import { useLocation, useNavigate } from "react-router-dom";
 import { openInNewTab } from "../utils/openInNewTab";
@@ -251,6 +252,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, activeView, setView }) =
     { view: "purchase-invoices", label: "فواتير الشراء", icon: <NoteIcon className="h-4 w-4" /> },
     { view: "price-offers", label: "العروض والطلبيات", icon: <FileText className="h-4 w-4" />, badge: rfqUnseenCount.local || undefined },
     { view: "purchase-receipts", label: "إرساليات الشراء", icon: <Truck className="h-4 w-4" /> },
+    { view: "goods-returns", label: "مرتجعات الإرسالية", icon: <Undo2 className="h-4 w-4" /> },
     { view: "purchase-return", label: "مرتجع الشراء", icon: <FileText className="h-4 w-4" /> },
     { view: "supplier-payments", label: "سندات الصرف للموردين", icon: <Banknote className="h-4 w-4" /> },
     { view: "purchase-settings", label: "إعدادات الشراء", icon: <SettingsIcon className="h-4 w-4" /> },

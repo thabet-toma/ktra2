@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   TEMPLATE_HIDDEN_VIEWS,
   VIEW_PERMISSIONS,
+  goodsReturnActions,
   templateHidesView,
 } from './viewPermissions.ts';
 
@@ -107,6 +108,93 @@ test('ISSUE #62: كل شاشة كانت محكومة بالدور صار لها 
       `مفتاح مفقود: ${view} كانت محكومة بالدور ويجب أن تملك مفتاحاً الآن`,
     );
   }
+});
+
+/* ── PRET-M6e2 — أفعال مرتجع الإرسالية: الظهور من الحالة + الصلاحية ── */
+
+test('PRET-M6e2: goodsReturnActions — الترحيل للمسودة وحدها وبصلاحية post', () => {
+  const withPost = (key: string) => key === 'purchase.goods_return.post';
+  assert.equal(
+    goodsReturnActions({ status: 'draft', autoCreatedBy: null }, withPost).canPost,
+    true,
+  );
+  assert.equal(
+    goodsReturnActions({ status: 'draft', autoCreatedBy: null }, () => false).canPost,
+    false,
+  );
+  const posted = goodsReturnActions({ status: 'posted', autoCreatedBy: null }, () => true);
+  assert.equal(posted.canPost, false);
+  assert.equal(posted.canDelete, false);
+});
+
+test('PRET-M6e2: goodsReturnActions — حذف المسودة وحدها وبصلاحية create', () => {
+  const withCreate = (key: string) => key === 'purchase.goods_return.create';
+  assert.equal(
+    goodsReturnActions({ status: 'draft', autoCreatedBy: null }, withCreate).canDelete,
+    true,
+  );
+  assert.equal(
+    goodsReturnActions({ status: 'draft', autoCreatedBy: null }, () => false).canDelete,
+    false,
+  );
+});
+
+test('PRET-M6e2: goodsReturnActions — الإلغاء للمرحّل اليدوي وبصلاحية void', () => {
+  const withVoid = (key: string) => key === 'purchase.goods_return.void';
+  assert.equal(
+    goodsReturnActions({ status: 'posted', autoCreatedBy: null }, withVoid).canVoid,
+    true,
+  );
+  assert.equal(
+    goodsReturnActions({ status: 'posted', autoCreatedBy: 55 }, () => true).canVoid,
+    false,
+  );
+  assert.equal(
+    goodsReturnActions({ status: 'draft', autoCreatedBy: null }, () => true).canVoid,
+    false,
+  );
+  const voided = goodsReturnActions({ status: 'void', autoCreatedBy: null }, () => true);
+  assert.equal(voided.canPost, false);
+  assert.equal(voided.canDelete, false);
+  assert.equal(voided.canVoid, false);
+});
+
+test('PRET-M6e2: goodsReturnActions — المشاركة لكل حالة غير ملغاة وبصلاحية share', () => {
+  const withShare = (key: string) => key === 'purchase.document.share';
+  assert.equal(
+    goodsReturnActions({ status: 'posted', autoCreatedBy: null }, withShare).canShare,
+    true,
+  );
+  assert.equal(
+    goodsReturnActions({ status: 'draft', autoCreatedBy: null }, withShare).canShare,
+    true,
+  );
+  assert.equal(
+    goodsReturnActions({ status: 'void', autoCreatedBy: null }, () => true).canShare,
+    false,
+  );
+  assert.equal(
+    goodsReturnActions({ status: 'posted', autoCreatedBy: null }, () => false).canShare,
+    false,
+  );
+});
+
+test('PRET-M6e2: goodsReturnActions — مستند مرحّل بصلاحية الإنشاء وحدها بلا أي فعل ولا مشاركة', () => {
+  const withCreateOnly = (key: string) => key === 'purchase.goods_return.create';
+  const actions = goodsReturnActions(
+    { status: 'posted', autoCreatedBy: null },
+    withCreateOnly,
+  );
+  assert.equal(actions.canPost, false);
+  assert.equal(actions.canDelete, false);
+  assert.equal(actions.canVoid, false);
+  assert.equal(actions.canShare, false);
+});
+
+test('PRET-M6e2: مفتاح goods-returns بصلاحية رؤية الإرساليات ويُخفى بقالب مكتب المحاسبة', () => {
+  assert.equal(VIEW_PERMISSIONS['goods-returns'], 'purchase.invoice.view');
+  assert.equal(templateHidesView('goods-returns', 'accounting_office'), true);
+  assert.equal(templateHidesView('goods-returns', 'general'), false);
 });
 
 /* شاشات SQL الداخلية (`sql-products` وأخواتها) بقيت على حارس الدور عمداً —

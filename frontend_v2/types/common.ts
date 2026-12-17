@@ -62,6 +62,7 @@ export type AppView =
     | "sales-settings"
     | "purchase-settings"
     | "purchase-receipts"
+    | "goods-returns"
     | "sales-delivery-notes"
     | "product-profile"
     | "product-group"
