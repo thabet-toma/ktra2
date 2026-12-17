@@ -45,6 +45,20 @@ test("errors name the over-picked source, then the over-voucher total", () => {
   assert.equal(refundPicksError(rows, { "note:1": "100" }, 100, 1), null);
 });
 
+test("مصدر purchase_return يمرّ في الملء وحمولة الاسترداد بمفتاحه ومصدره", () => {
+  const rowsWithReturn = [
+    row({
+      source: "purchase_return", id: 95, label: "مرتجع فاتورة PRET-0095",
+      date: "2026-12-11", unallocated: "40.00",
+    }),
+  ];
+  assert.deepEqual(fillRefundPicks(rowsWithReturn, 40, 1), { "purchase_return:95": "40.00" });
+  assert.deepEqual(
+    refundSourcesPayload(rowsWithReturn, { "purchase_return:95": "40.00" }, 1),
+    [{ source: "purchase_return", id: 95, amount: "40.00" }],
+  );
+});
+
 test("أصل سند «الزيادة»: نصّه بمبالغ منسَّقة، ومصدره، ومساره في ملف الشحنة", () => {
   const origin: SplitOrigin = {
     kind: "clearance", doc_id: 3, payment_id: 4, shipment_id: 13, key: "LOGISTICS_CLEARANCE:3",

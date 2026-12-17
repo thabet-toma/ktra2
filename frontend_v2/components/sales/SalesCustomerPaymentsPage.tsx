@@ -92,6 +92,7 @@ import {
   surplusKey,
   type RefundPicks,
   type SurplusRow,
+  type SurplusSource,
 } from "../../utils/partySurplus";
 
 type Partner = { id: number; name: string; legal_name?: string | null; is_active?: boolean };
@@ -794,6 +795,8 @@ export const NewPaymentModal: React.FC<{
   /** استرداد الفائض من بطاقة الطرف: «receipt» سند قبض من الدائن، «refund» سند صرف (ردّ) للعميل.
    *  يعرض الفائض أعلى النافذة ويختار ما يُطفئه السند منه؛ ولا توزيعَ على فواتير. */
   refundMode?: "receipt" | "refund";
+  /** PRET-M6f: مصدرٌ بعينه يُقصد استرداده (مرتجع فاتورة) — يُختار وحده عند أول تعبئة. */
+  refundFocus?: { source: SurplusSource; id: number } | null;
 }> = ({
   partners: providedPartners,
   accounts: providedAccounts,
@@ -808,6 +811,7 @@ export const NewPaymentModal: React.FC<{
   autoPostPayments,
   initialInvoice,
   refundMode,
+  refundFocus,
 }) => {
   const today = new Date().toISOString().split("T")[0];
   const [loadedPartners, setLoadedPartners] = useState<Partner[]>(initialPartner ? [initialPartner] : []);
@@ -1087,8 +1091,25 @@ export const NewPaymentModal: React.FC<{
   }, [refundMode, partnerId]);
 
   // أوّل فتحٍ بلا لمس: عملة السند عملةُ أقدم فائض، ومبلغه كاملُ الفائض بها موزَّعاً من الأقدم.
+  // ومع `refundFocus` (مرتجع فاتورة): المصدر المطابق وحده بعملته ومبلغه، وإن غاب فلا تعبئة.
   useEffect(() => {
     if (!refundMode || touched || !surplusRows?.length || !currencies.length || cashAmount) return;
+    if (refundFocus) {
+      const focused = surplusRows.find(
+        (row) => row.source === refundFocus.source && row.id === refundFocus.id,
+      );
+      if (!focused) return;
+      const cur = focused.currency ?? currencyId;
+      if (cur !== currencyId) {
+        setCurrencyId(cur);
+        // سعر السند الأصلي يُعبَّأ ظاهراً في الحقل (لا يُرسَل ما لم يره المستخدم)، وبالشيكل لا سعر.
+        const curDto = currencies.find((c) => c.CurrencyID === cur);
+        setExchangeRate(isBaseCurrency(curDto) ? "" : (focused.exchange_rate || ""));
+      }
+      setCashAmount(focused.unallocated);
+      setRefundPicks({ [surplusKey(focused)]: focused.unallocated });
+      return;
+    }
     const first = surplusRows[0];
     const cur = first.currency ?? currencyId;
     if (cur !== currencyId) {
@@ -1100,7 +1121,16 @@ export const NewPaymentModal: React.FC<{
     const total = eligibleTotal(surplusRows, cur);
     setCashAmount(total.toFixed(2));
     setRefundPicks(fillRefundPicks(surplusRows, total, cur));
-  }, [refundMode, touched, surplusRows, currencies.length, cashAmount, currencyId]);
+  }, [
+    refundMode,
+    touched,
+    surplusRows,
+    currencies.length,
+    cashAmount,
+    currencyId,
+    refundFocus?.source,
+    refundFocus?.id,
+  ]);
 
   const totalAlloc = allocations.reduce((s, a) => s + Number(a.amount || 0), 0);
   // T-ONACC: الفرق ليس خطأً — هو ما سيُسجَّل على حساب العميل.

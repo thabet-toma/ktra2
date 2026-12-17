@@ -95,6 +95,7 @@ import {
 } from "@/utils/warranty";
 import { AttachmentsSection } from "@/components/forms/shared/AttachmentsSection";
 import { PurchaseInvoiceAccountingPanel } from "./PurchaseInvoiceAccountingPanel";
+import { PurchaseReturnSettlementPanel } from "./PurchaseReturnSettlementPanel";
 import { askReceiveOnPost, receiveOnPostApplies } from "./receiveOnPostPrompt";
 import { resolveReturnShipOnPost } from "./returnOnPostPrompt";
 import {
@@ -3122,8 +3123,22 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
   ] : [];
 
   /* T-INTENT: جدول دفعات الفاتورة — نفس مكوّن البيع بمفردات المورّد، ويظهر في
-     وضعَي التحرير والعرض كي يرى صاحبُ المسودة دفعتَه فور تسجيلها. */
-  const paymentsSection = formData.isReturn ? null : (
+     وضعَي التحرير والعرض كي يرى صاحبُ المسودة دفعتَه فور تسجيلها.
+     PRET-M6f: مرتجع الفاتورة المرحّل يعرض لوحة تسويته مكانه. */
+  const savedReturnId = /^\d+$/.test(String(formData.id ?? ""))
+    ? Number(formData.id)
+    : null;
+  const paymentsSection = formData.isReturn ? (
+    isPosted && isInvoiceModeReturn && savedReturnId != null && savedReturnId > 0 ? (
+      <PurchaseReturnSettlementPanel
+        returnId={savedReturnId}
+        returnNumber={formData.invoiceNumber}
+        partnerId={Number(formData.supplierId) || 0}
+        partnerName={headerSupplierName}
+        onChanged={() => { void reloadInvoice(); }}
+      />
+    ) : null
+  ) : (
     <InvoicePaymentsSection
       sectionRef={paymentsSectionRef}
       side="supplier"

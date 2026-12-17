@@ -14,6 +14,7 @@ import type { ProductPriceColumn } from "../utils/productPriceColumn";
 import type { CogsCostMethod } from "../utils/cogsCostMethod";
 import type { NoteTarget } from "../utils/voucherAllocation";
 import type { CustomerApprovalStatus } from "../utils/customerApproval";
+import type { SurplusSource } from "../utils/partySurplus";
 
 const tid = () => resolveTenantId();
 const BASE = "sales";
@@ -914,7 +915,7 @@ export async function createCustomerPayment(
     /** «refund» سند صرف (ردّ دفعة) للعميل؛ الافتراضي «receipt» سند قبض. */
     kind?: "receipt" | "refund";
     /** ما يُطفئه سند الاسترداد من فائض الطرف (`partners/{id}/surplus/`) — بعملة السند. */
-    refund_sources?: Array<{ source: "note" | "supplier_payment" | "customer_payment"; id: number; amount: string }>;
+    refund_sources?: Array<{ source: SurplusSource; id: number; amount: string }>;
   },
 ): Promise<CustomerPaymentRow & { auto_post_error?: string }> {
   return apiPostObject(`${BASE}/payments/`, body, { tenantId: tid() });

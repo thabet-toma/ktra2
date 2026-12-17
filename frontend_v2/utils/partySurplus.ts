@@ -8,7 +8,7 @@
 
 import { formatMoney } from "./formatNumber.ts";
 
-export type SurplusSource = "note" | "supplier_payment" | "customer_payment";
+export type SurplusSource = "note" | "supplier_payment" | "customer_payment" | "purchase_return";
 
 export type SurplusRow = {
   source: SurplusSource;
