@@ -1565,6 +1565,26 @@ def is_auto_cash_purchase_settlement(payment, invoice) -> bool:
     return not payment.allocations.all().exists()
 
 
+class UnpostBlockedError(ValidationError):
+    """رفضُ إلغاء الترحيل لمستندٍ مانع، مع روابطه المهيكلة للواجهة."""
+
+    def __init__(self, message: str, blockers: list[dict]):
+        super().__init__(message)
+        self.blockers = blockers
+
+
+def _add_blocker_link(
+    links: list[dict], blocker_type: str, blocker_id: int, label: str
+) -> None:
+    """يضيف رابط مانع مرةً واحدة (نفس type+id) بلا تكرار."""
+    if any(
+        item["type"] == blocker_type and item["id"] == blocker_id
+        for item in links
+    ):
+        return
+    links.append({"type": blocker_type, "id": blocker_id, "label": label})
+
+
 def guard_purchase_invoice_payments_before_unpost(
     invoice, *, action_label: str = "إلغاء ترحيل"
 ) -> None:
@@ -1594,6 +1614,7 @@ def guard_purchase_invoice_payments_before_unpost(
     )
 
     blockers: list[str] = []
+    blocker_links: list[dict] = []
     for alloc in (
         SupplierPaymentAllocation.objects
         .filter(invoice=invoice, payment__is_posted=True)
@@ -1601,6 +1622,9 @@ def guard_purchase_invoice_payments_before_unpost(
     ):
         blockers.append(
             f"سند #{alloc.payment_id} ({Decimal(str(alloc.amount or 0)).quantize(DEC)})"
+        )
+        _add_blocker_link(
+            blocker_links, "SUPPLIER_PAYMENT", alloc.payment_id, f"سند #{alloc.payment_id}"
         )
     for payment in (
         SupplierPayment.objects
@@ -1614,11 +1638,17 @@ def guard_purchase_invoice_payments_before_unpost(
         blockers.append(
             f"سند #{payment.id} ({Decimal(str(payment.amount or 0)).quantize(DEC)})"
         )
+        _add_blocker_link(
+            blocker_links, "SUPPLIER_PAYMENT", payment.id, f"سند #{payment.id}"
+        )
     # الدفعات القديمة (PurchaseInvoicePayment) تحمل قيوداً مرحّلة أيضاً.
     from logistics.models import PurchaseInvoice, PurchaseInvoicePayment, PurchaseReturnAllocation
     for legacy in PurchaseInvoicePayment.objects.filter(invoice=invoice, is_posted=True):
         blockers.append(
             f"دفعة #{legacy.id} ({Decimal(str(legacy.amount or 0)).quantize(DEC)})"
+        )
+        _add_blocker_link(
+            blocker_links, "LEGACY_PURCHASE_PAYMENT", legacy.id, f"دفعة #{legacy.id}"
         )
 
     returns_sentence = ""
@@ -1639,6 +1669,8 @@ def guard_purchase_invoice_payments_before_unpost(
                 invoice.id, [rid for rid, _num in posted_returns],
             )
             returns_sentence = f"ألغِ ترحيل مرتجع الفاتورة {numbers} أولاً."
+            for rid, num in posted_returns:
+                _add_blocker_link(blocker_links, "PURCHASE_INVOICE", rid, num)
 
         alloc_returns = [
             (rid, num)
@@ -1666,6 +1698,8 @@ def guard_purchase_invoice_payments_before_unpost(
                 invoice.id, [rid for rid, _num in alloc_returns],
             )
             alloc_sentence = f"احذف تخصيص المرتجع {alloc_numbers} على هذه الفاتورة أولاً."
+            for rid, num in alloc_returns:
+                _add_blocker_link(blocker_links, "PURCHASE_INVOICE", rid, num)
 
     extra_sentences = [s for s in (returns_sentence, alloc_sentence) if s]
     if not blockers and not extra_sentences:
@@ -1682,8 +1716,11 @@ def guard_purchase_invoice_payments_before_unpost(
         )
         if extra_sentences:
             message = f"{message} {' '.join(extra_sentences)}"
-        raise ValidationError(message)
-    raise ValidationError(f"تعذّر {action_label} {document_label}: {' '.join(extra_sentences)}")
+        raise UnpostBlockedError(message, blocker_links)
+    raise UnpostBlockedError(
+        f"تعذّر {action_label} {document_label}: {' '.join(extra_sentences)}",
+        blocker_links,
+    )
 
 
 def release_auto_cash_purchase_settlement(invoice, *, user=None) -> list[int]:
@@ -6026,26 +6063,35 @@ def unpost_purchase_return(invoice, *, user=None) -> dict:
         other_invoice_ids = list(other_alloc_qs.order_by('id').values_list('invoice_id', flat=True))
 
         blockers: list[str] = []
+        blocker_links: list[dict] = []
         if blocking_refund_ids:
             refund_nums = "، ".join(f"#{rid}" for rid in blocking_refund_ids)
             blockers.append(f"احذف الاسترداد {refund_nums} أولاً.")
+            for rid in blocking_refund_ids:
+                _add_blocker_link(
+                    blocker_links, "CUSTOMER_PAYMENT", rid, f"استرداد #{rid}"
+                )
         if other_invoice_ids:
-            other_numbers = list(
+            other_invoice_rows = list(
                 PurchaseInvoice.objects.filter(
                     tenant_id=locked_ret.tenant_id,
                     pk__in=other_invoice_ids,
                 )
                 .order_by('id')
-                .values_list('invoice_number', flat=True)
+                .values_list('id', 'invoice_number')
             )
-            inv_nums = "، ".join(other_numbers)
+            inv_nums = "، ".join(num for _id, num in other_invoice_rows)
             blockers.append(f"احذف تخصيص المرتجع على الفاتورة {inv_nums} أولاً.")
+            for inv_id, inv_num in other_invoice_rows:
+                _add_blocker_link(
+                    blocker_links, "PURCHASE_INVOICE", inv_id, inv_num
+                )
         if blockers:
             logger.warning(
                 "Purchase return unpost blocked: PURCHASE_RETURN:%s refunds=%s other_allocs=%s",
                 locked_ret.id, blocking_refund_ids, other_invoice_ids,
             )
-            raise ValidationError(" ".join(blockers))
+            raise UnpostBlockedError(" ".join(blockers), blocker_links)
 
         if not locked_ret.journal_id and locked_ret.invoice_date:
             assert_dates_open_for_unpost(

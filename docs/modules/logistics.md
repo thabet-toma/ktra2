@@ -338,7 +338,17 @@ def build_import_trace(invoice: PurchaseInvoice) -> Dict[str, Any]:     # تتب
   زائد. مرآة `guard_invoice_payments_before_unpost` على جانب البيع. الاستثناء
   الوحيد سندُ التسوية النقدية التلقائي (الموسوم بـ`auto_settled_invoice`) —
   يُحرَّر بالحذف أولاً عبر `release_auto_cash_purchase_settlement` لأن الترحيل
-  نفسه أنشأه، فلا يبقى معلّقاً ولا يتضاعف عند إعادة الترحيل.
+  نفسه أنشأه، فلا يبقى معلّقاً ولا يتضاعف عند إعادة الترحيل. وعند الرفض يرفع
+  `logistics/services.py` (`UnpostBlockedError`) — يرث `ValidationError` فيبقى
+  نصّ `error` حرفياً كما هو — حاملاً قائمة `blockers` المهيكلة `[{type, id,
+  label}]` بترتيب ظهورها في الرسالة وبلا تكرار (سندات الصرف والدفعات القديمة
+  والمرتجعات المرحّلة وتخصيصاتها ومرتجعات الإرسالية النشطة والاستردادات)،
+  و`POST purchase-invoices/{pk}/unpost/` يعيدها في مفتاح `blockers` بجانب
+  `error` وحدهما (بلا المفتاح إن لم يوجد مانع)، وتعرضها الواجهة روابطَ
+  للمستندات عبر `frontend_v2/utils/unpostBlockers.ts` (`extractUnpostBlockers`)
+  و`frontend_v2/components/procurement/invoices/UnpostBlockerLinks.tsx`
+  (`UnpostBlockerLinks`) تفتح كلًّا منها في تبويب جديد عبر
+  `frontend_v2/utils/openInNewTab.ts` (`openInNewTab`).
 - **الإشعار المدين على الدائن رصيدٌ يُوزَّع كالسند، والدائن المربوط يرفع المستحق** (`sales.CreditDebitNote`، القاعدة في `docs/modules/sales.md`): المدين (خصمٌ منه) يُطفئ التخليص/الإرسالية/استحقاق الشحن بتوزيعه (`LogisticsAccrualAllocation.note`) فيدخل `allocated` في `accrual_status` مع سندات الصرف — الترحيل يوزّعه على مستنده المربوط بحدّ متبقّيه، وما لم يُوزَّع «تحت الحساب» (`party_unallocated_notes`). والدائن المربوط (مبلغٌ إضافيّ له) يزيد `due` بقيوده (`note_journal_ids`). الكرت والتوزيع وFIFO والأعمار وفصل الزائد وتبويب «الدفعات» (`document_voucher_rows` — صفّ الإشعار بـ`note_number`) تقرؤه من الموضع الواحد، وكشف الحساب يُرسيه على ما وُزِّع عليه (`journal_reference_accrual_links` — `notes`). وعلى فاتورة الشراء: `purchase_invoice_note_totals` في الملخّص وتوأمه SQL (`note_debit`/`note_credit` في `annotate_purchase_invoice_payment_summary`) — المدين الموزَّع مع المدفوع والدائن المربوط على المستحق، والقاعدتان لا تفترقان.
 - **«المدفوع» يُحسب ولا يُفترض**: `purchase_invoice_payment_summary` (وتوأمها
   الـSQL `annotate_purchase_invoice_payment_summary`) كانتا تعطيان كل فاتورة

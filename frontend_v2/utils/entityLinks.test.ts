@@ -34,6 +34,10 @@ test("مستند قيد العكس هو القيد الأصلي — reference_id
   assert.equal(entityPathForReference("JOURNAL_REVERSAL", 44), "/accounting/journals/44");
 });
 
+test("GOODS_RETURN يفتح مرتجع الإرسالية", () => {
+  assert.equal(entityPathForReference("GOODS_RETURN", 7), "/goods-returns/7");
+});
+
 /* ── A3 (THA-188): قيد التسوية يُعرَّف نفسه ── */
 
 test("قيد التسوية له تسميته العربية، ولا يُخلط بالقيد اليدوي العام", () => {

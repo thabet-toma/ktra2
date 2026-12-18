@@ -90,6 +90,8 @@ from logistics.domain.shipment_builder import create_shipment_from_deals
 from logistics.domain.stages import derive_stage
 from logistics.purchase_return_basis import clear_posted_basis, store_posted_basis
 from logistics.services import (
+    UnpostBlockedError,
+    _add_blocker_link,
     annotate_purchase_invoice_payment_summary,
     attach_purchase_payment_voucher,
     convert_local_quotation_to_invoice,
@@ -184,6 +186,16 @@ def _purchase_item_snapshot(invoice):
         ),
         fields=PURCHASE_ACTIVITY_ITEM_LABELS,
     )
+
+
+def _unpost_error_payload(exc) -> dict:
+    """جسم 400 لإلغاء الترحيل: النصّ كما هو، و`blockers` إن حملها الاستثناء."""
+    err = '؛ '.join(exc.messages) if hasattr(exc, 'messages') else str(exc)
+    body = {'error': err}
+    blocker_links = getattr(exc, 'blockers', None)
+    if blocker_links:
+        body['blockers'] = blocker_links
+    return body
 
 
 class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseTenantViewSet):
@@ -2501,7 +2513,9 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 try:
                     result = unpost_purchase_return(invoice, user=request.user)
                 except DjangoValidationError as ve:
-                    return Response({'error': '؛ '.join(ve.messages)}, status=status.HTTP_400_BAD_REQUEST)
+                    return Response(
+                        _unpost_error_payload(ve), status=status.HTTP_400_BAD_REQUEST
+                    )
                 except ValidationError as ve:
                     return Response({'error': ve.detail}, status=status.HTTP_400_BAD_REQUEST)
                 except Exception:
@@ -2540,8 +2554,9 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                     invoice.status = 'draft'
                     invoice.save(update_fields=['is_posted', 'journal', 'status'])
             except Exception as e:
-                err = '؛ '.join(e.messages) if hasattr(e, 'messages') else str(e)
-                return Response({'error': err}, status=status.HTTP_400_BAD_REQUEST)
+                return Response(
+                    _unpost_error_payload(e), status=status.HTTP_400_BAD_REQUEST
+                )
             log_activity(
                 action='unpost', entity_type='purchase_invoice', entity_id=invoice.id,
                 entity_label=invoice.invoice_number, description='إلغاء ترحيل مرجع شراء',
@@ -2585,10 +2600,16 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                         invoice.id, invoice.invoice_number,
                         ', '.join(f'{g.return_number} ({g.status})' for g in active_grrs),
                     )
-                    raise DjangoValidationError(
+                    blocker_links: list[dict] = []
+                    for g in active_grrs:
+                        _add_blocker_link(
+                            blocker_links, "GOODS_RETURN", g.id, g.return_number
+                        )
+                    raise UnpostBlockedError(
                         f"تعذّر التراجع عن ترحيل الفاتورة {invoice.invoice_number}: "
                         f"توجد مرتجعات إرسالية مرتبطة بها ({numbers}) — ألغِ المرحّل "
-                        f"منها واحذف المسودات أولاً."
+                        f"منها واحذف المسودات أولاً.",
+                        blocker_links,
                     )
 
                 # T-APINT: سندات الصرف المرحّلة تمنع التراجع (قيدها يدين ذمم
@@ -2645,8 +2666,9 @@ class PurchaseInvoiceViewSet(PostedTextEditMixin, PagePartnerBalanceMixin, BaseT
                 sync_import_receipt_from_shipment_stock(invoice)
         except Exception as e:
             # ValidationError (حارس الاعتمادية مثلاً) يحمل رسالة نظيفة في .messages.
-            err = '؛ '.join(e.messages) if hasattr(e, 'messages') else str(e)
-            return Response({'error': err}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                _unpost_error_payload(e), status=status.HTTP_400_BAD_REQUEST
+            )
 
         log_activity(
             action='unpost', entity_type='purchase_invoice', entity_id=invoice.id,

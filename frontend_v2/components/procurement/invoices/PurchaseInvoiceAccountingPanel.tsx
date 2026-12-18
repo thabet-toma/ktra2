@@ -40,6 +40,8 @@ import {
 import { useConfirm } from "@/contexts/ConfirmContext";
 import { AccountTreeField } from "@/components/accounting/AccountTreePicker";
 import type { AccountPurpose } from "@/utils/accountTree";
+import { UnpostBlockerLinks } from "./UnpostBlockerLinks";
+import { extractUnpostBlockers, type UnpostBlockerLink } from "@/utils/unpostBlockers";
 
 /** رسوم الشراء تُحمَّل على مصروف أو تُرسمل على أصل — غرضٌ واحد بوجهين.
  *  ثابتٌ خارج المكوّن كي لا تُعاد الشجرة بناءً مع كل رسم. */
@@ -88,6 +90,9 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
   // PRET-M6d-FOLLOWUP: حارس متزامن يمنع الترحيل المزدوج قبل أول await.
   const postInFlightRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [unpostBlockers, setUnpostBlockers] = useState<
+    { message: string; links: UnpostBlockerLink[] } | null
+  >(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [showReceive, setShowReceive] = useState(false);
   /* T-RECVOPT: الإعداد العام افتراضُ مربّع «استلام مع الترحيل» لا حاكمه.
@@ -278,12 +283,16 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
     setPosting(true);
     setError(null);
     setSuccess(null);
+    setUnpostBlockers(null);
     try {
       await purchaseInvoiceApi.unpost(invoiceId);
       setSuccess("تم التراجع عن الترحيل وحذف القيود. الفاتورة الآن مسودة.");
       await reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "تعذر التراجع عن الترحيل");
+      const message = e instanceof Error ? e.message : "تعذر التراجع عن الترحيل";
+      setError(message);
+      const links = extractUnpostBlockers(e);
+      setUnpostBlockers(links.length ? { message, links } : null);
     } finally {
       setPosting(false);
     }
@@ -511,6 +520,9 @@ export const PurchaseInvoiceAccountingPanel: React.FC<Props> = ({
         {error && (
           <div className="p-3 rounded-lg ktra-bg-panel dark:ktra-bg-panel/30 ktra-text-state dark:ktra-text-soft text-sm border ktra-border-soft dark:ktra-border-soft">
             {error}
+            {unpostBlockers?.message === error && (
+              <UnpostBlockerLinks links={unpostBlockers.links} />
+            )}
           </div>
         )}
         {success && (

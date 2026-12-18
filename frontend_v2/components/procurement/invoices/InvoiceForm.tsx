@@ -98,6 +98,8 @@ import { AttachmentsSection } from "@/components/forms/shared/AttachmentsSection
 import { PurchaseInvoiceAccountingPanel } from "./PurchaseInvoiceAccountingPanel";
 import { PurchaseReturnSettlementPanel } from "./PurchaseReturnSettlementPanel";
 import { PurchaseReturnCreditBanner } from "./PurchaseReturnCreditBanner";
+import { UnpostBlockerLinks } from "./UnpostBlockerLinks";
+import { extractUnpostBlockers, type UnpostBlockerLink } from "@/utils/unpostBlockers";
 import { askReceiveOnPost, receiveOnPostApplies } from "./receiveOnPostPrompt";
 import { resolveReturnShipOnPost } from "./returnOnPostPrompt";
 import {
@@ -222,6 +224,9 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
     { message: string; fieldErrors: Record<string, string> } | null
   >(null);
   const [accErr, setAccErr] = useState<string | null>(null);
+  const [unpostBlockers, setUnpostBlockers] = useState<
+    { message: string; links: UnpostBlockerLink[] } | null
+  >(null);
   const [activeTabKey, setActiveTabKey] = useState<string>("basic");
   const [recalcBusy, setRecalcBusy] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
@@ -1117,6 +1122,7 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
     }))) return;
     setAccErr(null);
     setAccMsg(null);
+    setUnpostBlockers(null);
     setPosting(true);
     try {
       await purchaseInvoiceApi.unpost(Number(formData.id));
@@ -1125,7 +1131,10 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
       await reloadInvoice();
       if (onSave) onSave({ id: String(formData.id) });
     } catch (e) {
-      setAccErr(humanizeThrown(e, "تعذّر التراجع عن الترحيل"));
+      const message = humanizeThrown(e, "تعذّر التراجع عن الترحيل");
+      setAccErr(message);
+      const links = extractUnpostBlockers(e);
+      setUnpostBlockers(links.length ? { message, links } : null);
     } finally {
       setPosting(false);
     }
@@ -3453,7 +3462,12 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
   const accBanner = (accErr || accMsg) ? (
     <div className={`ktra-banner ${accErr ? "ktra-banner--err" : "ktra-banner--ok"}`}>
       {accErr ? <AlertCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
-      <span>{accErr || accMsg}</span>
+      <div className="min-w-0 flex-1">
+        <span>{accErr || accMsg}</span>
+        {accErr && unpostBlockers?.message === accErr && (
+          <UnpostBlockerLinks links={unpostBlockers.links} />
+        )}
+      </div>
     </div>
   ) : null;
 
