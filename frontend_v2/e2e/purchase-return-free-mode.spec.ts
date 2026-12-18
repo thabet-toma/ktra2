@@ -417,6 +417,34 @@ test('فتح ?mode=free لا تغلبه مسودّة محفوظة غير حرّ�
   await expect(page.getByTestId('draft-restored-banner')).toHaveCount(0);
 });
 
+test('تبديل الوضع ببنود مملوءة يسأل بحوار التطبيق: «إلغاء» يُبقي، و«متابعة» يمسح', async ({ page }) => {
+  const postedBodies: Array<Record<string, unknown>> = [];
+  await mockApp(page, postedBodies);
+
+  await openFreeEditor(page);
+  await productSelectOfFirstRow(page).selectOption('22');
+  const toggle = page.getByTestId('free-mode-toggle');
+  const dialog = page.getByRole('alertdialog');
+
+  await toggle.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('تبديل الوضع يمسح البنود. متابعة؟');
+  await expect(dialog.getByRole('button', { name: 'متابعة' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'إلغاء' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(toggle).toBeChecked();
+  await expect(productSelectOfFirstRow(page)).toHaveValue('22');
+
+  await toggle.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'متابعة' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByTestId('free-supplier-select')).toHaveCount(0);
+  await expect(page.locator('table.ktra-grid tbody tr')).toHaveCount(1);
+  await expect(productSelectOfFirstRow(page)).toHaveValue('');
+});
+
 test('فشل تحميل الموردين في الوضع الحرّ يُظهر رسالة إعادة المحاولة', async ({ page }) => {
   const postedBodies: Array<Record<string, unknown>> = [];
   await mockApp(page, postedBodies, { partnersStatus: 500 });

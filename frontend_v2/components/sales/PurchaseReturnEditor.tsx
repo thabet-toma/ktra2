@@ -13,6 +13,7 @@
  */
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useLocation } from "react-router-dom";
+import { useConfirm } from "../../contexts/ConfirmContext";
 import { apiGetList } from "../../services/restApi";
 import { listPickerProducts, inventoryApi } from "../../services/inventoryApi";
 import { purchaseInvoiceApi, type PurchaseReturnCreatePayload } from "../../services/purchaseInvoiceApi";
@@ -158,6 +159,7 @@ interface PurchaseReturnDraftPayload {
 export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   const today = new Date().toISOString().slice(0, 10);
   const location = useLocation();
+  const confirm = useConfirm();
   /** PRET-FREE-RETURN-UI: `?mode=free` يفعّل الوضع الحرّ، و`?invoice=` له الأولوية عليه. */
   const urlFreeModeRequested = useMemo(() => {
     const params = new URLSearchParams(location.search);
@@ -583,10 +585,10 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   }, [discardDraft, urlFreeModeRequested, defaultWarehouseId, today]);
 
   /** PRET-FREE-RETURN-UI: تبديل الوضع يمسح البنود والفاتورة الأصلية والمورد — بتأكيدٍ إن كانت مسودة سطور. */
-  const handleToggleFreeMode = (next: boolean) => {
+  const handleToggleFreeMode = async (next: boolean) => {
     if (next === freeMode) return;
     if (lines.some((l) => Boolean(l.product_id) || l.return_of_item != null)) {
-      if (!window.confirm("تبديل الوضع يمسح البنود. متابعة؟")) return;
+      if (!(await confirm({ title: "تبديل الوضع", message: "تبديل الوضع يمسح البنود. متابعة؟", confirmText: "متابعة" }))) return;
     }
     setFreeMode(next);
     setOriginalInvoiceId("");
