@@ -27,7 +27,7 @@ from django.db.models import Count, Q, Sum
 from accounting.services import Account, JournalHeader, JournalLine
 from inventory.models import StockMovement
 from logistics.models import PurchaseInvoice, PurchaseInvoiceItem
-from logistics.purchase_return_basis import classify_return_product_group
+from logistics.purchase_return_basis import applied_return_item_ids, classify_return_product_group
 from logistics.services import (
     GR_IR_ACCOUNT_CODE,
     QTY,
@@ -774,9 +774,11 @@ class Command(BaseCommand):
                 invoice__is_posted=True,
                 invoice__original_invoice_id__isnull=False,
                 invoice__original_invoice__tenant=tenant,
+                invoice__return_mode=PurchaseInvoice.RETURN_MODE_LEGACY_COMBINED,
                 product_id__isnull=False,
                 quantity__gt=0,
             )
+            .exclude(id__in=applied_return_item_ids(tenant.TenantID))
             .values("invoice__original_invoice_id", "product_id", "product__name_ar")
             .annotate(ret_qty=Sum("quantity"))
         )

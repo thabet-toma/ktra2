@@ -1152,3 +1152,56 @@ def test_audit_purchase_returns_s3_excludes_invoice_mode_international_return(en
     assert "فواتير_متأثرة=0 " in s3
     assert "مؤكّد=0.00 " in s3
     assert "PI-INT-INVMODE" not in s3
+
+
+def test_audit_purchase_returns_s6_ignores_groups_applied_by_backfill(env):
+    tenant, supplier, product, ap, inv = env
+    orig = _posted_local_original(
+        tenant, supplier, product, ap, inv_account=inv,
+        qty=5, price=10, received_qty=3, number="PINV-S6-BACKFILL",
+    )
+    ret = _create_legacy_return(
+        tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
+        invoice_number="PRET-S6-BACKFILL",
+        lines=[{"product": product.id, "quantity": 2, "unit_price": 10}],
+    )
+    post_purchase_return(ret, user=None)
+
+    before = _section_block(_run_audit(tenant=tenant.TenantID), "S6:", "S7:")
+    assert "حتمي=1 " in before
+    assert "تجاوز_مستلم=0 " in before
+
+    call_command(
+        "backfill_purchase_returns", tenant=tenant.TenantID, apply=True, stdout=StringIO(),
+    )
+    orig_item = orig.items.get()
+    orig_item.refresh_from_db()
+    assert orig_item.returned_quantity == Decimal("2")
+    assert orig_item.received_quantity == Decimal("1")
+
+    after = _section_block(_run_audit(tenant=tenant.TenantID), "S6:", "S7:")
+    assert "حتمي=0 " in after
+    assert "تجاوز_مستلم=0 " in after
+    assert "PINV-S6-BACKFILL" not in after
+
+
+def test_audit_purchase_returns_s6_excludes_invoice_mode_returns(env):
+    tenant, supplier, product, _ap, _inv = env
+    orig = _post_international_via_api(
+        tenant, supplier, product, number="PI-S6-INVMODE",
+        qty=Decimal("10"), unit_cost_ils=Decimal("100"), receive_on_post=False,
+    )
+    orig_item = orig.items.get()
+    ret = create_purchase_return(
+        tenant, original_invoice=orig, partner=supplier, return_date="2026-06-15",
+        invoice_number="PRET-S6-INVMODE",
+        lines=[{"return_of_item": orig_item.id, "quantity": 3}],
+    )
+    assert ret.return_mode == PurchaseInvoice.RETURN_MODE_INVOICE
+    post_purchase_return(ret, user=None)
+
+    out = _run_audit(tenant=tenant.TenantID)
+    s6 = _section_block(out, "S6:", "S7:")
+    assert "حتمي=0 " in s6
+    assert "تجاوز_مستلم=0 " in s6
+    assert "PI-S6-INVMODE" not in s6

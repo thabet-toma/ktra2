@@ -689,7 +689,7 @@ def lock_invoices_with_items(
     return items_by_id
 
 
-def _applied_return_item_ids(tenant_id: int) -> set[int]:
+def applied_return_item_ids(tenant_id: int) -> set[int]:
     """بنود المرتجع التي أسندها تشغيلٌ سابق (صفّ `applied` بمصدرٍ)، فلا تُسند ثانيةً."""
     return set(
         PurchaseReturnBackfill.objects.filter(
@@ -716,7 +716,7 @@ def _backfill_quantities_for_tenant(
     tenant_id = tenant.TenantID
     returned_after: dict[int, Decimal] = {}
     unassigned_invoice_ids: set[int] = set()
-    applied_return_item_ids = _applied_return_item_ids(tenant_id)
+    applied_ids = applied_return_item_ids(tenant_id)
 
     # المرتجعات القديمة وحدها (`legacy_combined`)؛ مرتجع الفاتورة (`invoice`) يكتب كمياته بخدمته في M3
     ret_items = list(
@@ -728,7 +728,7 @@ def _backfill_quantities_for_tenant(
             invoice__original_invoice_id__isnull=False,
             quantity__gt=0,
         )
-        .exclude(id__in=applied_return_item_ids)
+        .exclude(id__in=applied_ids)
         .select_related("invoice", "invoice__original_invoice")
         .order_by("id")
     )
@@ -823,7 +823,7 @@ def _backfill_quantities_for_tenant(
     locked_items = lock_invoices_with_items(orig_ids, tenant_id=tenant_id, lock=not dry_run)
     if not dry_run:
         # سجلّ «مُطبَّق» يُعاد قراءته بعد القفل: تشغيلٌ متزامن ربما أسند بعض هذه المرتجعات قبلنا
-        applied_after_lock = _applied_return_item_ids(tenant_id)
+        applied_after_lock = applied_return_item_ids(tenant_id)
         grouped = {
             key: [rit for rit in rits if rit.id not in applied_after_lock]
             for key, rits in grouped.items()
