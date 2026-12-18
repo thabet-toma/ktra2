@@ -14,12 +14,18 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { apiGetList } from "../../services/restApi";
-import { listPickerProducts } from "../../services/inventoryApi";
+import { listPickerProducts, inventoryApi } from "../../services/inventoryApi";
 import { purchaseInvoiceApi, type PurchaseReturnCreatePayload } from "../../services/purchaseInvoiceApi";
 import { formatMoney, formatQuantity } from "../../utils/formatNumber";
 import { formatTimeValue } from "../../utils/formatDate";
 import { resolveTenantId } from "../../utils/tenantContext";
 import { splitReturnQuantity, summarizeReturnSplit, type ReturnMode } from "../../utils/purchaseReturnSplit";
+import {
+  summarizeFreeReturn,
+  validateFreeReturnLines,
+  buildFreeReturnLines,
+  type FreeReturnLine,
+} from "../../utils/freePurchaseReturn";
 import {
   KitDocumentShell,
   KitGrid,
@@ -32,6 +38,7 @@ import { Plus, Save, X, RefreshCw, AlertTriangle, Trash2 } from "lucide-react";
 import { useDocumentDraft } from "../../hooks/useDocumentDraft";
 import { DocumentDraftBanners } from "../shared/DocumentDraftBanners";
 import { HeldProductOption } from "../shared/HeldRecordOptions";
+import { SerialEntryModal } from "../shared/SerialEntryModal";
 import { useMissingProducts } from "../../hooks/useMissingDocumentRecords";
 
 type Product = {
@@ -44,7 +51,13 @@ type Product = {
   unit_price?: string;
   /** T4: موقوف — يصل من جلب منتجات سطور المرجع القائم لا من المنتقي (نشطٌ فقط). */
   is_active?: boolean;
+  /** PRET-FREE-RETURN-UI: عقد المنتقي يحمل الرَّمزين — الخدمة لا تُقبل حرّاً والمتتبَّع يطلب أرقاماً. */
+  is_service?: boolean;
+  is_serialized?: boolean;
 };
+
+const tracksSerials = (p?: Product): boolean =>
+  Boolean(p && p.is_serialized && !p.is_service);
 
 /** اسم المنتج للعرض — المنتجات تُعاد بحقول name_ar/display_name/sku لا name. */
 const productLabel = (p?: Product): string =>
@@ -75,6 +88,36 @@ interface ReturnLine {
   returnable?: string;
   /** PRET-M6b2: اختياري — السطر الحرّ والمسودّة المحلية القديمة بلا وضعٍ من الخادم. */
   return_mode?: ReturnMode;
+  /** PRET-FREE-RETURN-UI: الوضع الحرّ — المستودع والأرقام التسلسلية للسطر. */
+  warehouse?: number | "";
+  serials?: string[];
+  is_serialized?: boolean;
+}
+
+const emptyReturnLine = (idx: number, warehouse?: number | ""): ReturnLine => ({
+  _idx: idx,
+  product_id: "",
+  product_name: "",
+  quantity: "1",
+  unit_price: "",
+  total: "0",
+  ...(warehouse !== undefined && warehouse !== "" ? { warehouse } : {}),
+});
+
+interface SupplierOption {
+  id: number;
+  name?: string;
+  legal_name?: string;
+}
+
+const supplierLabel = (s: SupplierOption): string =>
+  s.name || s.legal_name || `#${s.id}`;
+
+interface WarehouseOption {
+  id: number;
+  name: string;
+  is_default?: boolean;
+  is_active?: boolean;
 }
 
 // PRET-M6b: صف في منتقي بنود المرجع — Q مفوتر · R مستلم · C مرتجع سابقاً ·
@@ -107,11 +150,24 @@ interface PurchaseReturnDraftPayload {
   supplierName: string;
   reason: string;
   lines: ReturnLine[];
+  /** PRET-FREE-RETURN-UI: الغائبان في مسودّات ما قبل الوضع الحرّ ⇒ غير حرّ وضريبة «0». */
+  freeMode?: boolean;
+  vatPercent?: string;
 }
 
 export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   const today = new Date().toISOString().slice(0, 10);
   const location = useLocation();
+  /** PRET-FREE-RETURN-UI: `?mode=free` يفعّل الوضع الحرّ، و`?invoice=` له الأولوية عليه. */
+  const urlFreeModeRequested = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    return !params.get("invoice") && params.get("mode") === "free";
+  }, [location.search]);
+  const [freeMode, setFreeMode] = useState<boolean>(urlFreeModeRequested);
+  const [vatPercent, setVatPercent] = useState("0");
+  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
+  const [warehouses, setWarehouses] = useState<WarehouseOption[]>([]);
+  const [serialLineIdx, setSerialLineIdx] = useState<number | null>(null);
   const [originalInvoices, setOriginalInvoices] = useState<PurchaseInvoice[]>([]);
   /** PRET-M6c: نسخةٌ حيّة من القائمة لـeffect الرابط العميق، كي لا تكون القائمة
    *  في deps — تغيّرها (ردّ StrictMode الثاني مثلاً) كان يُلغي الطلب الجاري. */
@@ -138,13 +194,15 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   const [supplierId, setSupplierId] = useState<number | "">("");
   const [supplierName, setSupplierName] = useState<string>("");
   const [reason, setReason] = useState("");
-  const [lines, setLines] = useState<ReturnLine[]>([
-    { _idx: 0, product_id: "", product_name: "", quantity: "1", unit_price: "", total: "0" },
-  ]);
+  const [lines, setLines] = useState<ReturnLine[]>([emptyReturnLine(0)]);
 
   // T4: بنود مرجعٍ منتجها أُوقف بعد الفاتورة الأصلية (مرتجعٌ مشروع) تغيب عن المنتقي
   // (نشطٌ فقط) فيظهر خيار السطر فارغاً؛ يُجلب فرداً ويُعرض خياراً للسطر ذاته وحده.
   const heldProducts = useMissingProducts<Product>(lines.map((l) => l.product_id), products);
+  const visibleProducts = useMemo(
+    () => (freeMode ? products.filter((p) => p.is_service !== true) : products),
+    [freeMode, products],
+  );
 
   // W6: منتقي بنود المرجع.
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -187,9 +245,60 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
 
   useEffect(() => { void load(); }, [load]);
 
+  /** PRET-FREE-RETURN-UI: قائمتا الموردين المحليين والمستودعات النشطة — تُجلبان في الوضع الحرّ وحده. */
+  const loadFreeOptions = useCallback(async () => {
+    const tenantId = resolveTenantId();
+    const [supRes, whRes] = await Promise.allSettled([
+      apiGetList<SupplierOption>(
+        "partners/lookup/?limit=500&partner_type=Supplier&supplier_scope=local",
+        { tenantId },
+      ),
+      inventoryApi.getWarehouses({ active_only: "true" }) as Promise<WarehouseOption[]>,
+    ]);
+    if (supRes.status === "fulfilled") setSuppliers(supRes.value);
+    if (whRes.status === "fulfilled") setWarehouses(whRes.value);
+    if (supRes.status === "rejected" || whRes.status === "rejected") {
+      setErr("تعذّر تحميل قائمة الموردين أو المستودعات. اضغط «تحديث» لإعادة المحاولة.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (freeMode) void loadFreeOptions();
+  }, [freeMode, loadFreeOptions]);
+
+  const defaultWarehouseId = useMemo<number | "">(
+    () => warehouses.find((w) => w.is_default)?.id ?? warehouses[0]?.id ?? "",
+    [warehouses],
+  );
+
+  // السطور التي أُنشئت قبل وصول المستودعات تأخذ الافتراضي عند توفّره.
+  useEffect(() => {
+    if (!freeMode || defaultWarehouseId === "") return;
+    setLines((prev) => {
+      let changed = false;
+      const next = prev.map((l) => {
+        if (l.warehouse != null && l.warehouse !== "") return l;
+        changed = true;
+        return { ...l, warehouse: defaultWarehouseId };
+      });
+      return changed ? next : prev;
+    });
+  }, [freeMode, defaultWarehouseId]);
+
+  const productForLine = (line: ReturnLine): Product | undefined =>
+    line.product_id ? products.find((p) => String(p.id) === String(line.product_id)) : undefined;
+
+  const lineIsSerialized = (line: ReturnLine): boolean => {
+    const p = productForLine(line);
+    if (p) return tracksSerials(p);
+    return Boolean(line.is_serialized);
+  };
+
   // W7b: المورد موروث من الفاتورة الأصلية (يجب أن يصيب نفس حساب ذمم المورد عند العكس)
   // — يُضبط تلقائياً ويُعرض للقراءة فقط، لا يُحرّره المستخدم.
+  // PRET-FREE-RETURN-UI: في الوضع الحرّ يُختار المورد من القائمة فلا يمسحه الأثر.
   useEffect(() => {
+    if (freeMode) return;
     if (originalInvoiceId !== "") {
       const inv = originalInvoices.find((i) => i.id === originalInvoiceId);
       if (inv?.partner) setSupplierId(inv.partner);
@@ -198,7 +307,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       setSupplierId("");
       setSupplierName("");
     }
-  }, [originalInvoiceId, originalInvoices]);
+  }, [originalInvoiceId, originalInvoices, freeMode]);
 
   // W6: فتح منتقي البنود — يجلب Q مفوتر · R مستلم · C مرتجع سابقاً · U غير مستلم مفتوح
   // · returnable قابل للإرجاع من الخادم.
@@ -250,8 +359,8 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   }, [location.search]);
   const deepLinkAppliedRef = useRef(false);
   /* ISSUE #121 بنمط `GoodsReceiptsPage.tsx` (`cameFromDeepLinkRef`): فتحٌ
-     بـ`?invoice=` نيّةٌ صريحة لفاتورةٍ بعينها، فلا تُغلَب بمسودّةٍ محفوظة. */
-  const cameFromDeepLinkRef = useRef(deepLinkInvoiceId > 0);
+     بـ`?invoice=` أو بـ`?mode=free` نيّةٌ صريحة، فلا تُغلَب بمسودّةٍ محفوظة. */
+  const cameFromDeepLinkRef = useRef(deepLinkInvoiceId > 0 || urlFreeModeRequested);
   useEffect(() => {
     if (!deepLinkInvoiceId || !listLoaded || deepLinkAppliedRef.current) return;
     deepLinkAppliedRef.current = true;
@@ -340,7 +449,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       row.total = (q * p).toFixed(2);
       next[i] = row;
       if (i === next.length - 1 && (row.return_of_item != null || row.product_id || row.quantity)) {
-        next.push({ _idx: next.length, product_id: "", product_name: "", quantity: "1", unit_price: "", total: "0" });
+        next.push(emptyReturnLine(next.length, freeMode ? defaultWarehouseId : undefined));
       }
       return next;
     });
@@ -350,11 +459,17 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     markTouched();
     setLines((prev) => {
       const next = prev.filter((_, idx) => idx !== i).map((l, idx) => ({ ...l, _idx: idx }));
-      return next.length ? next : [{ _idx: 0, product_id: "", product_name: "", quantity: "1", unit_price: "", total: "0" }];
+      return next.length ? next : [emptyReturnLine(0, freeMode ? defaultWarehouseId : undefined)];
     });
   };
 
   const totalAmount = lines.reduce((s, l) => s + (Number(l.total) || 0), 0);
+
+  /** PRET-FREE-RETURN-UI: ملخّص قبل الضريبة/الضريبة/الإجمالي أسفل الشبكة في الوضع الحرّ. */
+  const freeSummary = useMemo(
+    () => summarizeFreeReturn(lines, vatPercent),
+    [lines, vatPercent],
+  );
 
   /** PRET-M6b: تقسيم سطر مرتجع الفاتورة — null للسطر الحرّ أو مسودّة قديمة بلا returnable. */
   const splitForLine = (l: ReturnLine) =>
@@ -394,19 +509,23 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
    * `docUpdatedAt` ثوابت. الحمولة كائنٌ خفيف يكفي وحده لإعادة بناء الشاشة؛
    * لا صلة بحمولة الحفظ الخادمية التي يبنيها `submit`. */
   const draftPayload = useMemo<PurchaseReturnDraftPayload>(
-    () => ({ originalInvoiceId, returnDate, supplierId, supplierName, reason, lines }),
-    [originalInvoiceId, returnDate, supplierId, supplierName, reason, lines],
+    () => ({ originalInvoiceId, returnDate, supplierId, supplierName, reason, lines, freeMode, vatPercent }),
+    [originalInvoiceId, returnDate, supplierId, supplierName, reason, lines, freeMode, vatPercent],
   );
 
   /** يطبّق حمولة مسودّةٍ على الشاشة بلا حارس — لقرارٍ صريح من المستخدم (فتح يتيم،
    *  «استعرض مسودتي») عبر `DocumentDraftBanners`، حتى بعد رابطٍ عميق. */
   const applyDraft = useCallback((restored: PurchaseReturnDraftPayload) => {
+    // مسودّة قديمة بلا الحقلين تُستعاد كما كانت: غير حرّة وضريبة «0».
+    setFreeMode(Boolean(restored.freeMode));
+    setVatPercent(typeof restored.vatPercent === "string" ? restored.vatPercent : "0");
     setOriginalInvoiceId(restored.originalInvoiceId);
     setReturnDate(restored.returnDate);
     setSupplierId(restored.supplierId);
     setSupplierName(restored.supplierName);
     setReason(restored.reason);
-    setLines(restored.lines);
+    setLines(Array.isArray(restored.lines) ? restored.lines : [emptyReturnLine(0)]);
+    setSerialLineIdx(null);
     // استعادةٌ من مسودّة تعني اختلافاً عن الشاشة الفارغة — تُسجَّل «ملموسة»
     // فوراً كي يبقى الحارس وسياسة الحفظ متّسقين مع ما يراه المستخدم فعلاً.
     setTouched(true);
@@ -450,90 +569,157 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
 
   /** «تراجع» على شريط الاستعادة: يعيد الشاشة إلى حالتها الفارغة ويمسح المسودّة. */
   const handleUndoDraft = useCallback(() => {
+    setFreeMode(urlFreeModeRequested);
+    setVatPercent("0");
     setOriginalInvoiceId("");
     setReturnDate(today);
     setSupplierId("");
     setSupplierName("");
     setReason("");
-    setLines([{ _idx: 0, product_id: "", product_name: "", quantity: "1", unit_price: "", total: "0" }]);
+    setLines([emptyReturnLine(0, urlFreeModeRequested ? defaultWarehouseId : undefined)]);
+    setSerialLineIdx(null);
     setTouched(false);
     void discardDraft();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [discardDraft]);
+  }, [discardDraft, urlFreeModeRequested, defaultWarehouseId, today]);
+
+  /** PRET-FREE-RETURN-UI: تبديل الوضع يمسح البنود والفاتورة الأصلية والمورد — بتأكيدٍ إن كانت مسودة سطور. */
+  const handleToggleFreeMode = (next: boolean) => {
+    if (next === freeMode) return;
+    if (lines.some((l) => Boolean(l.product_id) || l.return_of_item != null)) {
+      if (!window.confirm("تبديل الوضع يمسح البنود. متابعة؟")) return;
+    }
+    setFreeMode(next);
+    setOriginalInvoiceId("");
+    setSupplierId("");
+    setSupplierName("");
+    setVatPercent("0");
+    setLines([emptyReturnLine(0, next ? defaultWarehouseId : undefined)]);
+    setPickerOpen(false);
+    setPickerRows([]);
+    setSerialLineIdx(null);
+    setErr(null);
+    setMsg(null);
+    markTouched();
+  };
 
   const submit = async () => {
     if (!supplierId) {
       setErr("اختر المورد.");
       return;
     }
-    // PRET-M6b: سطرٌ من الفاتورة الأصلية بكمية ≤ 0 لا يُرسل صامتاً — يُرفض بنصٍّ يسمّيه.
-    const invalidReturn = lines.find((l) => splitForLine(l)?.invalid);
-    if (invalidReturn) {
-      setErr(
-        `البند «${invalidReturn.product_name || `#${invalidReturn.return_of_item}`}»: ` +
-        "الكمية يجب أن تكون أكبر من صفر."
-      );
-      return;
-    }
-    // PRET-M6b: تجاوز القابل للإرجاع يمنع الحفظ — بالأرقام لا بفحص خادميٍّ متأخر.
-    const exceeding = lines.find((l) => splitForLine(l)?.exceeds);
-    if (exceeding) {
-      const split = splitForLine(exceeding)!;
-      setErr(
-        `البند «${exceeding.product_name || `#${exceeding.return_of_item}`}»: ` +
-        `الكمية (${formatQuantity(split.quantity)}) تتجاوز القابل للإرجاع ` +
-        `(${formatQuantity(exceeding.returnable)}).`
-      );
-      return;
-    }
-    const sendable = lines.filter(
-      (l) => (l.return_of_item != null || Boolean(l.product_id)) && Number(l.quantity) > 0,
-    );
-    const payloadLines = sendable.map((l) => {
-      const line: PurchaseReturnCreatePayload["lines"][number] = {
+    let payload: PurchaseReturnCreatePayload;
+    let hasLegacySent = false;
+
+    if (freeMode) {
+      const vatText = vatPercent.trim() === "" ? "0" : vatPercent.trim();
+      const vatValue = Number(vatText);
+      if (!Number.isFinite(vatValue) || vatValue < 0 || vatValue > 100) {
+        setErr("نسبة الضريبة يجب أن تكون بين 0 و 100.");
+        return;
+      }
+      const freeInput: FreeReturnLine[] = lines.map((l) => ({
+        product_id: l.product_id,
+        product_name: l.product_name,
         quantity: l.quantity,
-        unit_price: l.unit_price || "0",
+        unit_price: l.unit_price,
+        warehouse: l.warehouse,
+        serials: l.serials,
+        is_serialized: lineIsSerialized(l),
+      }));
+      const validationError = validateFreeReturnLines(freeInput, {
+        hasWarehouses: warehouses.length > 0,
+      });
+      if (validationError) {
+        setErr(validationError);
+        return;
+      }
+      payload = {
+        original_invoice: null,
+        supplier: Number(supplierId),
+        return_date: returnDate,
+        reason: reason || "",
+        lines: buildFreeReturnLines(freeInput, vatText),
       };
-      if (l.return_of_item != null) {
-        line.return_of_item = l.return_of_item;
+    } else {
+      // PRET-M6b: سطرٌ من الفاتورة الأصلية بكمية ≤ 0 لا يُرسل صامتاً — يُرفض بنصٍّ يسمّيه.
+      const invalidReturn = lines.find((l) => splitForLine(l)?.invalid);
+      if (invalidReturn) {
+        setErr(
+          `البند «${invalidReturn.product_name || `#${invalidReturn.return_of_item}`}»: ` +
+          "الكمية يجب أن تكون أكبر من صفر."
+        );
+        return;
       }
-      if (l.product_id) {
-        const pid = Number(l.product_id);
-        if (Number.isFinite(pid) && pid > 0) {
-          line.product = pid;
+      // PRET-M6b: تجاوز القابل للإرجاع يمنع الحفظ — بالأرقام لا بفحص خادميٍّ متأخر.
+      const exceeding = lines.find((l) => splitForLine(l)?.exceeds);
+      if (exceeding) {
+        const split = splitForLine(exceeding)!;
+        setErr(
+          `البند «${exceeding.product_name || `#${exceeding.return_of_item}`}»: ` +
+          `الكمية (${formatQuantity(split.quantity)}) تتجاوز القابل للإرجاع ` +
+          `(${formatQuantity(exceeding.returnable)}).`
+        );
+        return;
+      }
+      const sendable = lines.filter(
+        (l) => (l.return_of_item != null || Boolean(l.product_id)) && Number(l.quantity) > 0,
+      );
+      const payloadLines = sendable.map((l) => {
+        const line: PurchaseReturnCreatePayload["lines"][number] = {
+          quantity: l.quantity,
+          unit_price: l.unit_price || "0",
+        };
+        if (l.return_of_item != null) {
+          line.return_of_item = l.return_of_item;
         }
+        if (l.product_id) {
+          const pid = Number(l.product_id);
+          if (Number.isFinite(pid) && pid > 0) {
+            line.product = pid;
+          }
+        }
+        return line;
+      });
+      if (payloadLines.length === 0) {
+        setErr("أضِف بنداً واحداً على الأقل بكمية موجبة.");
+        return;
       }
-      return line;
-    });
-    if (payloadLines.length === 0) {
-      setErr("أضِف بنداً واحداً على الأقل بكمية موجبة.");
-      return;
-    }
-    // PRET-M6b2: أي سطرٍ مُرسَل بالمسار القديم يخرج كامل كمية المرتجع من المخزن عند الترحيل.
-    const hasLegacySent = sendable.some((l) => l.return_mode === "legacy_combined");
-    setSaving(true);
-    setErr(null);
-    setMsg(null);
-    try {
+      // PRET-M6b2: أي سطرٍ مُرسَل بالمسار القديم يخرج كامل كمية المرتجع من المخزن عند الترحيل.
+      hasLegacySent = sendable.some((l) => l.return_mode === "legacy_combined");
       // سطور `invoice` ماليةٌ بلا حركة مخزون: غير المستلم تسويةٌ، والمستلم يُخرَج بمرتجع
       // إرسالية أو عند الترحيل وفق الإعداد؛ وسطور `legacy_combined` تُخرج كامل كميتها من
       // المخزن عند الترحيل. الحفظ هنا مسودّة؛ القيد العكسي يُرحّل عند الترحيل.
-      const payload: PurchaseReturnCreatePayload = {
+      payload = {
         original_invoice: originalInvoiceId || null,
         supplier: Number(supplierId),
         return_date: returnDate,
         reason: reason || "",
         lines: payloadLines,
       };
+    }
+
+    setSaving(true);
+    setErr(null);
+    setMsg(null);
+    try {
       const ret = await purchaseInvoiceApi.createReturn(payload);
       const num = ret?.invoice_number ? ` رقم ${ret.invoice_number}` : "";
       setMsg(
         `✓ تم حفظ مرتجع الشراء${num} كمسودة. افتحه من «فواتير الشراء» واضغط «ترحيل» لتخفيض ذمم المورد.` +
         (hasLegacySent ? " ترحيله يُخرج الكمية من المخزن." : "")
       );
-      setLines([{ _idx: 0, product_id: "", product_name: "", quantity: "1", unit_price: "", total: "0" }]);
-      setOriginalInvoiceId("");
-      setReason("");
+      if (freeMode) {
+        setLines([emptyReturnLine(0, defaultWarehouseId)]);
+        setSupplierId("");
+        setSupplierName("");
+        setVatPercent("0");
+        setOriginalInvoiceId("");
+        setReason("");
+      } else {
+        setLines([emptyReturnLine(0)]);
+        setOriginalInvoiceId("");
+        setReason("");
+      }
       setTouched(false);
       // ISSUE #118 §٥: حفظٌ صريحٌ ناجح ⇒ انتهت وظيفة المسودّة المحلية.
       void discardDraft();
@@ -547,7 +733,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
   useKitKeymap({
     Escape: onBack || (() => undefined),
     F12: () => void submit(),
-    F5: () => void load(),
+    F5: () => { void load(); if (freeMode) void loadFreeOptions(); },
   });
 
   const gridColumns: KitGridColumn<ReturnLine>[] = [
@@ -556,8 +742,15 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     { key: "quantity", header: "الكمية", width: "100px", align: "center", type: "number" },
     { key: "unit_price", header: "سعر الوحدة", width: "120px", align: "center", type: "number" },
     { key: "total", header: "الإجمالي", width: "120px", align: "center", readOnly: true },
+    ...(freeMode
+      ? [
+          { key: "warehouse", header: "المستودع", width: "160px", align: "center" as const },
+          { key: "serials", header: "الأرقام التسلسلية", width: "150px", align: "center" as const, readOnly: true },
+        ]
+      : []),
     { key: "del", header: "", width: "40px", align: "center" },
   ];
+  const gridColumn = (key: string) => gridColumns.find((c) => c.key === key)!;
 
   const getCell = (row: ReturnLine, key: string): string | number => {
     switch (key) {
@@ -568,7 +761,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     }
   };
 
-  gridColumns[1].render = (row) => (
+  gridColumn("product").render = (row) => (
     row.return_of_item != null && !row.product_id ? (
       <span className="px-2 text-xs font-medium text-[var(--color-text)]">
         {row.product_name || `#${row.return_of_item}`}
@@ -579,6 +772,17 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         value={row.product_id}
         onChange={(e) => {
           const p = products.find((x) => String(x.id) === e.target.value);
+          if (freeMode) {
+            updateLine(row._idx, {
+              return_of_item: undefined,
+              product_id: e.target.value,
+              product_name: productLabel(p),
+              unit_price: formatQuantity(row.unit_price || p?.unit_price || "0", "0"),
+              is_serialized: tracksSerials(p),
+              serials: [],
+            });
+            return;
+          }
           updateLine(row._idx, {
             return_of_item: undefined,
             product_id: e.target.value,
@@ -588,9 +792,11 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         }}
       >
         <option value="">— اختر —</option>
-        {products.map((p) => <option key={p.id} value={p.id}>{productLabel(p)}</option>)}
+        {visibleProducts.map((p) => (
+          <option key={p.id} value={p.id}>{productLabel(p)}</option>
+        ))}
         <HeldProductOption
-          value={row.product_id} products={products} extras={heldProducts}
+          value={row.product_id} products={visibleProducts} extras={heldProducts}
           label={productLabel} fallbackName={row.product_name}
         />
       </select>
@@ -599,7 +805,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
 
   // PRET-M6b: خلية الكمية تتلوّن حين تتجاوز القابل للإرجاع أو تكون غير صالحة — قبل الحفظ لا بعده.
   // مُعدِّل `!` لازم: قاعدة `.ktra-doc input` خارج الطبقات تغلب أدوات Tailwind العاديّة.
-  gridColumns[2].render = (row, rowIndex) => {
+  gridColumn("quantity").render = (row, rowIndex) => {
     const split = splitForLine(row);
     const hasError = Boolean(split?.exceeds || split?.invalid);
     return (
@@ -622,7 +828,38 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     );
   };
 
-  gridColumns[5].render = (row) =>
+  if (freeMode) {
+    gridColumn("warehouse").render = (row) => (
+      <select
+        className="ktra-input"
+        value={row.warehouse ?? ""}
+        onChange={(e) => updateLine(row._idx, {
+          warehouse: e.target.value ? Number(e.target.value) : "",
+        })}
+      >
+        <option value="">— اختر —</option>
+        {warehouses.map((w) => (
+          <option key={w.id} value={w.id}>{w.name}</option>
+        ))}
+      </select>
+    );
+    gridColumn("serials").render = (row) => {
+      if (!lineIsSerialized(row)) return <span>—</span>;
+      const selectedLabel = formatQuantity(row.serials?.length ?? 0, "0");
+      const qtyLabel = formatQuantity(row.quantity, "0");
+      return (
+        <button
+          type="button"
+          className="ktra-btn"
+          onClick={() => setSerialLineIdx(row._idx)}
+        >
+          {`الأرقام (${selectedLabel}/${qtyLabel})`}
+        </button>
+      );
+    };
+  }
+
+  gridColumn("del").render = (row) =>
     lines.length > 1 ? (
       <button type="button" className="ktra-iconbtn ktra-iconbtn--danger" onClick={() => removeLine(row._idx)}>
         <Trash2 className="w-3 h-3" />
@@ -641,21 +878,26 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
       onClick: () => void submit(),
       disabled: saving,
     },
-    {
-      key: "pick",
-      label: "اختيار البنود من الأصلية",
-      icon: <Plus />,
-      onClick: () => {
-        if (originalInvoiceId === "") { setErr("اختر الفاتورة الأصلية أولاً"); return; }
-        void openPicker(Number(originalInvoiceId));
-      },
-      separatorBefore: true,
-    },
+    ...(freeMode
+      ? []
+      : [{
+          key: "pick",
+          label: "اختيار البنود من الأصلية",
+          icon: <Plus />,
+          onClick: () => {
+            if (originalInvoiceId === "") { setErr("اختر الفاتورة الأصلية أولاً"); return; }
+            void openPicker(Number(originalInvoiceId));
+          },
+          separatorBefore: true,
+        } as KitToolbarAction]),
     {
       key: "refresh",
       label: "تحديث",
       icon: <RefreshCw className={loading ? "animate-spin" : ""} />,
-      onClick: () => void load(),
+      onClick: () => {
+        void load();
+        if (freeMode) void loadFreeOptions();
+      },
       separatorBefore: true,
     },
     ...(onBack ? [{ key: "back", label: "خروج", icon: <X />, onClick: onBack, danger: true } as KitToolbarAction] : []),
@@ -669,14 +911,21 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
         <div style={{ padding: "8px" }}>
           {err && <div className="ktra-banner ktra-banner--err" style={{ marginBottom: "8px" }}><AlertTriangle className="w-3 h-3 inline" /> {err}</div>}
           {msg && <div className="ktra-banner" style={{ marginBottom: "8px", color: "var(--ktra-ok, #2d7d46)" }}>{msg}</div>}
-          {isInternationalOriginal && hasLegacyPickedLines && (
+          {freeMode && (
+            <div className="ktra-banner mb-2" data-testid="free-return-note">
+              مرتجع حرّ بالعملة المحلية: يُحفظ مرتجع فاتورة مسودة، وعند الترحيل تُخرَج كامل الكمية تلقائياً
+              بمرتجع إرسالية من المستودع المحدّد. فرق سعر الإرجاع عن التكلفة يُقيَّد على حساب الفروقات.
+              إلغاء الترحيل ممنوع ما دام عليه استرداد أو تخصيص.
+            </div>
+          )}
+          {!freeMode && isInternationalOriginal && hasLegacyPickedLines && (
             <div className="ktra-banner mb-2" data-testid="international-return-note">
               مرتجع فاتورة دولية: سعر البند محمَّل (بضاعة + شحن + تخليص + نقل) ويُقرأ من الفاتورة.
               يُعكس قيدها بنسبة ما يُرجَع — ذمّة المورد بحصّته وحدها، وحصص الشحن والتخليص والنقل
               تعود مصروفاً، والمخزون بالمحمَّل. إجمالي المرتجع بعد الحفظ = ما يُردّ على المورد.
             </div>
           )}
-          {isInternationalOriginal && hasInvoicePickedLines && !hasLegacyPickedLines && (
+          {!freeMode && isInternationalOriginal && hasInvoicePickedLines && !hasLegacyPickedLines && (
             <div className="ktra-banner mb-2" data-testid="international-return-note">
               <div>
                 مرتجع فاتورة دولية مؤهَّلة: ماليٌّ بالكامل — لا يحرّك المخزون.
@@ -693,11 +942,14 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
             getCell={getCell}
             getRowKey={(r) => r._idx}
             onChange={gridOnChange}
-            onAddRow={() => { setLines((prev) => [...prev, { _idx: prev.length, product_id: "", product_name: "", quantity: "1", unit_price: "", total: "0" }]); markTouched(); }}
+            onAddRow={() => {
+              setLines((prev) => [...prev, emptyReturnLine(prev.length, freeMode ? defaultWarehouseId : undefined)]);
+              markTouched();
+            }}
             emptyHint="ابدأ إدخال البنود المرتجعة للمورد"
           />
 
-          {(returnSplitSummary.notReceived > 0 ||
+          {!freeMode && (returnSplitSummary.notReceived > 0 ||
             returnSplitSummary.received > 0 ||
             legacyOutTotal > 0) && (
             <div
@@ -730,10 +982,30 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
             </div>
           )}
 
-          <div className="ktra-total-row ktra-total-row--grand" style={{ marginTop: "8px", padding: "8px 12px" }}>
-            <span>إجمالي المرجوع للمورد</span>
-            <span className="ktra-num font-bold">{formatMoney(totalAmount)}</span>
-          </div>
+          {freeMode ? (
+            <div
+              className="mt-2 rounded border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text)]"
+              data-testid="free-return-summary"
+            >
+              <div className="flex items-center justify-between">
+                <span>قبل الضريبة</span>
+                <span className="ktra-num">{formatMoney(freeSummary.subtotal)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>الضريبة</span>
+                <span className="ktra-num">{formatMoney(freeSummary.vat)}</span>
+              </div>
+              <div className="mt-1 flex items-center justify-between font-bold">
+                <span>الإجمالي</span>
+                <span className="ktra-num">{formatMoney(freeSummary.total)}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="ktra-total-row ktra-total-row--grand" style={{ marginTop: "8px", padding: "8px 12px" }}>
+              <span>إجمالي المرجوع للمورد</span>
+              <span className="ktra-num font-bold">{formatMoney(totalAmount)}</span>
+            </div>
+          )}
 
           <div style={{ marginTop: "12px" }}>
             <label className="ktra-field">
@@ -750,7 +1022,7 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
     <div style={{ minHeight: "calc(100vh - 5rem)" }}>
       <KitDocumentShell
         title="مرتجع الشراء (Purchase Return)"
-        state={originalInvoiceId ? `للفاتورة #${originalInvoiceId}` : "مرتجع جديد"}
+        state={freeMode ? "مرتجع حرّ جديد" : originalInvoiceId ? `للفاتورة #${originalInvoiceId}` : "مرتجع جديد"}
         actions={actions}
         header={
           <>
@@ -758,37 +1030,92 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
               <span className="ktra-field-label">تاريخ المرجوع</span>
               <input type="date" className="ktra-input" value={returnDate} onChange={(e) => { setReturnDate(e.target.value); markTouched(); }} />
             </label>
-            <label className="ktra-field" style={{ minWidth: "200px" }}>
-              <span className="ktra-field-label">فاتورة الشراء الأصلية *</span>
-              <select
-                className="ktra-input"
-                value={originalInvoiceId}
-                onChange={(e) => { setOriginalInvoiceId(e.target.value ? Number(e.target.value) : ""); markTouched(); }}
-              >
-                <option value="">— اختر —</option>
-                {originalInvoices.map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {i.invoice_number} ({i.partner_name || `#${i.partner ?? "?"}`})
-                  </option>
-                ))}
-              </select>
+            <label className="ktra-field">
+              <span className="ktra-field-label">نوع المرتجع</span>
+              <span className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  data-testid="free-mode-toggle"
+                  checked={freeMode}
+                  disabled={saving}
+                  onChange={(e) => handleToggleFreeMode(e.target.checked)}
+                />
+                بلا فاتورة أصلية (مرتجع حرّ)
+              </span>
             </label>
-            <label className="ktra-field" style={{ minWidth: "180px" }}>
-              <span className="ktra-field-label">المورد (موروث من الفاتورة)</span>
-              <input
-                className="ktra-input"
-                value={supplierName || "— اختر الفاتورة الأصلية —"}
-                readOnly
-                title="المورد يُورَّث من الفاتورة الأصلية ولا يُعدَّل — قيد العكس يجب أن يصيب نفس حساب ذمم المورد."
-              />
-            </label>
+            {freeMode ? (
+              <>
+                <label className="ktra-field min-w-[200px]">
+                  <span className="ktra-field-label">المورد *</span>
+                  <select
+                    className="ktra-input"
+                    data-testid="free-supplier-select"
+                    value={supplierId}
+                    onChange={(e) => {
+                      const id = e.target.value ? Number(e.target.value) : "";
+                      setSupplierId(id);
+                      const s = suppliers.find((x) => String(x.id) === String(id));
+                      setSupplierName(s ? supplierLabel(s) : "");
+                      markTouched();
+                    }}
+                  >
+                    <option value="">— اختر المورد —</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {supplierLabel(s)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="ktra-field min-w-[140px]">
+                  <span className="ktra-field-label">نسبة الضريبة %</span>
+                  <input
+                    type="number"
+                    className="ktra-input"
+                    data-testid="free-vat-percent"
+                    min={0}
+                    max={100}
+                    step="0.01"
+                    value={vatPercent}
+                    onChange={(e) => { setVatPercent(e.target.value); markTouched(); }}
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="ktra-field" style={{ minWidth: "200px" }}>
+                  <span className="ktra-field-label">فاتورة الشراء الأصلية *</span>
+                  <select
+                    className="ktra-input"
+                    value={originalInvoiceId}
+                    onChange={(e) => { setOriginalInvoiceId(e.target.value ? Number(e.target.value) : ""); markTouched(); }}
+                  >
+                    <option value="">— اختر —</option>
+                    {originalInvoices.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.invoice_number} ({i.partner_name || `#${i.partner ?? "?"}`})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="ktra-field" style={{ minWidth: "180px" }}>
+                  <span className="ktra-field-label">المورد (موروث من الفاتورة)</span>
+                  <input
+                    className="ktra-input"
+                    value={supplierName || "— اختر الفاتورة الأصلية —"}
+                    readOnly
+                    title="المورد يُورَّث من الفاتورة الأصلية ولا يُعدَّل — قيد العكس يجب أن يصيب نفس حساب ذمم المورد."
+                  />
+                </label>
+              </>
+            )}
           </>
         }
         tabs={tabs}
         status={
           <>
             <span className="ktra-status-item">عدد البنود <b>{lines.filter((l) => l.return_of_item != null || Boolean(l.product_id)).length}</b></span>
-            <span className="ktra-status-item">الإجمالي <b className="ktra-num">{formatMoney(totalAmount)}</b></span>
+            <span className="ktra-status-item">الإجمالي <b className="ktra-num">{formatMoney(freeMode ? freeSummary.total : totalAmount)}</b></span>
             {/* issue #109 §٦: مؤشّر دائم كي لا يضغط المستخدم «حفظ» احتياطاً كل دقيقة — لا يوجد حفظٌ خادميّ فوريّ في هذه الشاشة أصلاً. */}
             {draftSavedAt && (
               <span className="ktra-status-item" data-testid="draft-saved-indicator">
@@ -908,6 +1235,30 @@ export const PurchaseReturnEditor: React.FC<Props> = ({ onBack }) => {
           </div>
         </div>
       )}
+
+      {freeMode && serialLineIdx != null && (() => {
+        const idx = lines.findIndex((l) => l._idx === serialLineIdx);
+        const line = idx >= 0 ? lines[idx] : null;
+        if (!line || !line.product_id) return null;
+        const productId = Number(line.product_id);
+        if (!Number.isFinite(productId) || productId <= 0) return null;
+        return (
+          <SerialEntryModal
+            mode="pick"
+            productId={productId}
+            productName={line.product_name || productLabel(productForLine(line))}
+            quantity={Number(line.quantity) || 0}
+            value={line.serials ?? []}
+            required
+            title="اختيار الوحدات المرتجعة للمورد"
+            onClose={() => setSerialLineIdx(null)}
+            onSave={(serials) => {
+              updateLine(idx, { serials });
+              setSerialLineIdx(null);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

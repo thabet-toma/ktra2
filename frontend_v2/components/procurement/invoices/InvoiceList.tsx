@@ -605,6 +605,14 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
       icon: <Plus />,
       onClick: onCreateNew ?? (() => openInNewTab("/purchase-invoices/new")),
     },
+    ...(isInternational
+      ? []
+      : [{
+          key: "free-return",
+          label: "مرتجع حرّ جديد",
+          icon: <Plus />,
+          onClick: () => openInNewTab("/purchase-returns?mode=free"),
+        } as KitToolbarAction]),
     ...(onImport
       ? [{ key: "import", label: "استيراد من تخليص جمركي", icon: <ScrollText />, onClick: onImport, separatorBefore: true } as KitToolbarAction]
       : []),

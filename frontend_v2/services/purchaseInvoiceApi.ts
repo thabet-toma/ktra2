@@ -227,6 +227,10 @@ export interface PurchaseReturnCreatePayload {
     product?: number;
     quantity: string;
     unit_price?: string;
+    /** PRET-FREE-RETURN-UI: الوضع الحرّ بلا فاتورة أصلية. */
+    vat_percent?: string;
+    warehouse?: number;
+    serials?: string[];
   }>;
 }
 

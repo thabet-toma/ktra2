@@ -41,6 +41,8 @@ interface Props {
    *  كان. مرجع البيع يحتاج «المُباع على فاتورته الأصلية بالذات» بدله: تلك
    *  الوحدات `sold` لا `in_stock`، فبلا هذا المصدر لا يراها المنتقي أبداً. */
   poolSalesInvoiceId?: number;
+  /** عنوان النافذة — إن مُرِّر حلّ محلّ العنوان المحسوب من `mode` و`poolSalesInvoiceId`. */
+  title?: string;
 }
 
 const clean = (raw: string) => raw.trim();
@@ -56,6 +58,7 @@ export const SerialEntryModal: React.FC<Props> = ({
   onClose,
   onSave,
   poolSalesInvoiceId,
+  title: titleOverride,
 }) => {
   const [serials, setSerials] = useState<string[]>(() => value.filter(Boolean));
   const [start, setStart] = useState("");
@@ -203,9 +206,9 @@ export const SerialEntryModal: React.FC<Props> = ({
     onSave(auto && mode === "pick" ? [] : serials);
   };
 
-  const title = mode === "capture"
+  const title = titleOverride ?? (mode === "capture"
     ? "الأرقام التسلسلية للبند"
-    : poolSalesInvoiceId ? "اختيار الوحدات المرتجعة" : "اختيار الوحدات المباعة";
+    : poolSalesInvoiceId ? "اختيار الوحدات المرتجعة" : "اختيار الوحدات المباعة");
 
   return (
     <div
