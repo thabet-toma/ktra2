@@ -12,7 +12,12 @@
 - **تمّ أيضاً (2026-12-19):** وافق المالك على البطاقة. حُذفت كل الـworktrees (56 مسجَّلة و9 نسخٍ قديمة
   و`ktra-prototype-command-center`) و32 ملفاً شارداً، والفروع كلها باقية. تعديلات غير مودَعة في نسختين
   حُفظت commitاً على فرعيهما: `claude/goofy-herschel-72efe6` و`claude/hungry-greider-61ba49`.
-- **التالي:** DOCS-1 (logistics، التجربة) من `docs/decisions/module_docs_slimming.md`، بالبطاقة الموافَق عليها.
+- **تمّ: DOCS-1** (`logistics.md` من 238KB إلى 59,999B، و75 قاعدةً مرقّمة، والنصّ الأصلي كاملاً في
+  `docs/history/modules/logistics.md`). أربع جولات تصليح وثلاث مراجعات Opus، وصفر أسطر ضائعة، والمراجع
+  سليمة. التفصيل في `docs/agents/runs.md`.
+- **الجاري:** دفع DOCS-1 وانتظار CI، بلا نشر لأنها وثائق فقط.
+- **التالي:** تعديل «الشكل المستهدف» في `docs/decisions/module_docs_slimming.md` بدروس DOCS-1، ثم الدفعة
+  DOCS-2..5.
 - **عطلٌ معروف في البوّابة المحلية:** `accounting_office/tests/test_documents_api.py` (`PaperAmountsPayloadTest`)
   يسقط تحت `-n auto` وحده (execnet لا يسلسل `User` في subtest)، وCI يمرّ لأنه بلا `-n`. قائمٌ على e84af4dc.
 - **ينتظر المالك:** لا شيء.
