@@ -15,9 +15,9 @@
 - **تمّ: DOCS-1** (`logistics.md` من 238KB إلى 59,999B، و75 قاعدةً مرقّمة، والنصّ الأصلي كاملاً في
   `docs/history/modules/logistics.md`). أربع جولات تصليح وثلاث مراجعات Opus، وصفر أسطر ضائعة، والمراجع
   سليمة. التفصيل في `docs/agents/runs.md`.
-- **الجاري:** دفع DOCS-1 وانتظار CI، بلا نشر لأنها وثائق فقط.
-- **التالي:** تعديل «الشكل المستهدف» في `docs/decisions/module_docs_slimming.md` بدروس DOCS-1، ثم الدفعة
-  DOCS-2..5.
+- **دُفع DOCS-1:** de443ccc وd513668a، وCI 50507098352 أخضر (backend وfrontend وpwa)، بلا نشر لأنها وثائق فقط.
+  وأُضيفت «دروس DOCS-1» تحت «الشكل المستهدف» في `docs/decisions/module_docs_slimming.md`.
+- **التالي:** الدفعة DOCS-2..5 بالبطاقة نفسها، كلٌّ بموجزٍ يحمل دروس DOCS-1.
 - **عطلٌ معروف في البوّابة المحلية:** `accounting_office/tests/test_documents_api.py` (`PaperAmountsPayloadTest`)
   يسقط تحت `-n auto` وحده (execnet لا يسلسل `User` في subtest)، وCI يمرّ لأنه بلا `-n`. قائمٌ على e84af4dc.
 - **ينتظر المالك:** لا شيء.
