@@ -13,7 +13,8 @@
 
 ## قراءة السياق: ابدأ من هنا
 
-قبل أي مهمة اقرأ **هذين فقط**:
+السياق من مصدرين، و**اقرأ منهما الأقسام التي يسمّيها موجزك**. وبلا تسمية: جدول «أين أبدأ؟» والقواعد
+العابرة في الأول، ثم أقسام الموديول التي تمسّ مهمتك من الثاني:
 
 1. `ARCHITECTURE.md`: خريطة الـapps، ومخطط الاعتماديات، والقواعد العابرة للنظام، وجدول «أين أبدأ؟».
 2. `docs/modules/<الموديول المعني>.md`: الملفات والـmodels والـservices والـendpoints وقواعد لا يجوز كسرها.
@@ -90,12 +91,15 @@
 | أثناء التعديل | `python -m pytest <app>/tests -q` |
 | backend كاملاً | `python -m pytest -q -n auto 2>&1 \| tail -25` |
 | الهجرات | `$env:KTRA_MIGRATIONS_DB="<مسار>.sqlite3" ; python manage.py makemigrations --check --dry-run --settings=core.test_settings` |
-| frontend | `cd frontend_v2 && npx tsc --noEmit && npm test && npm run build` |
+| حدود الاستيراد بين الـapps | `lint-imports` |
+| frontend | `cd frontend_v2 && npx tsc --noEmit && npx eslint components services hooks && npm test && npm run build` |
 | e2e المعنيّ | `cd frontend_v2 && npx playwright test e2e/<spec>.spec.ts --reporter=line` |
 | الوثائق | `python manage.py sync_docs` (محلياً بلا MySQL: `--settings=core.test_settings`) |
 
-- **البوّابة كاملةً لا موديولك وحده.** `accounting` مستوردة من ثماني apps، وتعديلٌ في app يُسقط
-  اختبارات app أخرى روتينياً.
+- **اختبارات موديولك ومستورديه.** `accounting` مستوردة من ثماني apps، وتعديلٌ في app يُسقط اختبارات
+  app أخرى روتينياً، فشغّل مجموعة كل app تستورد ما عدّلته. والبوّابة الكاملة حين يطلبها موجزك.
+- **الـlint كما يشغّله CI:** `lint-imports` يحرس عقود الاستيراد في `.importlinter`، وESLint يحرس
+  `components` و`services` و`hooks`. كلاهما خارج pytest وtsc، ويُسقط CI وحده.
 - **بوّابة الهجرات بلا `KTRA_MIGRATIONS_DB` اسميّة:** `core/test_settings.py` يُطفئ الهجرات، فتصدر
   «No changes detected» بلا مقارنة. بالمتغيّر تُعاد الهجرات وتُقارن فعلاً، وهكذا يشغّلها CI.
 - **حدود البوّابات:** `npm test` يشغّل دوالَّ خالصة (`utils/*.test.ts`) ولا يصيّر مكوّناً، فلا يرى CSS
@@ -105,6 +109,10 @@
 
 - حدّث `ARCHITECTURE.md` و`docs/modules/<الموديول>.md` حين يتغيّر **وصفٌ** فيهما، وأضف سطراً في
   `docs/CHANGELOG.md`، ثم `python manage.py sync_docs`.
+- **وثيقة الموديول تصف ما هو قائم الآن:** الملفات والـmodels والـendpoints، وكل قاعدةٍ سطرٌ يقول ما
+  يجب مع مرجعه. الوصف الذي تغيّر يُستبدل في موضعه. وقصة الحادثة وسبب القرار تذهب إلى
+  `docs/history/` أو `docs/decisions/`، وتشير القاعدة إليها.
+- **سطر CHANGELOG** جملةٌ أو جملتان: ماذا تغيّر ولماذا، ومعرّف التذكرة.
 - الإشارة بـ`` `الملف.py` (`الرمز`) `` لا بأرقام الأسطر، لأن الرقم ينزاح ويكذب بصمت. يحرس ذلك
   `core/tests/test_docs_freshness.py`.
 
