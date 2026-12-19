@@ -91,7 +91,7 @@
 | أثناء التعديل | `python -m pytest <app>/tests -q` |
 | backend كاملاً | `python -m pytest -q -n auto 2>&1 \| tail -25` |
 | الهجرات | `$env:KTRA_MIGRATIONS_DB="<مسار>.sqlite3" ; python manage.py makemigrations --check --dry-run --settings=core.test_settings` |
-| حدود الاستيراد بين الـapps | `lint-imports` |
+| حدود الاستيراد بين الـapps | `lint-imports`، وإن لم يكن على PATH: `python -c "import sys; from importlinter.cli import lint_imports_command; sys.argv=['lint-imports']; lint_imports_command()"` |
 | frontend | `cd frontend_v2 && npx tsc --noEmit && npx eslint components services hooks && npm test && npm run build` |
 | e2e المعنيّ | `cd frontend_v2 && npx playwright test e2e/<spec>.spec.ts --reporter=line` |
 | الوثائق | `python manage.py sync_docs` (محلياً بلا MySQL: `--settings=core.test_settings`) |
