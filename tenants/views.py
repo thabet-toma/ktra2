@@ -12,9 +12,10 @@ from rest_framework.response import Response
 from core.api_defaults import ApiAuthAndUser
 from core.access import require_perm
 from core.activity import log_activity
+from core.permissions import require_active_subscription
 from core.plans import enforce_limits
 from core.signals import company_member_changed
-from core.tenant_utils import get_tenant
+from core.tenant_utils import get_tenant, raise_if_tenant_suspended
 from .models import Branch, BookHandoverRequest, Currency, TenantBook, TenantSettings, Tenant, UserCompanyMembership
 from .serializers import BookHandoverRequestSerializer, BranchSerializer, TenantBookSerializer, TenantSettingsSerializer, TenantSerializer, UserCompanyMembershipSerializer
 
@@ -41,7 +42,7 @@ class CurrencyViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(_CurrencyOut(qs, many=True).data)
 
 
-class TenantSettingsViewSet(viewsets.ModelViewSet):
+class TenantSettingsViewSet(viewsets.ReadOnlyModelViewSet):
     """TenantSettings — one row per tenant. Provides /current/ action."""
 
     authentication_classes = ApiAuthAndUser["authentication_classes"]
@@ -114,6 +115,23 @@ class TenantBookViewSet(viewsets.ModelViewSet):
         """Plain list (no pagination)."""
         return Response(TenantBookSerializer(self.get_queryset(), many=True).data)
 
+    def _require_settings_manage(self, request, tenant):
+        if tenant is None:
+            return
+        require_perm(request, "admin.settings.manage", tenant=tenant)
+
+    def create(self, request, *args, **kwargs):
+        self._require_settings_manage(request, get_tenant(request))
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        self._require_settings_manage(request, get_tenant(request))
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        self._require_settings_manage(request, get_tenant(request))
+        return super().destroy(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         tenant = get_tenant(self.request)
         if not tenant:
@@ -130,6 +148,7 @@ class TenantBookViewSet(viewsets.ModelViewSet):
         tenant = get_tenant(request)
         if not tenant:
             raise DRFValidationError({"tenant": "لا يوجد شركة محددة."})
+        require_perm(request, "admin.settings.manage", tenant=tenant)
 
         created = 0
         for doc_type, doc_label in TenantBook.DOCUMENT_TYPES:
@@ -258,12 +277,17 @@ class TenantViewSet(viewsets.ModelViewSet):
 
     def get_object(self):
         """جلسة دعم تمرّ بالبوابة نفسها التي يفرضها `get_tenant`: النطاق (قراءة فقط)،
-        والمسارات المغلقة، وأثر الاستعمال في سجلّ الشركة."""
+        والمسارات المغلقة، وأثر الاستعمال في سجلّ الشركة. والشركة المحلولة من `pk`
+        تُفحص هي نفسها: `raise_if_tenant_suspended` على كل الطرق و
+        `require_active_subscription` على الكتابة، لأن الحارس العام يفحص شركة
+        الترويسة وحدها."""
         tenant = super().get_object()
         from core.support_access import enforce_support_access, is_support_session
 
         if is_support_session(self.request.user, tenant):
             enforce_support_access(self.request, tenant)
+        raise_if_tenant_suspended(tenant, self.request.user)
+        require_active_subscription(self.request, tenant)
         return tenant
 
     def _can_create_company(self, user) -> bool:
@@ -708,6 +732,8 @@ class BookHandoverRequestViewSet(viewsets.ModelViewSet):
         ).exists()
         if not is_office_manager:
             raise DRFValidationError({"book_id": "الدفتر غير موجود."})
+        raise_if_tenant_suspended(book, request.user)
+        require_active_subscription(request, book)
         from .services import create_handover_request
         try:
             handover = create_handover_request(

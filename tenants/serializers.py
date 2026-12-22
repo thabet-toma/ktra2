@@ -96,15 +96,16 @@ class TenantSerializer(serializers.ModelSerializer):
         # `TenantViewSet.set_store_slug` وحدها لأنها تحمل تحقّق الشكل والكلمات
         # المحجوزة؛ لو كان قابلاً للكتابة هنا لصار PATCH عادي على الشركة باباً
         # خلفياً يضع أي قيمة (`api`, `ADMIN`, نصّاً فارغاً) بلا أي فحص.
-        # تاريخ الانتهاء قرار إداري للمنصة — كتابته من لوحة السوبر أدمن وحدها
-        # (`platform_company_detail`)؛ لو قُبل هنا لَمدّد كلُّ مديرٍ تجربتَه.
+        # الخطة والحالة وتاريخ الانتهاء قرار إداري للمنصة — كتابتها من لوحة السوبر
+        # أدمن وحدها (`platform_company_detail`)؛ لو قُبلت هنا لَمدّد كلُّ مديرٍ
+        # تجربتَه أو رقّى خطته بنفسه.
         # ISSUE #50/#64: `template` للقراءة فقط أيضاً — يُضبَط عند الإنشاء عبر
         # حقل `template` الصريح في جسد الإنشاء، وتبديله لاحقاً عبر
         # `TenantViewSet.set_template` وحدها (تحمل بذرةً وتحقّقاً لا يصحّان في
         # هذا المسلسل العام — نفس تعليل `store_slug` أعلاه).
         # ISSUE #52: `managed_by` للقراءة فقط — يُضبَط مرة واحدة عند الإنشاء
         # عبر `TenantViewSet.managed_books` (POST) لا هذا المسلسل.
-        read_only_fields = ["import_enabled", "is_example", "store_slug", "subscription_ends_at", "template", "managed_by"]
+        read_only_fields = ["SubscriptionPlan", "Status", "import_enabled", "is_example", "store_slug", "subscription_ends_at", "template", "managed_by"]
 
     def get_subscription_days_left(self, obj):
         return subscription_expiry(obj)["days_left"]

@@ -480,6 +480,7 @@ class CompanyContextView(PortalAPIView):
     def company(self, request):
         tenant = get_tenant(request)
         require_module(request, "accountant_portal")
+        require_active_subscription(request, tenant)
         require_perm(request, "admin.members.manage", tenant=tenant)
         return tenant
 

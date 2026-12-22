@@ -704,6 +704,9 @@ def accept_handover_request(*, request_id: int, accepting_user) -> BookHandoverR
         if book.managed_by_id != request.office_id:
             # سباق أو تسليمٌ سابقٌ أنهى الحالة المُدارة قبل هذا القبول.
             raise ValidationError("طلب التسليم لم يعد صالحاً — حالة الدفتر تغيّرت.")
+        # الإيقاف لا يرفعه إلا المنصة: القبول يعيد بدء التجربة وينقل الملكية.
+        from core.tenant_utils import raise_if_tenant_suspended
+        raise_if_tenant_suspended(book, accepting_user)
 
         book.managed_by = None
         changed = ['managed_by']

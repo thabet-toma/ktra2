@@ -720,6 +720,18 @@ class SuspendedCompanyAccessTest(APITestCase):
             CompanyName="شركة عاملة", SubscriptionPlan="Basic", Status="Active")
         for tenant in (cls.suspended, cls.running):
             UserCompanyMembership.objects.create(user=cls.member, tenant=tenant, role="manager")
+        cls.office = Tenant.objects.create(
+            CompanyName="مكتب مُدار", SubscriptionPlan="Basic", Status="Active")
+        cls.office_manager = User.objects.create_user(
+            username="office-manager", password="x")
+        UserCompanyMembership.objects.create(
+            user=cls.office_manager, tenant=cls.office, role="manager")
+        cls.suspended_book = Tenant.objects.create(
+            CompanyName="دفتر موقوف", SubscriptionPlan="Basic", Status="Suspended",
+            managed_by=cls.office)
+        cls.running_book = Tenant.objects.create(
+            CompanyName="دفتر عامل", SubscriptionPlan="Basic", Status="Active",
+            managed_by=cls.office)
 
     def _request(self, user, tenant):
         request = RequestFactory().get("/api/anything/", HTTP_X_TENANT_ID=str(tenant.pk))
@@ -741,6 +753,157 @@ class SuspendedCompanyAccessTest(APITestCase):
         _grant_support(self.superuser, self.suspended)
         self.assertEqual(
             get_tenant(self._request(self.superuser, self.suspended)).pk, self.suspended.pk)
+
+    def test_office_manager_is_blocked_from_a_suspended_managed_book(self):
+        from core.tenant_utils import get_tenant
+
+        with self.assertRaises(PermissionDenied) as caught:
+            get_tenant(self._request(self.office_manager, self.suspended_book))
+        message = str(caught.exception)
+        self.assertIn("موقوفة من إدارة المنصة", message)
+        self.assertNotIn("ليس لديك صلاحية", message)
+
+    def test_office_manager_can_open_a_running_managed_book(self):
+        from core.tenant_utils import get_tenant
+
+        self.assertEqual(
+            get_tenant(self._request(self.office_manager, self.running_book)).pk,
+            self.running_book.pk,
+        )
+
+
+class SuspendedCompanyTargetAccessTest(APITestCase):
+    """الإيقاف يُفحص على الشركة المحلولة من `pk` أو جسم الطلب لا على الترويسة وحدها."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.manager = User.objects.create_user(
+            username="suspended-target-manager", password="x")
+        cls.member_user = User.objects.create_user(
+            username="suspended-target-member", password="x")
+        cls.newcomer = User.objects.create_user(
+            username="suspended-target-newcomer", password="x")
+        cls.root = User.objects.create_superuser(
+            username="suspended-target-root", email="root3@example.com", password="x")
+        cls.active = Tenant.objects.create(
+            CompanyName="شركة الترويسة العاملة", SubscriptionPlan="Pro", Status="Active")
+        cls.suspended = Tenant.objects.create(
+            CompanyName="شركة الهدف الموقوفة", SubscriptionPlan="Pro", Status="Suspended")
+        UserCompanyMembership.objects.create(
+            user=cls.manager, tenant=cls.active, role="manager")
+        UserCompanyMembership.objects.create(
+            user=cls.manager, tenant=cls.suspended, role="manager")
+        cls.target_membership = UserCompanyMembership.objects.create(
+            user=cls.member_user, tenant=cls.suspended, role="staff")
+        UserCompanyMembership.objects.create(
+            user=cls.root, tenant=cls.suspended, role="manager")
+        cls.office = Tenant.objects.create(
+            CompanyName="مكتب الإيقاف", SubscriptionPlan="Pro", Status="Active")
+        cls.office_manager = User.objects.create_user(
+            username="suspended-target-office-mgr", password="x")
+        UserCompanyMembership.objects.create(
+            user=cls.office_manager, tenant=cls.office, role="manager")
+        cls.suspended_book = Tenant.objects.create(
+            CompanyName="دفتر موقوف الهدف", SubscriptionPlan="Pro", Status="Suspended",
+            managed_by=cls.office)
+        cls.active_book = Tenant.objects.create(
+            CompanyName="دفتر عامل الهدف", SubscriptionPlan="Pro", Status="Active",
+            managed_by=cls.office)
+
+    def _headers(self):
+        return {"HTTP_X_TENANT_ID": str(self.active.pk)}
+
+    def _company_url(self, tenant, suffix=""):
+        return f"/api/tenants/companies/{tenant.pk}/{suffix}"
+
+    def test_suspended_company_patch_is_blocked_with_the_suspension_message(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.patch(
+            self._company_url(self.suspended), {"CompanyName": "اسم لن يُكتب"},
+            format="json", **self._headers())
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("موقوفة من إدارة المنصة", response.content.decode("utf-8"))
+        self.suspended.refresh_from_db()
+        self.assertEqual(self.suspended.CompanyName, "شركة الهدف الموقوفة")
+
+    def test_suspended_company_member_add_is_blocked_and_writes_nothing(self):
+        self.client.force_authenticate(self.manager)
+        before = UserCompanyMembership.objects.filter(tenant=self.suspended).count()
+        response = self.client.post(
+            self._company_url(self.suspended, "members/"),
+            {"username_or_email": self.newcomer.username, "role": "staff"},
+            format="json", **self._headers())
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("موقوفة من إدارة المنصة", response.content.decode("utf-8"))
+        self.assertEqual(
+            UserCompanyMembership.objects.filter(tenant=self.suspended).count(), before)
+        self.assertFalse(UserCompanyMembership.objects.filter(
+            user=self.newcomer, tenant=self.suspended).exists())
+
+    def test_suspended_company_change_role_is_blocked_and_writes_nothing(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            self._company_url(self.suspended, "members/change-role/"),
+            {"membership_id": self.target_membership.pk, "role": "accountant"},
+            format="json", **self._headers())
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("موقوفة من إدارة المنصة", response.content.decode("utf-8"))
+        self.target_membership.refresh_from_db()
+        self.assertEqual(self.target_membership.role, "staff")
+
+    def test_suspended_company_store_slug_is_blocked_and_writes_nothing(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            self._company_url(self.suspended, "set-store-slug/"),
+            {"store_slug": "suspended-target-shop"},
+            format="json", **self._headers())
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("موقوفة من إدارة المنصة", response.content.decode("utf-8"))
+        self.suspended.refresh_from_db()
+        self.assertIsNone(self.suspended.store_slug)
+
+    def test_suspended_company_read_is_blocked(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.get(
+            self._company_url(self.suspended), **self._headers())
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("موقوفة من إدارة المنصة", response.content.decode("utf-8"))
+
+    def test_office_manager_patch_on_suspended_managed_book_is_blocked(self):
+        self.client.force_authenticate(self.office_manager)
+        response = self.client.patch(
+            self._company_url(self.suspended_book), {"CompanyName": "اسم لن يُكتب"},
+            format="json", HTTP_X_TENANT_ID=str(self.office.pk))
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("موقوفة من إدارة المنصة", response.content.decode("utf-8"))
+        self.suspended_book.refresh_from_db()
+        self.assertEqual(self.suspended_book.CompanyName, "دفتر موقوف الهدف")
+
+    def test_office_manager_can_still_patch_an_active_managed_book(self):
+        self.client.force_authenticate(self.office_manager)
+        response = self.client.patch(
+            self._company_url(self.active_book), {"CompanyName": "دفتر عامل باسم جديد"},
+            format="json", HTTP_X_TENANT_ID=str(self.office.pk))
+        self.assertEqual(response.status_code, 200, response.content)
+        self.active_book.refresh_from_db()
+        self.assertEqual(self.active_book.CompanyName, "دفتر عامل باسم جديد")
+
+    def test_suspended_managed_book_still_appears_in_the_companies_list(self):
+        self.client.force_authenticate(self.office_manager)
+        response = self.client.get(
+            "/api/tenants/companies/", HTTP_X_TENANT_ID=str(self.office.pk))
+        self.assertEqual(response.status_code, 200, response.content)
+        rows = response.data["results"] if isinstance(response.data, dict) else response.data
+        self.assertIn(self.suspended_book.pk, {row["TenantID"] for row in rows})
+
+    def test_super_admin_member_still_patches_a_suspended_company(self):
+        self.client.force_authenticate(self.root)
+        response = self.client.patch(
+            self._company_url(self.suspended), {"CompanyName": "اسم عدّلته المنصة"},
+            format="json", HTTP_X_TENANT_ID=str(self.suspended.pk))
+        self.assertEqual(response.status_code, 200, response.content)
+        self.suspended.refresh_from_db()
+        self.assertEqual(self.suspended.CompanyName, "اسم عدّلته المنصة")
 
 
 def _seed_company(index, *, plan="Pro", branches=1, members=1, asset_bytes=()):

@@ -143,6 +143,23 @@ def get_tenant(request=None, *, raise_on_missing: bool = False):
     return None
 
 
+def raise_if_tenant_suspended(tenant, user) -> None:
+    """شركة أوقفتها إدارة المنصة — الإيقاف حالة نافذة لا وسماً في اللوحة.
+
+    السوبر أدمن يبقى قادراً على الدخول ليصلح/يعيد التفعيل.
+    """
+    if (tenant.Status or '').strip().lower() != 'suspended':
+        return
+    from core.import_access import is_super_admin
+    if is_super_admin(user):
+        return
+    logger.warning(
+        "tenant %s is suspended — access denied for user=%s", tenant.TenantID, user)
+    raise PermissionDenied(
+        "هذه الشركة موقوفة من إدارة المنصة. تواصل مع الدعم لإعادة تفعيلها."
+    )
+
+
 def _validate_user_tenant_access(request, tenant: Tenant) -> None:
     """
     Validates that the authenticated user has access to the requested tenant
@@ -184,6 +201,7 @@ def _validate_user_tenant_access(request, tenant: Tenant) -> None:
         if office_id is not None and UserCompanyMembership.objects.filter(
             user=user, tenant_id=office_id, role='manager',
         ).exists():
+            raise_if_tenant_suspended(tenant, user)
             return
         logger.error(
             "SECURITY ALERT: User %s attempted to access unauthorized tenant=%s. IP=%s",
@@ -215,16 +233,7 @@ def _validate_user_tenant_access(request, tenant: Tenant) -> None:
 
     request._tenant_membership_role = (tenant.pk, membership.role)
 
-    # شركة أوقفتها إدارة المنصة — الإيقاف حالة نافذة لا وسماً في اللوحة.
-    # السوبر أدمن يبقى قادراً على الدخول ليصلح/يعيد التفعيل.
-    if (tenant.Status or '').strip().lower() == 'suspended':
-        from core.import_access import is_super_admin
-        if not is_super_admin(user):
-            logger.warning(
-                "tenant %s is suspended — access denied for user=%s", tenant.TenantID, user)
-            raise PermissionDenied(
-                "هذه الشركة موقوفة من إدارة المنصة. تواصل مع الدعم لإعادة تفعيلها."
-            )
+    raise_if_tenant_suspended(tenant, user)
 
 
 def _get_client_ip(request) -> str:

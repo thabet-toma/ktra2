@@ -705,11 +705,6 @@ def subscription_expiry(tenant) -> dict:
     }
 
 
-def subscription_expired(tenant) -> bool:
-    """هل مضى تاريخ انتهاء اشتراك الشركة؟ — حارس الكتابة يسأل هذا وحده."""
-    return subscription_expiry(tenant)["expired"]
-
-
 def _cache_key(tenant_id):
     return f"plan_limits:{tenant_id}"
 

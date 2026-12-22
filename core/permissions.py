@@ -15,7 +15,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from core.plans import subscription_expired
+from core.plans import subscription_expiry
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +47,13 @@ def subscription_block_reason(tenant, user) -> str | None:
         return None
     if getattr(user, "is_superuser", False):
         return None
-    if tenant is None or not subscription_expired(tenant):
+    if tenant is None:
+        return None
+    expiry = subscription_expiry(tenant)
+    if not expiry["expired"]:
         return None
     return (
-        f"انتهى اشتراك الشركة بتاريخ {tenant.subscription_ends_at:%Y-%m-%d} — "
+        f"انتهى اشتراك الشركة بتاريخ {expiry['ends_at']:%Y-%m-%d} — "
         "الحساب للقراءة والطباعة فقط. تواصل مع إدارة المنصة لتجديد الاشتراك."
     )
 
@@ -125,7 +128,7 @@ class TenantRolePermission(BasePermission):
         if expiry_reason is not None:
             logger.info(
                 "subscription_expired_write_blocked tenant=%s user=%s path=%s ends_at=%s",
-                tenant.pk, user.pk, request.path, tenant.subscription_ends_at,
+                tenant.pk, user.pk, request.path, subscription_expiry(tenant)["ends_at"],
             )
             self.message = expiry_reason
             return False

@@ -16,9 +16,9 @@ from django.test import RequestFactory
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from accountant_portal.models import AccountantProfile
+from accountant_portal.models import AccountantEngagement, AccountantProfile
 from accountant_portal.services import (
-    accept_company_invitation, create_company_invitation,
+    accept_company_invitation, create_company_invitation, suspend_engagement,
 )
 from core.models import ActivityLog, TenantModule
 from core.modules import invalidate_module_cache
@@ -166,6 +166,157 @@ class ExpiredSubscriptionWriteGuardTest(APITestCase):
         self.assertEqual(response.status_code, 201, response.content)
 
 
+class ManagedBookSubscriptionExpiryTest(APITestCase):
+    """الدفتر المُدار ينتهي بتاريخ مكتبه، ورسالة المنع تقول تاريخ المكتب لا تاريخ الدفتر."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username="managed-book-member", password="x")
+        cls.office = Tenant.objects.create(
+            CompanyName="مكتب منتهي", SubscriptionPlan="Basic", Status="Active",
+            subscription_ends_at=timezone.localdate() - timedelta(days=1),
+        )
+        cls.book_without_date = Tenant.objects.create(
+            CompanyName="دفتر بلا تاريخ", SubscriptionPlan="Trial", Status="Trial",
+            subscription_ends_at=None, managed_by=cls.office,
+        )
+        cls.book_with_future_date = Tenant.objects.create(
+            CompanyName="دفتر بتاريخ مستقبلي", SubscriptionPlan="Trial", Status="Trial",
+            subscription_ends_at=timezone.localdate() + timedelta(days=30),
+            managed_by=cls.office,
+        )
+        for book in (cls.book_without_date, cls.book_with_future_date):
+            UserCompanyMembership.objects.create(user=cls.user, tenant=book, role="manager")
+
+    def _post_partner(self, book):
+        self.client.force_authenticate(user=self.user)
+        return self.client.post(
+            "/api/partners/", {"name": "عميل", "partner_type": "Customer"},
+            format="json", HTTP_X_TENANT_ID=str(book.pk),
+        )
+
+    def test_book_without_date_uses_the_office_end_date_in_the_403_message(self):
+        response = self._post_partner(self.book_without_date)
+        self.assertEqual(response.status_code, 403, response.content)
+        body = response.content.decode("utf-8")
+        self.assertIn(
+            f"انتهى اشتراك الشركة بتاريخ {self.office.subscription_ends_at:%Y-%m-%d}",
+            body,
+        )
+
+    def test_book_with_future_date_still_reports_the_office_end_date(self):
+        response = self._post_partner(self.book_with_future_date)
+        self.assertEqual(response.status_code, 403, response.content)
+        body = response.content.decode("utf-8")
+        self.assertIn(
+            f"انتهى اشتراك الشركة بتاريخ {self.office.subscription_ends_at:%Y-%m-%d}",
+            body,
+        )
+        self.assertNotIn(
+            f"{self.book_with_future_date.subscription_ends_at:%Y-%m-%d}", body,
+        )
+
+    def test_blocked_write_log_records_the_office_end_date_not_none(self):
+        with self.assertLogs("core.permissions", level="INFO") as captured:
+            response = self._post_partner(self.book_without_date)
+        self.assertEqual(response.status_code, 403, response.content)
+        output = "\n".join(captured.output)
+        self.assertIn(
+            f"ends_at={self.office.subscription_ends_at:%Y-%m-%d}", output)
+        self.assertNotIn("ends_at=None", output)
+
+
+class CompanyTargetExpiryGuardTest(APITestCase):
+    """الشركة المنتهية تُستهدف من `companies/{pk}/` بترويسة شركةٍ عاملة أخرى."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.manager = User.objects.create_user(
+            username="expiry-target-manager", password="x")
+        cls.member_user = User.objects.create_user(
+            username="expiry-target-member", password="x")
+        cls.newcomer = User.objects.create_user(
+            username="expiry-target-newcomer", password="x")
+        cls.active = Tenant.objects.create(
+            CompanyName="شركة الترويسة العاملة", SubscriptionPlan="Pro", Status="Active")
+        cls.expired = Tenant.objects.create(
+            CompanyName="شركة الهدف المنتهية", SubscriptionPlan="Pro", Status="Active",
+            subscription_ends_at=timezone.localdate() - timedelta(days=1))
+        UserCompanyMembership.objects.create(
+            user=cls.manager, tenant=cls.active, role="manager")
+        UserCompanyMembership.objects.create(
+            user=cls.manager, tenant=cls.expired, role="manager")
+        cls.target_membership = UserCompanyMembership.objects.create(
+            user=cls.member_user, tenant=cls.expired, role="staff")
+
+    def _headers(self):
+        return {"HTTP_X_TENANT_ID": str(self.active.pk)}
+
+    def _company_url(self, suffix=""):
+        return f"/api/tenants/companies/{self.expired.pk}/{suffix}"
+
+    def test_expired_company_patch_is_blocked_with_the_expiry_message(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.patch(
+            self._company_url(), {"CompanyName": "اسم لن يُكتب"},
+            format="json", **self._headers())
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("انتهى اشتراك الشركة", response.content.decode("utf-8"))
+        self.expired.refresh_from_db()
+        self.assertEqual(self.expired.CompanyName, "شركة الهدف المنتهية")
+
+    def test_expired_company_member_add_is_blocked_and_writes_nothing(self):
+        self.client.force_authenticate(self.manager)
+        before = UserCompanyMembership.objects.filter(tenant=self.expired).count()
+        response = self.client.post(
+            self._company_url("members/"),
+            {"username_or_email": self.newcomer.username, "role": "staff"},
+            format="json", **self._headers())
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("انتهى اشتراك الشركة", response.content.decode("utf-8"))
+        self.assertEqual(
+            UserCompanyMembership.objects.filter(tenant=self.expired).count(), before)
+        self.assertFalse(UserCompanyMembership.objects.filter(
+            user=self.newcomer, tenant=self.expired).exists())
+
+    def test_expired_company_change_role_is_blocked_and_writes_nothing(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            self._company_url("members/change-role/"),
+            {"membership_id": self.target_membership.pk, "role": "accountant"},
+            format="json", **self._headers())
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("انتهى اشتراك الشركة", response.content.decode("utf-8"))
+        self.target_membership.refresh_from_db()
+        self.assertEqual(self.target_membership.role, "staff")
+
+    def test_expired_company_store_slug_is_blocked_and_writes_nothing(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            self._company_url("set-store-slug/"), {"store_slug": "expired-target-shop"},
+            format="json", **self._headers())
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("انتهى اشتراك الشركة", response.content.decode("utf-8"))
+        self.expired.refresh_from_db()
+        self.assertIsNone(self.expired.store_slug)
+
+    def test_expired_company_reads_still_pass(self):
+        self.client.force_authenticate(self.manager)
+        detail = self.client.get(self._company_url(), **self._headers())
+        members = self.client.get(self._company_url("members/"), **self._headers())
+        self.assertEqual(detail.status_code, 200, detail.content)
+        self.assertEqual(members.status_code, 200, members.content)
+
+    def test_expired_company_patch_is_blocked_without_a_tenant_header(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.patch(
+            self._company_url(), {"CompanyName": "اسم لن يُكتب"}, format="json")
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("انتهى اشتراك الشركة", response.content.decode("utf-8"))
+        self.expired.refresh_from_db()
+        self.assertEqual(self.expired.CompanyName, "شركة الهدف المنتهية")
+
+
 class AccountantPortalExpiryTest(APITestCase):
     """البوابة تستبدل `permission_classes` فلا يمرّ بها الحارس العام — تُفحص وحدها.
 
@@ -195,8 +346,45 @@ class AccountantPortalExpiryTest(APITestCase):
             tenant=self.tenant, manager=self.manager, accountant=self.accountant,
             scope=["review.query.create"],
         )
-        accept_company_invitation(accountant=self.accountant, token=token)
+        self.engagement = accept_company_invitation(
+            accountant=self.accountant, token=token)
         self.headers = {"HTTP_X_TENANT_ID": str(self.tenant.pk)}
+
+    def _second_accountant(self, username, tax_number):
+        user = User.objects.create_user(username, email=f"{username}@example.com")
+        AccountantProfile.objects.create(
+            user=user, professional_type="accountant",
+            tax_registration_number=tax_number, business_address="رام الله",
+            email_verified_at=timezone.now(),
+        )
+        return user
+
+    def _snapshot(self, engagement):
+        engagement.refresh_from_db()
+        membership = UserCompanyMembership.objects.filter(
+            user=engagement.accountant, tenant=self.tenant,
+        ).first()
+        permissions = (
+            list(membership.permission_overrides.order_by("permission_key")
+                 .values_list("permission_key", "allowed"))
+            if membership is not None else None
+        )
+        return (
+            engagement.status,
+            engagement.approved_by_id,
+            engagement.approved_at,
+            engagement.suspended_at,
+            engagement.revoked_at,
+            engagement.revoked_by_id,
+            engagement.approved_scope_snapshot,
+            membership.role if membership is not None else None,
+            permissions,
+        )
+
+    def _assert_blocked(self, response, engagement, before):
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("انتهى اشتراك الشركة", response.content.decode("utf-8"))
+        self.assertEqual(self._snapshot(engagement), before)
 
     def test_portal_write_is_blocked_after_the_end_date(self):
         self.client.force_authenticate(self.accountant)
@@ -213,6 +401,116 @@ class AccountantPortalExpiryTest(APITestCase):
         self.client.force_authenticate(self.accountant)
         response = self.client.get("/api/accountant/review/queries/", **self.headers)
         self.assertEqual(response.status_code, 200, response.content)
+
+    def test_company_invite_is_blocked_after_the_end_date(self):
+        invitee = self._second_accountant("trial-portal-invitee", "TAX-TRIAL-INV")
+        before_count = AccountantEngagement.objects.filter(tenant=self.tenant).count()
+        before = self._snapshot(self.engagement)
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            "/api/accountant/company/engagements/invite/",
+            {"email": invitee.email, "scope": ["sales.invoice.view"]},
+            format="json", **self.headers,
+        )
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertIn("انتهى اشتراك الشركة", response.content.decode("utf-8"))
+        self.assertEqual(
+            AccountantEngagement.objects.filter(tenant=self.tenant).count(),
+            before_count,
+        )
+        self.assertFalse(AccountantEngagement.objects.filter(
+            accountant=invitee, tenant=self.tenant).exists())
+        self.assertEqual(self._snapshot(self.engagement), before)
+
+    def test_company_scope_change_is_blocked_after_the_end_date(self):
+        self.manager.set_password("Expiry-Pass-77")
+        self.manager.save(update_fields=["password"])
+        before = self._snapshot(self.engagement)
+        self.client.force_authenticate(self.manager)
+        response = self.client.patch(
+            f"/api/accountant/company/engagements/{self.engagement.pk}/scope/",
+            {"scope": ["sales.invoice.view"], "reauth_password": "Expiry-Pass-77"},
+            format="json", **self.headers,
+        )
+        self._assert_blocked(response, self.engagement, before)
+
+    def test_company_suspend_is_blocked_after_the_end_date(self):
+        before = self._snapshot(self.engagement)
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            f"/api/accountant/company/engagements/{self.engagement.pk}/suspend/",
+            {"reason": "مراجعة"}, format="json", **self.headers,
+        )
+        self._assert_blocked(response, self.engagement, before)
+
+    def test_company_revoke_is_blocked_after_the_end_date(self):
+        before = self._snapshot(self.engagement)
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            f"/api/accountant/company/engagements/{self.engagement.pk}/revoke/",
+            {"reason": "إنهاء"}, format="json", **self.headers,
+        )
+        self._assert_blocked(response, self.engagement, before)
+
+    def test_company_approve_is_blocked_after_the_end_date(self):
+        pending_accountant = self._second_accountant(
+            "trial-portal-pending-a", "TAX-TRIAL-PA")
+        pending = AccountantEngagement.objects.create(
+            accountant=pending_accountant, tenant=self.tenant,
+            initiated_by="accountant", requested_by=pending_accountant,
+        )
+        before = self._snapshot(pending)
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            f"/api/accountant/company/engagements/{pending.pk}/approve/",
+            {"scope": ["sales.invoice.view"]}, format="json", **self.headers,
+        )
+        self._assert_blocked(response, pending, before)
+
+    def test_company_decline_is_blocked_after_the_end_date(self):
+        pending_accountant = self._second_accountant(
+            "trial-portal-pending-d", "TAX-TRIAL-PD")
+        pending = AccountantEngagement.objects.create(
+            accountant=pending_accountant, tenant=self.tenant,
+            initiated_by="accountant", requested_by=pending_accountant,
+        )
+        before = self._snapshot(pending)
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            f"/api/accountant/company/engagements/{pending.pk}/decline/",
+            {"reason": "غير مناسب"}, format="json", **self.headers,
+        )
+        self._assert_blocked(response, pending, before)
+
+    def test_company_resume_is_blocked_after_the_end_date(self):
+        suspend_engagement(
+            engagement=self.engagement, actor=self.manager, reason="تعليق")
+        before = self._snapshot(self.engagement)
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            f"/api/accountant/company/engagements/{self.engagement.pk}/resume/",
+            format="json", **self.headers,
+        )
+        self._assert_blocked(response, self.engagement, before)
+
+    def test_company_engagement_reads_still_work_after_the_end_date(self):
+        self.client.force_authenticate(self.manager)
+        listed = self.client.get(
+            "/api/accountant/company/engagements/", **self.headers)
+        catalog = self.client.get(
+            "/api/accountant/company/engagements/scope-catalog/", **self.headers)
+        self.assertEqual(listed.status_code, 200, listed.content)
+        self.assertEqual(catalog.status_code, 200, catalog.content)
+
+    def test_accountant_can_still_resign_from_an_expired_company(self):
+        self.client.force_authenticate(self.accountant)
+        response = self.client.post(
+            f"/api/accountant/engagements/{self.engagement.pk}/resign/",
+            {"reason": "إنهاء التعاقد"}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.engagement.refresh_from_db()
+        self.assertEqual(self.engagement.status, "revoked")
 
 
 class PlatformSubscriptionDateTest(APITestCase):

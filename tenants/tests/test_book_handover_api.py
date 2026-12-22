@@ -260,3 +260,95 @@ class HandoverIsolationTest(BookHandoverApiTestBase):
     def test_unknown_client_identifier_is_rejected(self):
         res = self._create_handover(client_username_or_email="no-such-user-xyz")
         self.assertEqual(res.status_code, 400, res.content)
+
+
+class HandoverRequestTargetGuardTest(BookHandoverApiTestBase):
+    """الإيقاف والانتهاء يُفحصان على الدفتر المستهدف لا على ترويسة الطلب."""
+
+    def setUp(self):
+        super().setUp()
+        self.header_company = Tenant.objects.create(
+            CompanyName="شركة ترويسة التسليم", SubscriptionPlan="Pro", Status="Active",
+        )
+        UserCompanyMembership.objects.create(
+            user=self.office_manager, tenant=self.header_company, role="manager",
+        )
+
+    def _create_with_header(self):
+        return self.client.post(
+            HANDOVER_URL,
+            {"book_id": self.book_id,
+             "client_username_or_email": self.client_user.username},
+            format="json",
+            HTTP_X_TENANT_ID=str(self.header_company.pk),
+        )
+
+    def test_suspended_book_cannot_get_a_handover_request(self):
+        self.book.Status = "Suspended"
+        self.book.save(update_fields=["Status"])
+        self.client.force_authenticate(user=self.office_manager)
+        before = BookHandoverRequest.objects.count()
+        res = self._create_with_header()
+        self.assertEqual(res.status_code, 403, res.content)
+        self.assertIn("موقوفة من إدارة المنصة", res.content.decode("utf-8"))
+        self.assertEqual(BookHandoverRequest.objects.count(), before)
+
+    def test_book_under_expired_office_cannot_get_a_handover_request(self):
+        self.office.subscription_ends_at = timezone.localdate() - timedelta(days=1)
+        self.office.save(update_fields=["subscription_ends_at"])
+        self.client.force_authenticate(user=self.office_manager)
+        before = BookHandoverRequest.objects.count()
+        res = self._create_with_header()
+        self.assertEqual(res.status_code, 403, res.content)
+        self.assertIn("انتهى اشتراك الشركة", res.content.decode("utf-8"))
+        self.assertEqual(BookHandoverRequest.objects.count(), before)
+
+    def test_active_book_still_gets_a_handover_request(self):
+        self.client.force_authenticate(user=self.office_manager)
+        res = self._create_with_header()
+        self.assertEqual(res.status_code, 201, res.content)
+
+
+class HandoverAcceptSuspendedBookTest(BookHandoverApiTestBase):
+    """قبول التسليم لا يرفع إيقاف المنصة: طلبٌ سبق الإيقافَ لا يُقبل ما دام قائماً."""
+
+    def _request_then_suspend(self, plan):
+        res = self._create_handover()
+        self.assertEqual(res.status_code, 201, res.content)
+        # تاريخٌ غير تاريخ تجربةٍ تبدأ اليوم، وإلا لم تُرَ إعادة كتابته.
+        self.book.SubscriptionPlan = plan
+        self.book.Status = "Suspended"
+        self.book.subscription_ends_at = timezone.localdate() - timedelta(days=60)
+        self.book.save(update_fields=["SubscriptionPlan", "Status", "subscription_ends_at"])
+        return res.json()["id"]
+
+    def _book_state(self):
+        return Tenant.objects.values(
+            "Status", "managed_by_id", "subscription_ends_at").get(pk=self.book_id)
+
+    def _assert_accept_blocked(self, request_id):
+        before = self._book_state()
+        self.client.force_authenticate(user=self.client_user)
+        res = self.client.post(_accept_url(request_id))
+        self.assertEqual(res.status_code, 403, res.content)
+        self.assertIn("موقوفة من إدارة المنصة", res.content.decode("utf-8"))
+        self.assertEqual(self._book_state(), before)
+        self.assertFalse(
+            UserCompanyMembership.objects.filter(
+                user=self.client_user, tenant_id=self.book_id).exists()
+        )
+        self.assertEqual(
+            BookHandoverRequest.objects.get(pk=request_id).status, "pending")
+
+    def test_suspended_trial_book_cannot_be_accepted_until_reactivated(self):
+        request_id = self._request_then_suspend("Trial")
+        self._assert_accept_blocked(request_id)
+
+        # المنع لا يستهلك الطلب: بعد رفع الإيقاف يُقبل هو نفسه.
+        Tenant.objects.filter(pk=self.book_id).update(Status="Active")
+        res = self.client.post(_accept_url(request_id))
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertIsNone(self._book_state()["managed_by_id"])
+
+    def test_suspended_paid_book_cannot_change_hands(self):
+        self._assert_accept_blocked(self._request_then_suspend("Pro"))

@@ -65,6 +65,25 @@ class CompanyAdminTest(TestCase):
         self.tenant.refresh_from_db()
         self.assertEqual(self.tenant.CompanyName, 'Renamed Co')
 
+    def test_manager_cannot_change_plan_or_status(self):
+        self.tenant.refresh_from_db()
+        before = (self.tenant.SubscriptionPlan, self.tenant.Status)
+        self.assertNotEqual(before[0], 'Enterprise')
+        self.assertNotEqual(before[1], 'Suspended')
+        client = self._client(self.manager)
+        for method in ('patch', 'put'):
+            with self.subTest(method=method):
+                name = f'Renamed by {method}'
+                resp = getattr(client, method)(
+                    f'/api/tenants/companies/{self.tenant.TenantID}/',
+                    {'CompanyName': name, 'SubscriptionPlan': 'Enterprise', 'Status': 'Suspended'},
+                    format='json',
+                )
+                self.assertEqual(resp.status_code, 200, resp.content)
+                self.tenant.refresh_from_db()
+                self.assertEqual(self.tenant.CompanyName, name)
+                self.assertEqual((self.tenant.SubscriptionPlan, self.tenant.Status), before)
+
     def test_delete_company_blocked_even_for_manager(self):
         resp = self._client(self.manager).delete(f'/api/tenants/companies/{self.tenant.TenantID}/')
         self.assertEqual(resp.status_code, 400, resp.content)
