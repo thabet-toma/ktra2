@@ -1,7 +1,7 @@
 """حارس المبالغ — #272.
 
 **القاعدة الملزِمة:** كلُّ مبلغٍ في هذا الموديول يمرّ بـ`can_see_amounts` و
-`mask_amounts` في `accounting_office/services.py`، وكلُّ مفتاحِ مبلغٍ مُعلَنٌ في
+`mask_amounts` في `accounting_office/services/foundation.py`، وكلُّ مفتاحِ مبلغٍ مُعلَنٌ في
 `AMOUNT_KEYS`. مبلغٌ جديدٌ يُضاف إلى مُسلسِلٍ أو نموذجٍ أو حمولةٍ بلا تسجيلٍ هنا
 يعني ردّاً يُظهر المبلغ لعضوٍ لا يملك `office.amounts.view` — ويُكتشَف عند العميل
 لا عندنا.
@@ -162,7 +162,7 @@ class AmountKeysGuardTest(SimpleTestCase):
         self.assertEqual(
             offenders, [],
             "حقلُ مبلغٍ في `accounting_office/serializers.py` غير مسجَّلٍ في "
-            "`accounting_office/services.py` (`AMOUNT_KEYS`) — أضِفه هناك كي "
+            "`accounting_office/services/foundation.py` (`AMOUNT_KEYS`) — أضِفه هناك كي "
             f"يمرّ بالقناع: {offenders}",
         )
 
@@ -227,7 +227,7 @@ class ModelAmountGuardTest(SimpleTestCase):
         self.assertEqual(
             offenders, [],
             "حقلُ مبلغٍ في نماذج `accounting_office` غير مسجَّلٍ في "
-            "`accounting_office/services.py` (`AMOUNT_KEYS`): أضِفه هناك كي يمرّ "
+            "`accounting_office/services/foundation.py` (`AMOUNT_KEYS`): أضِفه هناك كي يمرّ "
             f"بالقناع، أو أعلِن إعفاءً في `MODEL_AMOUNT_EXEMPTIONS` بسببٍ مكتوب: {offenders}",
         )
 

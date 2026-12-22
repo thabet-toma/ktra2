@@ -411,7 +411,7 @@ class TodayApiTest(ObligationApiTestCase):
         self.assertEqual(res.status_code, 404)
 
     @mock.patch(
-        "accounting_office.services.refresh_office", wraps=services.refresh_office,
+        "accounting_office.services._remainder.refresh_office", wraps=services.refresh_office,
     )
     def test_two_requests_in_one_day_run_the_refresh_once(self, refresh):
         """`refresh_office` نفسُها تُسجّل الصفَّ، فعدُّ الصفوف وحده لا يثبت `ensure`."""

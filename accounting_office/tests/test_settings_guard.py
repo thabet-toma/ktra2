@@ -39,7 +39,7 @@ SETTINGS_MODELS = ("OfficeSettingValue", "ClientSettingOverride")
 #: الملفات المسموح لها بمعرفة النموذجين — وحدةُ المحلّل ونماذجُها.
 ALLOWED_FILES = {
     APP_DIR / "models.py",
-    APP_DIR / "services.py",
+    APP_DIR / "services" / "office_settings.py",
 }
 
 #: مجلدات لا تُفحَص: مولَّدة، أو غير متتبَّعة، أو خارج بايثون الخادم.
@@ -94,7 +94,7 @@ class RawSettingsReadGuardTest(SimpleTestCase):
         self.assertEqual(
             offenders, [],
             "قراءةٌ خامٌّ لجدول إعدادات خارج وحدة المحلّل — استعمل "
-            "`accounting_office/services.py` (`resolve_setting`) ودوالّ الكتابة معها:\n  "
+            "`accounting_office/services/office_settings.py` (`resolve_setting`) ودوالّ الكتابة معها:\n  "
             + "\n  ".join(offenders),
         )
 

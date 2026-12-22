@@ -187,7 +187,7 @@ def payment_notice_doc_ids(tenant, user):
     العامّ، ويُبطل أيَّها شاء، بمعرّفاتٍ متسلسلةٍ تُخمَّن. فالقائمةُ والقراءةُ
     والإبطالُ تمرّ من هذا النطاق (`docshare/views.py`).
 
-    **والاستيرادُ كسول**: `accounting_office.services` يجرّ خدماتَ المكتب، وهذا
+    **والاستيرادُ كسول**: `accounting_office/services/` يجرّ خدماتَ المكتب، وهذا
     السجلّ يُستورد في إقلاع التطبيقات.
     """
     from accounting_office import services as office_services

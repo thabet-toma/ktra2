@@ -3,7 +3,7 @@
 **القاعدة (#254، وكل تذاكر الموديول):** كل ما يختلف من مكتبٍ لمكتب = إعداد، وما
 يختلف من زبونٍ لزبون = تخصيصٌ فوقه. هذا الملفّ يقول **ما هو الإعداد**: نوعه،
 ومستوياته المسموحة، وافتراضيّه (أو أنه «يُختار»). ولا يقول **ما قيمته** — ذلك
-`accounting_office/services.py` (`resolve_setting`) وحده.
+`accounting_office/services/office_settings.py` (`resolve_setting`) وحده.
 
 **القواعد المحسومة في #271:**
 - `tax_system` و`office_size` **بلا افتراضي**: يُختاران. حتى يُختارا تبقى
@@ -170,7 +170,7 @@ PAYMENT_NOTICE_FORMAT_LABELS: dict[str, str] = dict(PAYMENT_NOTICE_FORMAT_CHOICE
 #: مفاتيحها، والسجلَّ لا يستورد النماذج (دَّورةُ استيراد). و«بالساعة» **معروضةٌ
 #: ومرفوضة**: قيمتُها محسومة لدى المكتب ويجب أن يراها فيرى أنّها ليست متاحةً
 #: بعد، لا أن يظنّ الطريقةَ الوحيدةَ هي الاشتراك. والحارسُ في
-#: `accounting_office/services.py` (`_assert_choice_available`) يردّ 400 برسالتها.
+#: `accounting_office/services/office_settings.py` (`_assert_choice_available`) يردّ 400 برسالتها.
 FEE_METHOD_SUBSCRIPTION = "subscription"
 FEE_METHOD_PER_SERVICE = "per_service"
 FEE_METHOD_HOURLY = "hourly"

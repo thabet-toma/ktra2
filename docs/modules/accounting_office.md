@@ -9,7 +9,16 @@
 ## أهم الملفات
 - `accounting_office/models.py` — النماذج الستون والاختيارات وحارس العضوية.
 - `accounting_office/settings_registry.py` — سجل الإعدادات والاختيارات والأقفال.
-- `accounting_office/services.py` — المحلل والرؤية والقناع والزبائن والخدمات والالتزامات والأوراق.
+- `accounting_office/services/` — منطق المكتب موزّعاً على وحدات:
+  - `accounting_office/services/__init__.py` — إعادة تصدير كل الأسماء.
+  - `accounting_office/services/foundation.py` — الأساس: الثوابت والرؤية والقناع والمداخل المؤجّلة.
+  - `accounting_office/services/office_settings.py` — المحلّل والإعدادات وحرّاسها.
+  - `accounting_office/services/alerts.py` — التنبيهات الداخلية وتوليدها.
+  - `accounting_office/services/reminder_texts.py` — نصوص التذكيرات وقوالبها.
+  - `accounting_office/services/reminders.py` — حساب التذكيرات و`ready_to_send_payload`.
+  - `accounting_office/services/reminder_log.py` — سجلّ التذكير وأفعاله.
+  - `accounting_office/services/reminder_alerts.py` — تنبيهات التذكير والتصعيد.
+  - `accounting_office/services/_remainder.py` — وحدة مؤقتة تفرغها SPLIT-5: الزبائن والخدمات والالتزامات والأوراق.
 - `accounting_office/deadlines.py` — المحرك النقي للمواعيد والفترات والتزام المكتب.
 - `accounting_office/appointments.py` — المواعيد وتذكيرا المواعيد وإشعار الدفع.
 - `accounting_office/client_books.py` — الشجرة والترقيم والحركات والعكس والقفل والاستيراد.
@@ -97,7 +106,12 @@
 - `ClientAppointment` — موعد بوقت ونوع وحالة؛ `confirmed_at` ختم التأكيد.
 
 ## دوال الـservices العامة
-**`accounting_office/services.py`:** `visible_clients`/`visible_contacts`/`can_see_amounts`/`mask_amounts`/`resolve_setting`/`resolve_setting_for_clients`/`resolve_settings_for_clients`/`set_office_setting`/`reset_office_setting`/`set_client_setting`/`reset_client_setting`/`first_run_status`/`create_office_client`/`update_office_client`/`assign_office_client`/`end_office_client`/`reactivate_office_client`/`mark_client_delivered`/`update_tax_card`/`delete_contact`/`ensure_default_services`/`create_office_service`/`update_office_service`/`delete_service_package`/`add_client_service`/`stop_client_service`/`change_client_service_frequency`/`apply_package`/`frequency_on`/`overlapping_client_service`/`suggest_frequency`/`schedule_for`/`rule_applies`/`client_deadlines`/`calendar_payload`/`deadline_rules_payload`/`refresh_office`/`ensure_office_refreshed`/`submit_obligation`/`mark_obligation_not_required`/`reopen_obligation`/`set_obligation_amount`/`set_obligation_client_paid`/`close_prior_obligations`/`assign_task`/`today_payload`/`set_rule_override`/`clear_rule_override`/`keep_rule_override`/`create_custom_rule`/`update_custom_rule`/`extend_obligation`/`clear_obligation_extension`/`record_client_event`/`alerts_payload`/`mark_alert_seen`/`mark_all_alerts_seen`/`set_document_status`/`validate_document_size`/`validate_document_upload`/`create_document_file`/`delete_document_file`/`document_progress`/`render_reminder_body`/`ready_to_send_payload`/`mark_reminders_sent`/`mark_reminders_manual`/`dismiss_reminders`/`postpone_reminder`/`undo_reminder_log`/`visible_reminder_logs`.
+**`accounting_office/services/foundation.py`:** `visible_clients`/`visible_contacts`/`can_see_amounts`/`mask_amounts`.
+**`accounting_office/services/office_settings.py`:** `resolve_setting`/`resolve_setting_for_clients`/`resolve_settings_for_clients`/`set_office_setting`/`reset_office_setting`/`set_client_setting`/`reset_client_setting`/`first_run_status`.
+**`accounting_office/services/reminder_texts.py`:** `render_reminder_body`.
+**`accounting_office/services/reminders.py`:** `ready_to_send_payload`.
+**`accounting_office/services/reminder_log.py`:** `mark_reminders_sent`/`mark_reminders_manual`/`dismiss_reminders`/`postpone_reminder`/`undo_reminder_log`/`visible_reminder_logs`.
+**`accounting_office/services/_remainder.py`:** `create_office_client`/`update_office_client`/`assign_office_client`/`end_office_client`/`reactivate_office_client`/`mark_client_delivered`/`update_tax_card`/`delete_contact`/`ensure_default_services`/`create_office_service`/`update_office_service`/`delete_service_package`/`add_client_service`/`stop_client_service`/`change_client_service_frequency`/`apply_package`/`frequency_on`/`overlapping_client_service`/`suggest_frequency`/`schedule_for`/`rule_applies`/`client_deadlines`/`calendar_payload`/`deadline_rules_payload`/`refresh_office`/`ensure_office_refreshed`/`submit_obligation`/`mark_obligation_not_required`/`reopen_obligation`/`set_obligation_amount`/`set_obligation_client_paid`/`close_prior_obligations`/`assign_task`/`today_payload`/`set_rule_override`/`clear_rule_override`/`keep_rule_override`/`create_custom_rule`/`update_custom_rule`/`extend_obligation`/`clear_obligation_extension`/`record_client_event`/`alerts_payload`/`mark_alert_seen`/`mark_all_alerts_seen`/`set_document_status`/`validate_document_size`/`validate_document_upload`/`create_document_file`/`delete_document_file`/`document_progress`.
 **`accounting_office/deadlines.py`:** `compute_deadline`/`periods_for`/`service_periods`/`add_months`/`month_start_after`/`self_deadlines_for`/`self_deadline_due`.
 **`accounting_office/client_books.py`:** `book_is_writable`/`create_book`/`ensure_client_tree`/`sync_client_tree`/`kind_on`/`create_entry`/`reverse_entry`/`generate_entry_lines`/`set_document_amounts`/`pending_entry_payload`/`opening_is_locked`/`lock_period`/`close_period_on_submit`.
 **`accounting_office/book_reports.py`:** `period_for`/`fiscal_year_start`/`double_entry_start`/`book_start`/`report_payload`/`table_payload`/`vat_from_book`/`paper_input_rate`/`paper_input_tax`/`depreciation_payload`/`period_result`/`ReportImbalance`.
@@ -269,31 +283,31 @@
 
 ## قواعد لا يجوز كسرها
 تفصيل كل قاعدةٍ ونصّها الكامل في `docs/history/modules/accounting_office.md` تحت الرقم نفسه.
-1. الإعداد بـ`resolve_setting` بترتيب شغلة←زبون←مكتب←افتراضي بلا قراءة خام؛ `accounting_office/services.py` (`resolve_setting`)؛ `accounting_office/tests/test_settings_guard.py`.
+1. الإعداد بـ`resolve_setting` بترتيب شغلة←زبون←مكتب←افتراضي بلا قراءة خام؛ `accounting_office/services/office_settings.py` (`resolve_setting`)؛ `accounting_office/tests/test_settings_guard.py`.
 2. دفتر الزبون لا يمرّ بمحرك القيود: `accounting_office/client_books.py` (`create_entry`) و`accounting_office/models.py` لا يستوردان `accounting.services` ولا `post_journal` ولا `JournalHeader`/`JournalLine`؛ `accounting_office/tests/test_client_books.py`.
-3. قائمة الزبائن تستعلم المحلل استعلامين ثابتين؛ `accounting_office/services.py` (`resolve_setting_for_clients`).
+3. قائمة الزبائن تستعلم المحلل استعلامين ثابتين؛ `accounting_office/services/office_settings.py` (`resolve_setting_for_clients`).
 4. كل كتابة إعداد تتحقق بـ`validate_value` من النوع والاختيارات والمستوى وإلا 400؛ `accounting_office/settings_registry.py` (`validate_value`).
-5. تغيير النظام الضريبي للزبون، أو للمكتب على زبائنَ لا تخصيصَ لهم، يمسح التصنيفين الخارجين عن اختياراته في المعاملة؛ `accounting_office/services.py` (`_propagate_tax_system`).
-6. لا زبون قبل أول تشغيل و`create_office_client` يرفض 400؛ `accounting_office/services.py` (`create_office_client`).
+5. تغيير النظام الضريبي للزبون، أو للمكتب على زبائنَ لا تخصيصَ لهم، يمسح التصنيفين الخارجين عن اختياراته في المعاملة؛ `accounting_office/services/office_settings.py` (`_propagate_tax_system`).
+6. لا زبون قبل أول تشغيل و`create_office_client` يرفض 400؛ `accounting_office/services/_remainder.py` (`create_office_client`).
 7. الزبون ليس Partner ولا شركة ولا PracticeClient بلا حقل ربط؛ المحلان زبونان؛ `accounting_office/models.py` (`OfficeClient`).
 8. لا حذف للزبون (405) والمنتهي يبقى ببطاقته و`ended_on` و«أعِد» يمسح التاريخ، والحدثان يُكتبان في سجل النشاط (`log_activity`) بالفاعل؛ `accounting_office/views.py` (`OfficeClientViewSet`).
 9. لا حذف ولا تعديل للفاتورة (405)؛ والإلغاء قبل إنشاء الرابط وحده (بعده 400)، ويردّ 409 قبل الرابط إن كان عليها إشعار دائن حيّ أو تخصيص دفعة أو شطب حيّ؛ والتصحيح بإشعار أو فاتورة تكميلية. و`is_tax_invoice=False` وسطر النفي ثابتان والعنوان بلا ادعاء ضريبي، وكلُّ قارئٍ للعنوان يمرّ بـ`printed_title` لا `invoice.title` خامّاً؛ `accounting_office/fee_invoices.py` (`cancel_invoice`، `printed_title`)؛ `accounting_office/tests/test_fee_invoices.py`.
 10. **ضريبةُ التصحيح لقطةٌ من الأصل:** الإشعار الدائن والتكميلية يُرحَّلان بـ`enforce_licence=False`، فإطفاءُ `office_licensed_dealer` بعد الإصدار لا يُسقط ضريبتهما، والإصدارُ الجديد يبقى محكوماً بالمفتاح؛ `accounting_office/fee_invoices.py` (`issue_credit_note`).
-11. **القناعُ يحجب الرابط لا المبلغ وحده:** بلا `office.amounts.view` لا رابطَ `/s/` ولا مشاركة (`accounting_office/fee_invoices.py` (`invoice_urls`))، وتُحذف روابط `docshare` من `ReminderLog.body` ويبقى المبلغ؛ و`masked` وسيطٌ إلزاميٌّ بلا افتراضي في `accounting_office/services.py` (`reminder_log_row`).
+11. **القناعُ يحجب الرابط لا المبلغ وحده:** بلا `office.amounts.view` لا رابطَ `/s/` ولا مشاركة (`accounting_office/fee_invoices.py` (`invoice_urls`))، وتُحذف روابط `docshare` من `ReminderLog.body` ويبقى المبلغ؛ و`masked` وسيطٌ إلزاميٌّ بلا افتراضي في `accounting_office/services/reminder_log.py` (`reminder_log_row`).
 12. الترقيم على `TenantBook` بدفتري الفاتورة والإشعار بلا فجوة والفترة المقفلة لا تحرق رقماً؛ `accounting_office/fee_invoices.py` (`_next_number`).
-13. الجهة المربوطة لا تحذف (400) حتى تفك؛ `accounting_office/services.py` (`delete_contact`).
+13. الجهة المربوطة لا تحذف (400) حتى تفك؛ `accounting_office/services/_remainder.py` (`delete_contact`).
 14. قيد الدفعة أو الشطب يُرحَّل داخل معاملة إنشاء الصفّ وفشلُه يُرجع الصفّ كلّه، إلا أن يكون `office_journal_enabled` مطفأً فلا قيد؛ وكلّه عبر `post_journal` بلا استيراد `accounting.models`؛ `accounting_office/office_journal.py` (`post_payment_journal`).
 15. وسم الطرف على سطر الذمم وحده ويمنعه `post_journal` على غيره؛ `accounting_office/office_journal.py` (`post_payment_journal`).
 16. لا `UniqueConstraint(condition=…)` (MySQL يتجاهله) بل عمود مولد وفرادة؛ `core/tests/test_conditional_uniqueness.py` (`test_no_unique_constraint_in_the_repository_carries_a_condition`).
 17. كل نموذجٍ يحمل `tenant` ويفلتر عليه `get_queryset`، وكل مرجعٍ في جسم الطلب (زبون، جهة) يجب أن يخصّ الشركة و`Contact` من شركةٍ أخرى يُرفض قبل إنشاء أي رابط، والابنة تملؤه من الزبون وترفض المخالف؛ `accounting_office/models.py` (`_fill_tenant_from_client`).
-18. `visible_clients` مصدر الرؤية؛ بلا `office.clients.all` ترى `responsible=user` أو المحول له شغلة وغيرك 404؛ `accounting_office/services.py` (`visible_clients`).
-19. `visible_contacts` مصدر رؤية الجهات: المربوطة بزبون تراه أو غير المربوطة فقط وإلا 404؛ `accounting_office/services.py` (`visible_contacts`).
+18. `visible_clients` مصدر الرؤية؛ بلا `office.clients.all` ترى `responsible=user` أو المحول له شغلة وغيرك 404؛ `accounting_office/services/foundation.py` (`visible_clients`).
+19. `visible_contacts` مصدر رؤية الجهات: المربوطة بزبون تراه أو غير المربوطة فقط وإلا 404؛ `accounting_office/services/foundation.py` (`visible_contacts`).
 20. سجل نشاط الزبون محروس بـ`visible_clients` فغير الرائي 404؛ `accounting_office/apps.py` (`ready`).
-21. `mask_amounts` مصدر القناع والمبلغ المحجوب `null` في الردّ، والكتابة بلا `office.amounts.view` 403 ولا تمسّ المبلغ المخزَّن حين تُحفظ حقولٌ أخرى، وكل مفتاح مبلغ في `AMOUNT_KEYS`؛ `accounting_office/services.py` (`mask_amounts`)؛ `accounting_office/tests/test_amounts_guard.py`.
+21. `mask_amounts` مصدر القناع والمبلغ المحجوب `null` في الردّ، والكتابة بلا `office.amounts.view` 403 ولا تمسّ المبلغ المخزَّن حين تُحفظ حقولٌ أخرى، وكل مفتاح مبلغ في `AMOUNT_KEYS`؛ `accounting_office/services/foundation.py` (`mask_amounts`)؛ `accounting_office/tests/test_amounts_guard.py`.
 22. `DocumentChecklistItem` لقطة تنسخ الاسم والخدمات و`get_or_create` لا يعيد الكتابة؛ `accounting_office/models.py` (`DocumentChecklistItem`).
-23. `_document_items_for` وحدها للانطباق والحمولات تقرأ المحفوظ؛ `accounting_office/services.py` (`_document_items_for`).
-24. رفع الملف/حذفه لا يمس الحالة و`file_url` لا يخرج والتقديم بايتات؛ `accounting_office/services.py` (`document_file_payload`).
-25. «ناقصه أوراق» تحسب عند القراءة بـ`document_progress` باستعلامين ثابتين؛ `accounting_office/services.py` (`document_progress`).
+23. `_document_items_for` وحدها للانطباق والحمولات تقرأ المحفوظ؛ `accounting_office/services/_remainder.py` (`_document_items_for`).
+24. رفع الملف/حذفه لا يمس الحالة و`file_url` لا يخرج والتقديم بايتات؛ `accounting_office/services/_remainder.py` (`document_file_payload`).
+25. «ناقصه أوراق» تحسب عند القراءة بـ`document_progress` باستعلامين ثابتين؛ `accounting_office/services/_remainder.py` (`document_progress`).
 26. مدد الحفظ بيانات منصة في `DocumentRetentionRule` وv1 لا يحذف ولا يحسب تاريخاً؛ `accounting_office/models.py` (`DocumentRetentionRule`).
 27. الاعتماد لدوري `manager`/`office_manager` بقفل، ولا حذف ولا تعديل لمسودة، وغيرُ المرئية 404 قبل سؤال الدور؛ `accounting_office/fees.py` (`can_approve_fee_drafts`).
 28. السعر صف بتأريخ `(client, starts_on)` والمسودة لقطة وغير المفوتر ينتظر بـ`billed_draft` والتناسب بأيام الشهر وعلى حدود الاشتراك؛ `accounting_office/fees.py` (`subscription_on`).
@@ -301,55 +315,55 @@
 30. المسؤول عضو شركة (`is_tenant_member`) و`QuerySet.update()` لا يمرّ بالنموذج فلا يحرسه، والمنشئ مسؤولٌ إن كان عضواً، والتحويل يقفل ويسجل ولا حدث للتكرار؛ `accounting_office/models.py` (`is_tenant_member`).
 31. الترخيص بعد المصادقة و404 قبل 403 و`SimpleRouter` بلا جذر؛ `accounting_office/urls.py`.
 32. `TaxCard` بلا `rest_days`/`filing_method` فهما إعدادان؛ `accounting_office/models.py` (`TaxCard`).
-33. لا عمل قبل اختيار النظام الضريبي و`first_run_status` الحاكم؛ `accounting_office/services.py` (`first_run_status`).
-34. **إعدادٌ بلا افتراضيٍّ لا يُمسح:** `reset_office_setting` يرفض `tax_system` و`office_size`، و`reset_client_setting` يفحص المستوى كـ`set_client_setting`، وطرفا نافذة الإرسال يحرسهما `_assert_send_window` في الكتابة وفي المسح؛ `accounting_office/services.py` (`reset_office_setting`).
-35. `resolve_settings_for_clients` تفحص عضوية الزبون ومستوى المفتاح قبل القراءة؛ `accounting_office/services.py` (`resolve_settings_for_clients`).
-36. تعديل الزبون وبطاقته معاً ففشل البطاقة لا يبقي الاسم؛ `accounting_office/services.py` (`update_office_client`).
-37. تبديل النظام قراءة ثابتة ثم UPDATE للبطاقات المتغيرة؛ `accounting_office/services.py` (`_propagate_tax_system`).
-38. سقوف المبيعات والموظفين (0..32767) تتحقق في الخدمة (400)؛ `accounting_office/services.py` (`_clean_tax_card_fields`).
+33. لا عمل قبل اختيار النظام الضريبي و`first_run_status` الحاكم؛ `accounting_office/services/office_settings.py` (`first_run_status`).
+34. **إعدادٌ بلا افتراضيٍّ لا يُمسح:** `reset_office_setting` يرفض `tax_system` و`office_size`، و`reset_client_setting` يفحص المستوى كـ`set_client_setting`، وطرفا نافذة الإرسال يحرسهما `_assert_send_window` في الكتابة وفي المسح؛ `accounting_office/services/office_settings.py` (`reset_office_setting`).
+35. `resolve_settings_for_clients` تفحص عضوية الزبون ومستوى المفتاح قبل القراءة؛ `accounting_office/services/office_settings.py` (`resolve_settings_for_clients`).
+36. تعديل الزبون وبطاقته معاً ففشل البطاقة لا يبقي الاسم؛ `accounting_office/services/_remainder.py` (`update_office_client`).
+37. تبديل النظام قراءة ثابتة ثم UPDATE للبطاقات المتغيرة؛ `accounting_office/services/office_settings.py` (`_propagate_tax_system`).
+38. سقوف المبيعات والموظفين (0..32767) تتحقق في الخدمة (400)؛ `accounting_office/services/_remainder.py` (`_clean_tax_card_fields`).
 39. `ClientContact` يرفض جهةً من مكتبٍ آخر و`ClientReminderRecipient` يرفض ربطَ زبونٍ آخر، ويملآن `tenant` من الزبون؛ `accounting_office/models.py` (`ClientContact`).
 40. التسميات من الخادم إلا لغتي الجهة و«مالك» في شاشة الأدوار؛ `frontend_v2/components/accounting-office/OfficeClientFile.tsx`.
-41. دورية الخدمة تُضاف بتاريخ سريان ولا تُعدَّل، و`frequency_on` وحدها تقرأ دورية اليوم: صفٌّ سرى تاريخُه لا يُعاد كتابته (400) والمستقبليّ يُستبدل، وتغييرٌ قبل `starts_on` أو بعد `ends_on` مرفوض؛ `accounting_office/services.py` (`change_client_service_frequency`).
-42. `stop_client_service` يكتب `ends_on` ويُبقي الصفّ، ولا DELETE لـ`ClientService` في الـAPI؛ والإيقاف مرّة واحدة (الثاني 400) ولا يسبق سريان دورية مسجَّلة، و`overlapping_client_service` وحدها تمنع تداخل الفترات؛ `accounting_office/services.py` (`overlapping_client_service`).
+41. دورية الخدمة تُضاف بتاريخ سريان ولا تُعدَّل، و`frequency_on` وحدها تقرأ دورية اليوم: صفٌّ سرى تاريخُه لا يُعاد كتابته (400) والمستقبليّ يُستبدل، وتغييرٌ قبل `starts_on` أو بعد `ends_on` مرفوض؛ `accounting_office/services/_remainder.py` (`change_client_service_frequency`).
+42. `stop_client_service` يكتب `ends_on` ويُبقي الصفّ، ولا DELETE لـ`ClientService` في الـAPI؛ والإيقاف مرّة واحدة (الثاني 400) ولا يسبق سريان دورية مسجَّلة، و`overlapping_client_service` وحدها تمنع تداخل الفترات؛ `accounting_office/services/_remainder.py` (`overlapping_client_service`).
 43. حالة الخدمة نسبة إلى اليوم (`status_on`)؛ `accounting_office/models.py` (`ClientService`).
-44. «من أي فترة المكتب مسؤول» أول الشهر دائماً؛ `accounting_office/services.py` (`add_client_service`).
-45. الباقة تنسخ لا تربط والمعطلة والمتداخلة تُبلَّغ في `skipped` بسببهما؛ `accounting_office/services.py` (`apply_package`).
+44. «من أي فترة المكتب مسؤول» أول الشهر دائماً؛ `accounting_office/services/_remainder.py` (`add_client_service`).
+45. الباقة تنسخ لا تربط والمعطلة والمتداخلة تُبلَّغ في `skipped` بسببهما؛ `accounting_office/services/_remainder.py` (`apply_package`).
 46. `TaxThreshold` بيانات منصّة بلا `tenant` تُقرأ بسنة اليوم؛ وإن غابت السنة يُؤخذ آخر سقفٍ سابق ويُعلَن «تقديري». وتجاوزُ المعفى سقفَه يضيف «راجع التصنيف» بلا أرقام، و`amount` معفى من القناع لأنه سقفٌ منشور؛ `accounting_office/models.py` (`TaxThreshold`).
-47. `suggested_price` مبلغ مقنَّع وكتابته بلا `office.amounts.view` 403؛ `accounting_office/services.py` (`package_payload`).
+47. `suggested_price` مبلغ مقنَّع وكتابته بلا `office.amounts.view` 403؛ `accounting_office/services/_remainder.py` (`package_payload`).
 48. الكتالوج والإعدادات بـ`office.settings.manage` وخدمات الزبون بـ`office.clients.write` مع الرؤية ويحرس المفتاح لا الدور؛ `accounting_office/views.py`.
 49. لا حذف لخدمة كتالوج بل تعطيل و`ClientService.service` على `PROTECT` تاريخها؛ `accounting_office/models.py` (`OfficeService`).
 50. لا تاريخ قانوني في الكود (لا أرقام إلا 0 و1 و12)؛ `accounting_office/deadlines.py` (`compute_deadline`)؛ `accounting_office/tests/test_deadlines.py`.
 51. اللائحة منصة لا تعدل (نسخة أعلى تسود والتقديري بلا تعديلاته) وشروطها `CONDITION_KEYS` وتعديل المكتب إلحاقي و«رجّع» `cleared`؛ `accounting_office/models.py` (`DeadlineRule`).
-52. `submitted` لا يمس تاريخه بتحديث أو تعديل مكتب أو تمديد؛ `accounting_office/services.py` (`submit_obligation`).
-53. التمديد يحرك `due_date` وحده والأصفر على `task.internal_deadline`؛ `accounting_office/services.py` (`extend_obligation`).
-54. `GET calendar/` لا يكتب ولا يحمل مبلغاً ولا يجهز الكتالوج؛ `accounting_office/services.py` (`calendar_payload`).
+52. `submitted` لا يمس تاريخه بتحديث أو تعديل مكتب أو تمديد؛ `accounting_office/services/_remainder.py` (`submit_obligation`).
+53. التمديد يحرك `due_date` وحده والأصفر على `task.internal_deadline`؛ `accounting_office/services/_remainder.py` (`extend_obligation`).
+54. `GET calendar/` لا يكتب ولا يحمل مبلغاً ولا يجهز الكتالوج؛ `accounting_office/services/_remainder.py` (`calendar_payload`).
 55. سياسة الراحة لكل نظام (فلسطين `warn` وإسرائيل `postpone_client`) و`rest_day_only` لراحة الزبون؛ `accounting_office/deadlines.py` (`compute_deadline`).
-56. التقويم والتحديث يقرآن المولد `_deadline_items` نفسه؛ `accounting_office/services.py` (`refresh_office`).
-57. «حدّث المكتب» idempotent واليوم يُمرَّر صريحاً (`timezone.localdate()` عند حدود الطلبات لا `date.today()`) ومعاملة لكل زبون وصف يومه واحد والصف القائم لا يحدث إلا غير المقدم لنسخة جديدة؛ `accounting_office/services.py` (`refresh_office`).
-58. **ما حان وقتُه = `period_end < day` لا `actual_deadline`:** الأحمر من `due_date` والأصفر من `task.internal_deadline` عند القراءة، و`week` نافذةٌ على `due_date` مستقلةٌ عن الشارة؛ `accounting_office/services.py` (`refresh_office`).
-59. «انقدّم» نهائي والمبلغ يقفل عنده و`client_paid` حرة؛ `accounting_office/services.py` (`set_obligation_amount`).
-60. `last_period_ours=False` تسقط آخر فترة ولا تحذف والمنتظر «مش لازم»؛ `accounting_office/services.py` (`stop_client_service`).
+56. التقويم والتحديث يقرآن المولد `_deadline_items` نفسه؛ `accounting_office/services/_remainder.py` (`refresh_office`).
+57. «حدّث المكتب» idempotent واليوم يُمرَّر صريحاً (`timezone.localdate()` عند حدود الطلبات لا `date.today()`) ومعاملة لكل زبون وصف يومه واحد والصف القائم لا يحدث إلا غير المقدم لنسخة جديدة؛ `accounting_office/services/_remainder.py` (`refresh_office`).
+58. **ما حان وقتُه = `period_end < day` لا `actual_deadline`:** الأحمر من `due_date` والأصفر من `task.internal_deadline` عند القراءة، و`week` نافذةٌ على `due_date` مستقلةٌ عن الشارة؛ `accounting_office/services/_remainder.py` (`refresh_office`).
+59. «انقدّم» نهائي والمبلغ يقفل عنده و`client_paid` حرة؛ `accounting_office/services/_remainder.py` (`set_obligation_amount`).
+60. `last_period_ours=False` تسقط آخر فترة ولا تحذف والمنتظر «مش لازم»؛ `accounting_office/services/_remainder.py` (`stop_client_service`).
 61. لا مجدول في المستودع و`refresh_accounting_offices` يدوي يشغّله cron الخادم (خطوة نشر) و`ensure_office_refreshed` لأول فتح؛ `accounting_office/management/commands/refresh_accounting_offices.py` (`Command`).
-62. الدرجتان مشتقتان وشارة واحدة بالأولوية و`week` نافذة مستقلة؛ `accounting_office/services.py` (`today_payload`)؛ `accounting_office/tests/test_alerts.py`.
+62. الدرجتان مشتقتان وشارة واحدة بالأولوية و`week` نافذة مستقلة؛ `accounting_office/services/_remainder.py` (`today_payload`)؛ `accounting_office/tests/test_alerts.py`.
 63. التنبيه مرة لكل (مستلم، نوع، مرجع) والنوع الجديد في `OFFICE_ALERT_KIND_CHOICES`؛ `accounting_office/models.py` (`OfficeAlert`).
-64. المحسوم يستبعد عند القراءة ولا يحذف ويعود برجوع الحالة؛ `accounting_office/services.py` (`alerts_payload`).
-65. **«صاحب المكتب» تعريفٌ واحد** (`MANAGER_ROLE`) في `_office_owner_ids` لا يُعاد في نقطةٍ أو شاشة؛ ومستلم التنبيه `task.effective_assignee` وإلا صاحب المكتب بلا تكرار؛ `accounting_office/services.py` (`_office_owner_ids`).
-66. `visible_alerts` تسقط المحسوم وغير المرئي و`mark_all_alerts_seen` عليها وحدها؛ `accounting_office/services.py` (`mark_all_alerts_seen`).
+64. المحسوم يستبعد عند القراءة ولا يحذف ويعود برجوع الحالة؛ `accounting_office/services/_remainder.py` (`alerts_payload`).
+65. **«صاحب المكتب» تعريفٌ واحد** (`MANAGER_ROLE`) في `_office_owner_ids` لا يُعاد في نقطةٍ أو شاشة؛ ومستلم التنبيه `task.effective_assignee` وإلا صاحب المكتب بلا تكرار؛ `accounting_office/services/alerts.py` (`_office_owner_ids`).
+66. `visible_alerts` تسقط المحسوم وغير المرئي و`mark_all_alerts_seen` عليها وحدها؛ `accounting_office/services/_remainder.py` (`mark_all_alerts_seen`).
 67. التنبيه بلا مبلغ نصاً وحمولة ونموذجاً؛ `accounting_office/models.py` (`OfficeAlert`).
 68. الجرس لمكتب مرخص وللعضو تنبيهاته وحدها (غيره 404)؛ `accounting_office/views.py`.
-69. الواجهة لا تعرف الأنواع و`kind_label`/`badge`/`opens` من الخادم؛ `accounting_office/services.py` (`alert_row`).
-70. `_recompute_obligations` وحدها تعيد حساب التزامٍ محفوظ، دفعةً واحدة وبدالّة المحرّك نفسها؛ وممنوع `UPDATE … WHERE id IN (SELECT …)` من الجدول نفسه (MySQL 1093): تُقرأ المعرّفات أولاً ثم يُكتب؛ `accounting_office/services.py` (`_recompute_obligations`).
-71. دورية الرواتب شهرية أو كل شهرين و`_assert_payroll_frequency` النقطة الواحدة يمرّ بها مسارا الكتابة (إضافة الدورية وتغييرها المؤرَّخ) والرفض قبل أي كتابة؛ `accounting_office/services.py` (`_assert_payroll_frequency`).
-72. إعداد التزامات الرواتب في `rule_applies` وحدها والمحفوظ لا يمسح بتقليصه؛ `accounting_office/services.py` (`rule_applies`).
+69. الواجهة لا تعرف الأنواع و`kind_label`/`badge`/`opens` من الخادم؛ `accounting_office/services/_remainder.py` (`alert_row`).
+70. `_recompute_obligations` وحدها تعيد حساب التزامٍ محفوظ، دفعةً واحدة وبدالّة المحرّك نفسها؛ وممنوع `UPDATE … WHERE id IN (SELECT …)` من الجدول نفسه (MySQL 1093): تُقرأ المعرّفات أولاً ثم يُكتب؛ `accounting_office/services/_remainder.py` (`_recompute_obligations`).
+71. دورية الرواتب شهرية أو كل شهرين و`_assert_payroll_frequency` النقطة الواحدة يمرّ بها مسارا الكتابة (إضافة الدورية وتغييرها المؤرَّخ) والرفض قبل أي كتابة؛ `accounting_office/services/_remainder.py` (`_assert_payroll_frequency`).
+72. إعداد التزامات الرواتب في `rule_applies` وحدها والمحفوظ لا يمسح بتقليصه؛ `accounting_office/services/_remainder.py` (`rule_applies`).
 73. نصف سنوي دورية سطر لا خدمة وأيامه من إعداد الربعي؛ `accounting_office/models.py` (`DeadlineRule`).
 74. `default_status` لبند المنصة وحده وبند المكتب «مطلوبة» و«مش لازمة» لا تعد مطلوبة؛ `accounting_office/models.py` (`PlatformDocumentItem`).
-75. التذكير يحسب عند القراءة بلا عمود ولا مهمة؛ `accounting_office/services.py` (`_reminder_candidates`).
+75. التذكير يحسب عند القراءة بلا عمود ولا مهمة؛ `accounting_office/services/reminders.py` (`_reminder_candidates`).
 76. **`ReminderLog` إلحاقيٌّ:** لا يُعدَّل ولا يُحذف؛ الإبطالُ صفُّ `undo` يشير بـ`reverts` إلى الأصل، وإبطالُ `undo` يردّ 400، والعدّ يستثني المُبطَل، و`dismissed` يعيد المؤقّت ولا يُعدّ و`manual` يُعدّ كالإرسال؛ `accounting_office/models.py` (`ReminderLog`).
 77. جهةٌ بلا إذن، أو نوعُ التذكير ليس في `consent_types` عندها، لا تدخل «جاهز للإرسال» أبداً، و`allows_reminder` السؤال الوحيد؛ والسحب يُكتب بتاريخه وصاحبه ولا يمحو تاريخ الإذن، والجهة الجديدة تأخذ `reminder_default_consent_types` نسخةً عند الإنشاء؛ `accounting_office/models.py` (`Contact`).
-78. نص التذكير لا يمر بـ`str.format` بل `str.replace` والرمز المجهول يرفض؛ `accounting_office/services.py` (`render_reminder_body`).
-79. `reminder_auto_send` مقفل على `False` و`True` ترفض 400؛ `accounting_office/services.py` (`set_office_setting`).
-80. الحواجز تسقط بند اليوم فقط ويعود أول يوم مسموح ولا تقويم عطل وطني؛ `accounting_office/services.py` (`_reminder_candidates`).
-81. القائمة لكل مستلم لا زبون والنص بلغته والكلفة ثابتة؛ `accounting_office/services.py` (`ready_to_send_payload`)؛ `accounting_office/tests/test_reminders.py`.
+78. نص التذكير لا يمر بـ`str.format` بل `str.replace` والرمز المجهول يرفض؛ `accounting_office/services/reminder_texts.py` (`render_reminder_body`).
+79. `reminder_auto_send` مقفل على `False` و`True` ترفض 400؛ `accounting_office/services/office_settings.py` (`set_office_setting`).
+80. الحواجز تسقط بند اليوم فقط ويعود أول يوم مسموح ولا تقويم عطل وطني؛ `accounting_office/services/reminders.py` (`_reminder_candidates`).
+81. القائمة لكل مستلم لا زبون والنص بلغته والكلفة ثابتة؛ `accounting_office/services/reminders.py` (`ready_to_send_payload`)؛ `accounting_office/tests/test_reminders.py`.
 82. **نسبةُ الضريبة غير مؤرَّخة:** `archived_rate` يأخذ `default_vat_rate` وقت الإصدار ويؤرخها في `FeeInvoice.tax_percent` بلا جدول تاريخي؛ `accounting_office/fee_invoices.py` (`archived_rate`).
 83. نسبة المصروف تُقرأ من الحساب إن كُتبت عليه، وإلا من تجاوز المكتب (بسبب وسجلّ إلحاقيّ)، وإلا من لائحة المنصّة؛ ونسبةُ «راجع» لا تدخل حساباً وحسابُها يرفض التوليد، و`null` الصريح يمحو نسبة الحساب فيعود للّائحة؛ `accounting_office/book_rates.py` (`account_rate`، `effective_row`).
 84. نسبة الاعتراف بض.ق.م تُجمَّد على سطر المدخلات وقت التوليد، وغيرُ المعترف به يُضاف إلى الكلفة، و`vat_from_book` يقرأ المجمَّد لا نسبة الحساب اليوم؛ `accounting_office/book_reports.py` (`paper_input_tax`).
@@ -362,7 +376,7 @@
 91. `OfficeSelfObligation` سجل مستقل ولائحته في `deadlines.OFFICE_SELF_DEADLINES` وكتابته لدور معتمد؛ `accounting_office/self_obligations.py` (`sync_self_obligations`).
 92. `write_off_fee_draft` لصاحب المكتب وحده على مسودّة معتمدة بسبب غير فارغ ومبلغ ≤ المتبقي ولا يمحو صفاً؛ `accounting_office/payments.py` (`write_off_fee_draft`).
 93. `client_due` بالإجمالي شامل الضريبة والسالب رصيد دائن لا يقص و`allocations: []` لا تخصيص والرصيد يستهلك بعد الاعتماد؛ `accounting_office/payments.py` (`client_due`).
-94. **حجبُ التسليم مطفأٌ افتراضاً:** مفعَّلاً، يردّ تسليمُ زبونٍ عليه رصيد 400، ومطفأً لا يتغيّر الردّ؛ `accounting_office/services.py` (`mark_client_delivered`).
+94. **حجبُ التسليم مطفأٌ افتراضاً:** مفعَّلاً، يردّ تسليمُ زبونٍ عليه رصيد 400، ومطفأً لا يتغيّر الردّ؛ `accounting_office/services/_remainder.py` (`mark_client_delivered`).
 95. `create_entry` يرقّم الحركة تحت قفل لا بـ`MAX+1`، و`reverse_entry` يقفل الأصل قبل الفحص و`reverses` واحد-لواحد، وحركتا `manual` و`opening` لا يكتبهما إلا المدير أو المالك؛ `accounting_office/client_books.py` (`create_entry`، `reverse_entry`).
 
 ## الاختبارات المهمة

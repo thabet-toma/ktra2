@@ -162,7 +162,7 @@ class IdempotenceTest(OfficeTestCase):
         self.add_service(client, "vat")
 
         with mock.patch(
-            "accounting_office.services.refresh_office", wraps=services.refresh_office,
+            "accounting_office.services._remainder.refresh_office", wraps=services.refresh_office,
         ) as refresh:
             services.ensure_office_refreshed(self.tenant, day=FEB_FIRST)
             obligations = Obligation.objects.count()

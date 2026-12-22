@@ -994,7 +994,11 @@ class SettingsBatchTest(RemindersTestCase):
             calls.append(tuple(keys))
             return original(tenant, keys, clients)
 
-        with mock.patch.object(services, "resolve_settings_for_clients", counted):
+        with (
+            mock.patch.object(services.office_settings, "resolve_settings_for_clients", counted),
+            mock.patch.object(services.reminders, "resolve_settings_for_clients", counted),
+            mock.patch.object(services.reminder_alerts, "resolve_settings_for_clients", counted),
+        ):
             messages = self.messages()
 
         self.assertEqual(len(messages), 1, messages)
