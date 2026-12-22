@@ -17,9 +17,9 @@
     1. `tenants` و`accountant_portal` و`ARCHITECTURE.md`: **أُودعت**. الكلفة نحو 518 ألف توكن موزون للوثيقة، مقابل
        815 ألفاً للمراجعة المنفردة.
     2. `hr` و`employee_ops`: رُوجعتا وصُلّحتا وأُودعتا.
-    3. `core`: رُوجعت وصُلّحت وأُودعت. `docshare`: تُحقّق من تقريرها (`rev2-docshare.md`) على الكود، وجولة التصليح **تعمل** (`fx1-docshare.txt`، ومخرجها `out-fx1-docshare/result.json`). بعدها: قراءة الفرق مقابل `pre_fix2_docshare.md`، ثم `lost.py` و`refcheck2.py` واختبارا الوثائق، ثم `commit_doc.sh`.
-  - DOCS-8 نصف `docs/CHANGELOG.md`: موجزه `brief-docs8-changelog.txt` يُطلق بعد دخول أسطر كل التذاكر.
-- **التالي:** بعد كل مجموعة: التصليح ثم الإيداع لكل وثيقة. ثم صفوف `docs/CHANGELOG.md` الأقدم من 2026-12، ثم
+    3. `core` و`docshare`: رُوجعتا وصُلّحتا وأُودعتا. **انتهت DOCS-7.**
+  - DOCS-8 نصف `docs/CHANGELOG.md`: موجزه `brief-docs8-changelog.txt` **هو الخطوة الجارية**، ومخرجه `out-docs8-changelog/result.json`.
+- **التالي:** قراءة فرق أرشفة `docs/CHANGELOG.md` وإيداعها، ثم
   `sync_docs` والبوّابة الكاملة وpush وCI حين تهدأ الشجرة، ثم ACC-EXPIRY.
 - **`sync_docs`** يُشغَّل مرةً بعد انتهاء كل المنفّذين المتوازيين، لا أثناءهم.
 - **أدوات الفحص في الـscratchpad:** `lost.py` و`refcheck2.py <m>`، والأصول `old_<m>.md`.
