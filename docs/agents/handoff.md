@@ -9,7 +9,7 @@
   طلب المالك: «ساويهم كلهم»، أي DOCS-2..8. وثائق فقط، بلا نشر.
 - **في origin:** حتى 7e7957db (DOCS-1). **مودَعٌ محلياً ولم يُدفع:** DOCS-2 (463da357)، وDOCS-3 (19d3e479)،
   وDOCS-4 (1b656dcc)، وDOCS-5 (71e50b13)، وDOCS-6 كاملةً: المتجر (8daecdda)، و`after_sales` (e898b3ca)،
-  و`accounting` (46ceabbd)، و`sales`، مع commits أرقامها.
+  و`accounting` (46ceabbd)، و`sales` (56a82c0c)، مع commits أرقامها.
 - **الجاري** (المخرجات في الـscratchpad، ونسخ ما قبل التصليح `pre_fix*_<m>.md`):
   - DOCS-7 `accountant_portal`: تصليح 1 تمّ وفُحص، وتلزمه إعادة مراجعة Opus.
   - DOCS-7 `tenants`: المراجعة تمّت (`review-docs7-tenants.md`: 6 حاجبة و9 يُستحسن)، ويلزمه تصليح 1 (DeepSeek max) ثم إعادة مراجعة.
