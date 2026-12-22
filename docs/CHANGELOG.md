@@ -11,7 +11,7 @@
 
 | التاريخ | Commit | التغيير |
 |---|---|---|
-| 2026-12-22 | `—` | **DOCS-8 (القواعد العابرة)**: تنحيف قسم «قواعد عابرة للنظام» في `ARCHITECTURE.md` إلى أقلّ من 10KB، والنصّ الأصلي كاملاً في `docs/history/ARCHITECTURE_CROSS_CUTTING.md`، لأن كل وكيل يقرؤه في أول كل مهمة. |
+| 2026-12-22 | `04eb66a3` | **DOCS-8 (القواعد العابرة)**: تنحيف قسم «قواعد عابرة للنظام» في `ARCHITECTURE.md` إلى أقلّ من 10KB، والنصّ الأصلي كاملاً في `docs/history/ARCHITECTURE_CROSS_CUTTING.md`، لأن كل وكيل يقرؤه في أول كل مهمة. |
 | 2026-12-22 | `118bdaa3` | **DOCS-7 (الشركات)**: تنحيف `docs/modules/tenants.md` من 45KB إلى 26KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/tenants.md`، ليقرأ الوكيل القاعدة لا قصتها. |
 | 2026-12-22 | `d3e692da` | **DOCS-7 (بوّابة المحاسب)**: تنحيف `docs/modules/accountant_portal.md` من 43KB إلى 23KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/accountant_portal.md`، ليقرأ الوكيل القاعدة لا قصتها. |
 | 2026-12-22 | `56a82c0c` | **DOCS-6 (المبيعات)**: تنحيف `docs/modules/sales.md` من 92KB إلى 30KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/sales.md`، ليقرأ الوكيل القاعدة لا قصتها. |
