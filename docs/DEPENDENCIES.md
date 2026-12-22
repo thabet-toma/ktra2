@@ -233,7 +233,7 @@
      baseline: **8 وحدات** (§3 بنود 7، 13).
 - **التغطية:** `root_packages` ومصادر العقدين 1 و2 تضمّ كل apps المشروع. `platform_ops`
   و`import_file` كانا خارجها حتى 2026-09-17 — فكان «3 kept» لا يحرسهما أصلاً. أُدخلا
-  بـbaseline سطرٍ واحد: `platform_ops.services._remainder -> sales.serializers` (فوترة اشتراك
+  بـbaseline سطرٍ واحد: `platform_ops.services.subscription_billing -> sales.serializers` (فوترة اشتراك
   الخدمة تبني الفاتورة بـ`SalesInvoiceSerializer` كسولاً — مُعلَن في
   `platform_ops/tests/test_isolation_guard.py`).
 - **الوضع:** «تحذير موثّق» — الانتهاكات القائمة مسجّلة كـ`ignore_imports`

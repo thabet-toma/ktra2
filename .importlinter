@@ -136,7 +136,7 @@ ignore_imports =
     # (كانا خارجها فلا يحرسهما شيء). الانتهاك الوحيد الذي ظهر: فوترةُ اشتراك الخدمة
     # تبني فاتورة البيع بـ`SalesInvoiceSerializer` كسولاً لتمرّ بمسار التحقّق المعتمد
     # (مُعلَن في `platform_ops/tests/test_isolation_guard.py`).
-    platform_ops.services._remainder -> sales.serializers
+    platform_ops.services.subscription_billing -> sales.serializers
 
 # ─────────────────────────────────────────────────────────────────────────────
 # العقد 2 — ممنوع استيراد accounting.models من خارج accounting

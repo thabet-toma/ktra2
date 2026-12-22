@@ -780,7 +780,7 @@ class SubscriptionLifecycleServiceTests(TestCase):
                 raise SubscriptionManagementConflict("simulated_conflict", "تعارض محاكى")
             return real_deactivate(subscription=subscription, **kwargs)
 
-        with patch("platform_ops.services._remainder.deactivate_service_subscription", side_effect=flaky):
+        with patch("platform_ops.services.subscriptions.deactivate_service_subscription", side_effect=flaky):
             result = apply_due_subscription_cancellations()
         self.assertEqual(result["applied_subscription_ids"], [second.pk])
         self.assertEqual(result["failed"], [{"subscription_id": first.pk, "code": "simulated_conflict"}])

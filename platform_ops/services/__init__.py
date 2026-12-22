@@ -9,7 +9,9 @@ Tenant -> ServiceSubscriptionPolicy -> ServiceUnitCatalog -> PerformanceEvaluati
 ملاحظة: لا يُستعمل select_related مع select_for_update لتجنب قفل جداول غير مقصودة.
 الوحدات: foundation (الأساس المشترك)، hiring (بوّابة التوظيف)، applicant_followup (متابعة المتقدّم)،
 staff_tasks (مهامّ الموظفين)، task_files (ملفّ المهمّة)، applicant_meetings (اجتماعات المتقدّمين)،
-و_remainder (وحدة مؤقتة تفرغها SPLIT-2 وSPLIT-3)؛ الاعتماد باتجاهٍ واحد: foundation ثم ما يعتمد عليها.
+eligibility (أهلية الاشتراك)، subscription_policies (سياسات الاشتراك)، subscriptions (دورة حياة الاشتراك)،
+engagements (الارتباطات والموظفون)، subscription_billing (فوترة الاشتراكات)، compensation_policy (سياسة التعويض)،
+wallet (المحفظة وإغلاق الشهر)، و_remainder (وحدة مؤقتة تفرغها SPLIT-3)؛ الاعتماد باتجاهٍ واحد: foundation ثم ما يعتمد عليها.
 """
 
 from django.utils import timezone
@@ -137,10 +139,17 @@ from .applicant_meetings import (
     record_meeting_attendee,
 )
 
-from ._remainder import (
+from .eligibility import (
+    _log_subscription_event,
+    is_service_subscription_eligible,
+    eligible_service_tenant_ids,
+    is_service_active,
+    is_service_trial,
+)
+
+from .subscription_policies import (
     _validate_subscription_decimal,
     _validate_included_quota,
-    _log_subscription_event,
     _normalize_plan,
     get_active_subscription_policy,
     _resolve_billing_product,
@@ -157,10 +166,9 @@ from ._remainder import (
     activate_subscription_policy,
     validate_billing_customer_for_subscription,
     search_platform_billing_customers,
-    is_service_subscription_eligible,
-    eligible_service_tenant_ids,
-    is_service_active,
-    is_service_trial,
+)
+
+from .subscriptions import (
     _default_scheduled_cancellation_date,
     start_service_trial,
     activate_paid_subscription,
@@ -170,6 +178,9 @@ from ._remainder import (
     withdraw_scheduled_service_cancellation,
     apply_due_subscription_cancellations,
     update_subscription_commercial_settings,
+)
+
+from .engagements import (
     record_agent_granted_membership,
     _execute_suspend,
     _execute_revoke,
@@ -180,6 +191,55 @@ from ._remainder import (
     deactivate_service_subscription,
     offboard_platform_employee,
     promote_user_to_platform_employee,
+    transfer_engagement,
+)
+
+from .subscription_billing import (
+    calculate_subscription_billing,
+    get_tenant_quota_usage,
+    _calendar_month_bounds,
+    _first_day_of_next_month,
+    _first_billing_period_after_activation,
+    resolve_subscription_billing_products,
+    resolve_billing_period_bounds,
+    billing_preflight,
+    bill_subscription_for_period,
+    bill_subscriptions_for_period,
+)
+
+from .compensation_policy import (
+    _resolve_compensation_employee,
+    _validate_compensation_decimal,
+    _compensation_policy_event_details,
+    _log_compensation_policy_event,
+    get_active_employee_compensation_policy,
+    get_employee_pay_terms,
+    get_default_compensation_policy_dict,
+    create_employee_compensation_policy_draft,
+    clone_employee_compensation_policy_to_draft,
+    update_employee_compensation_policy_draft,
+    preview_employee_compensation_policy,
+    activate_employee_compensation_policy,
+)
+
+from .wallet import (
+    _wallet_idempotency_key,
+    _resolve_employee_compensation,
+    _compensation_field,
+    _create_salary_line_for_employee,
+    _subscription_paid_for_period,
+    _create_commission_line_for_acquisition,
+    preview_compensation_month_close,
+    close_compensation_month,
+    _wallet_line_model,
+    _WALLET_ALLOWED_TRANSITIONS,
+    transition_wallet_line,
+    reverse_wallet_line,
+    adjust_wallet_line,
+    get_employee_wallet_summary,
+)
+
+from ._remainder import (
     DEFAULT_WORK_ORDER_SLA_POLICY,
     WORK_ORDER_TRANSITIONS,
     WAITING_CUSTOMER_ENTRY_STATUSES,
@@ -242,18 +302,6 @@ from ._remainder import (
     update_performance_evaluation_policy_draft,
     preview_performance_evaluation_policy,
     activate_performance_evaluation_policy,
-    _resolve_compensation_employee,
-    _validate_compensation_decimal,
-    _compensation_policy_event_details,
-    _log_compensation_policy_event,
-    get_active_employee_compensation_policy,
-    get_employee_pay_terms,
-    get_default_compensation_policy_dict,
-    create_employee_compensation_policy_draft,
-    clone_employee_compensation_policy_to_draft,
-    update_employee_compensation_policy_draft,
-    preview_employee_compensation_policy,
-    activate_employee_compensation_policy,
     month_date_bounds,
     PRESENCE_HEARTBEAT_GRACE_SECONDS,
     PRESENCE_MAX_SECONDS_PER_BEAT,
@@ -262,20 +310,6 @@ from ._remainder import (
     calculate_employee_pilot_performance,
     _pilot_policy_dict,
     capture_pilot_performance_snapshot,
-    _wallet_idempotency_key,
-    _resolve_employee_compensation,
-    _compensation_field,
-    _create_salary_line_for_employee,
-    _subscription_paid_for_period,
-    _create_commission_line_for_acquisition,
-    preview_compensation_month_close,
-    close_compensation_month,
-    _wallet_line_model,
-    _WALLET_ALLOWED_TRANSITIONS,
-    transition_wallet_line,
-    reverse_wallet_line,
-    adjust_wallet_line,
-    get_employee_wallet_summary,
     ANOMALY_CRITICAL_DELAY,
     ANOMALY_OVERLOADED,
     ANOMALY_ABSENT_WITH_WORK,
@@ -305,16 +339,6 @@ from ._remainder import (
     _human_readable_activity_description,
     get_my_books_tab_data,
     calculate_two_health_scores,
-    calculate_subscription_billing,
-    get_tenant_quota_usage,
-    _calendar_month_bounds,
-    _first_day_of_next_month,
-    _first_billing_period_after_activation,
-    resolve_subscription_billing_products,
-    resolve_billing_period_bounds,
-    billing_preflight,
-    bill_subscription_for_period,
-    bill_subscriptions_for_period,
     HealthCheckError,
     HealthCheckConflict,
     AcquisitionError,
@@ -348,7 +372,6 @@ from ._remainder import (
     set_employee_targets,
     set_employee_profile_card,
     list_assignment_candidates,
-    transfer_engagement,
     get_customer_acquisition,
     set_customer_acquisition,
     ServiceUnitCatalogError,

@@ -12,6 +12,7 @@
 
 | التاريخ | Commit | التغيير |
 |---|---|---|
+| 2026-12-22 | `—` | **SPLIT-2**: أُخرجت من `platform_ops/services/_remainder.py` وحدات المال والاشتراكات والارتباطات (`eligibility` · `subscription_policies` · `subscriptions` · `engagements` · `subscription_billing` · `compensation_policy` · `wallet`) بنقلٍ خالص بلا تغيير سلوك، وبقيت `_remainder` لـSPLIT-3؛ لتقليص الملف الضخم وفكّ تشابكه (خطة `docs/decisions/big_files_and_cycles.md`). |
 | 2026-12-22 | `8982df18` | **SPLIT-1**: حُوّل `platform_ops/services.py` إلى حزمة `platform_ops/services/` بنقلٍ خالص بلا تغيير سلوك (`foundation` · `hiring` · `applicant_followup` · `staff_tasks` · `task_files` · `applicant_meetings` · `_remainder`) مع إعادة تصدير الأسماء الـ384 من `__init__.py` وإعادة توجيه الـpatch والمراجع؛ لتقليص تكلفة قراءة الملف الضخم على كل وكيل (خطة `docs/decisions/big_files_and_cycles.md`). |
 | 2026-12-22 | `c95e025c` | **ACC-EXPIRY**: كان الاشتراك المنتهي والإيقاف يُتجاوزان من بوابة المحاسب ومدير المكتب ومساري `companies/{pk}/` وطلب التسليم وقبوله (قبولٌ يرفع الإيقاف)، وكان مدير الشركة يرقّي خطته وحالته بـ`PATCH`، وأعضاءٌ بلا `admin.settings.manage` يكتبون الإعدادات والدفاتر. أُغلقت كلها لأنها تُبطل قراراً تملكه المنصة أو الصلاحية، وصارت رسالة المنع وسجلّه يذكران تاريخ المكتب للدفتر المُدار؛ بلا هجرة ولا تغيير models. |
 | 2026-12-22 | `3fed6472` | **DOCS-8 (سجلّ التغييرات)**: نقل 589 صفاً أقدم من 2026-12 بنصّها إلى `docs/history/CHANGELOG_<YYYY-MM>.md` (ملفٌ لكل شهر)، فنزل `docs/CHANGELOG.md` من 1.16MB إلى 72KB. |
