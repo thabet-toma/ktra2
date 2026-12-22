@@ -1,295 +1,127 @@
 # accountant_portal — بوابة المحاسب القانوني الخارجي: ارتباط بعدة شركات، مراجعة مالية، وفترات ضريبية
 
-> مبني على قراءة الكود مباشرةً بتاريخ 2026-08-11. عند تعارض هذا الملف مع الكود، الكود هو المرجع.
-
 ## الغرض
-
-بوابة لمحاسب/مكتب خارجي يخدم عدة شركات في آنٍ واحد: يسجّل ملفاً مهنياً، يطلب الارتباط بشركة (أو
-تدعوه هي)، وبعد تفعيل الارتباط يفتح ملف كل زبون **قراءةً** (فواتير، مصاريف، قائمة دخل، ميزانية،
-منحنى أشهر) ويجهّز فتراته الضريبية ويرفع طلبات توضيح ويصدّر حزمة المراجعة. الوصول كله محكوم
-بـ`AccountantEngagement` النشط: هو ما يخلق عضوية `legal_accountant` ويحدّد نطاق صلاحياتها،
-وسحبه يحذفها. والوحدة مرخَّصة لكل شركة على حدة، وغير المرخّصة لا ترى المسار أصلاً.
-
-**ISSUE #55:** كل محاسبٍ كان مسجَّلاً قبلها صار مديرَ مكتبٍ (`accounting_firm`) عبر أمر
-ترحيلٍ مرّةً واحدة (تحت)، و`PracticeClient` القديمة بقيت كما هي بلا `engagement`/`managed_tenant`،
-وكل `AccountantEngagement` نشط صار زبون مكتبٍ من نوع `engaged`. الباب المنفصل الذي كان
-يسجّل محاسباً من صفحة الدخول (`/accountant/signup` في `frontend_v2`) أُغلق — الزر والمسار
-والاستدعاء حُذفوا من الواجهة، لكن نقطة `/api/accountant/signup/` بقيت حيّةً على الخادم.
-
-**ISSUE #60:** أُغلقت نقطة الخادم أيضاً — `AccountantSignupView` والمسار
-`/api/accountant/signup/` حُذفا (كانا يقبلان POST بلا مصادقة، فالباب كان مغلقاً
-بالضغط ومفتوحاً بـ`curl`، عيبٌ من فئة #51)، ومعها حصّة `accountant_signup` ودالّة
-`identity.py` (`send_existing_account_email`) التي لم تكن تخدم غير التسجيل. من
-يريد مكتب محاسبة يُنشئ شركةً بقالب `accounting_firm` — لا باب تسجيل خارجي منفصل.
-المحاسبون القائمون و`AccountantEngagement` النشطة لم يُمسّا؛ لا هجرة قاعدة بيانات.
-
-وفوق ذلك **طبقة مكتب (practice)**: سجلّ زبائن المكتب نفسه — بمن فيهم زبونٌ **ليس شركةً على
-المنصة** يُدخله المحاسب يدوياً — وبرامج المراجعة والمواعيد والمستندات وإعدادات المكتب.
-الفارق الجوهري بين الطبقتين: **بيانات الطبقة الأولى تخصّ الشركة والمحاسب يقرؤها، وبيانات
-طبقة المكتب تخصّ المحاسب نفسه وهو يكتبها.** ولذلك نطاق طبقة المكتب `accountant=` لا
-`tenant=`، ولا جدول من جداولها يحمل مفتاحاً إلى `Tenant` — فلا طريق منها إلى دفاتر
-شركة، ولا إلى `post_journal` أو `record_stock_movement` — باستثناء واحد موثَّق (ISSUE #52):
-`PracticeClient.managed_tenant`، رابطٌ لدفتر مُدار يملكه مكتب هذا المحاسب نفسه
-(`Tenant.managed_by`)، والعزل عنده لا يعتمد على غياب الحقل بل على
-`TenantViewSet.get_queryset` (`tenants/views.py`) — دفتر مكتبٍ آخر «غير موجود» له
-مهما أشار إليه `PracticeClient`. الرابط الثاني على `PracticeClient` حقلٌ اختياري يشير
-إلى `AccountantEngagement` **للمحاسب نفسه**، وهو مؤشّر تنقّل لا قناة بيانات: فتح دفاتر
-الشركة يظلّ يمرّ بالارتباط النشط وحده. **النوع مشتقّ من الحقلين معاً** — خاصية
-`PracticeClient.client_type` (`managed` / `engaged` / `hybrid` / `unlinked`) — لا حقل
-حالة ثالث يمكن أن يناقضهما.
-
-**ISSUE #57:** مسارات `tax/periods/...` (تحت) لا تفترض دفتر المكتب — تعمل على أي
-دفترٍ يصله المستخدم بـ`X-Tenant-Id`، فيصلح لدفتر عميلٍ مُدار أو مربوطٍ بالضبط
-كما يصلح لدفتر شركة عادية؛ لا تغيير في `guards.py`/`readiness.py`/`services.py`.
-**وشاشاتُها في الواجهة أُزيلت في `#291`** مع قشرة المكتب القديمة (تبويبُ فترات
-الضريبة داخل بطاقة العميل ومُحدِّدُ الدفتر) — النقاطُ باقيةٌ وخادمُها مختبَر،
-وواجهتُها تُعاد في تذكرةٍ لاحقة.
-
-**ISSUE #86 — «مكانٌ واحد»:** `PracticeClient` **مجمَّدٌ للكتابة**. زبون المكتب صار
-`partners.Partner` نفسه داخل شركة مكتب المحاسب (`office_tenant_id`) — لا سجلّ
-منفصل، وفاتورة أتعابه فاتورة بيع عادية بمحاسبتها الكاملة (#46/#11). `Partner`
-اكتسب `sector`/`mobile` (الحقلان البنيويّان الوحيدان اللذان كان `PracticeClient`
-يحملهما ولا يحملهما) و`engagement`/`managed_tenant` (مراجع نصّية — لا استيراد
-فعلي من `partners` إلى `accountant_portal`) مع `client_type` مشتقّاً بنفس منطق
-ISSUE #52 (القرار 9 في #46). `PracticeProgram`/`PracticeTask`/`PracticeDocument`
-بقيت نماذجها كما هي، مضافاً إليها `partner` (الحقل الحيّ) بجانب `client` (مجمَّدٌ
-للكتابة — صفٌّ تاريخي يبقى مقروءاً في مسار السقوط تحت). أمر
-`migrate_practice_clients_to_partners` (idempotent، `--dry-run`، لا حذف) ينقل
-زبائن كل محاسبٍ له مكتب (نتيجة ISSUE #55) إلى أطراف شركته، بعلامتَي `CustomerNote`
-منفصلتَين: `MIGRATION_MARKER_TARGET_TYPE` (`'practice_client_migration'`، تمنع
-التكرار وتحفظ نصّاً تاريخياً — جهة الاتصال والحالة والملاحظات) و
-`PROFILE_NOTE_TARGET_TYPE` (`'practice_client_profile'`، JSON حيٌّ يقرؤه
-ويكتبه `practice.py` كأي زبونٍ عادي). موعد حذف `PracticeClient` نفسه موثَّقٌ في
-`docs/decisions/practice_client_retirement.md` — لا حذف قبل دورة ضريبية كاملة
-من نجاح الأمر على الإنتاج.
-
-> **وبعد `#291` (2026-11-12) أُزيل هذا كلُّه:** النماذجُ الستّة حُذفت بهجرة
-> `0007_delete_legacy_office_models`، وحُذف الملفّان `practice.py`/`practice_views.py`
-> ومسارات `practice/*` وأمرَا الترحيل. **ما تحتَه تاريخُ القرار لا سلوكٌ قائم** —
-> الوحدةُ الباقية هي بوابةُ المحاسب الخارجي وحدها، ومكتبُ المحاسبة يعمل على
-> موديول `accounting_office`.
-
-**مراجعة 2 (نفس اليوم) — قراءةٌ انتقالية بلا فقد شاشة:** المراجعة الأولى جعلت
-محاسباً لم يُرحَّل بعد (أو تعثّر ترحيله، أو أضاف له `migrate_accountant_offices`
-زبوناً جديداً بعد ترحيله) يفتح «زبائني» خاويةً رغم بياناتٍ سليمة في القاعدة —
-خرقٌ لقيدٍ منصوص: «محاسبٌ تعثّر ترحيله يبقى على سطحه القديم». `list_office_partners`
-الآن **تدمج** أطراف شركة المكتب مع كل `PracticeClient` لم يُرحَّل بعد
-(`_unmigrated_practice_clients` — علامة `MIGRATION_MARKER_TARGET_TYPE` وحدها
-تقرّر، لا «هل القائمة فارغة»)، بمعرّفٍ **سالبٍ** عمداً (`_legacy_client_payload`)
-لا يتقاطع أبداً مع معرّف `Partner` الموجب — فكتابةٌ عليه (`get_office_partner`
-الصارمة، ومسارات PATCH كلها) تُخفق بأمان 404 بدل أن تصيب صفّاً خطأً أو تكتب على
-`PracticeClient`. `get_office_client_view` وحدها تفهم المعرّف السالب للقراءة
-(`GET .../clients/{id}/`)؛ الكتابة تبقى صارمةً موجبة الطرف حصراً. `PracticeProgram`/
-`Task`/`Document` تعرض `partner_id`/`partner_name` بنفس القاعدة (`_client_ref`) —
-صفٌّ قديمٌ لم يُرحَّل يعرض اسم زبونه من `client.trade_name` لا فراغاً، وتصفيته
-بمعرّفه السالب تعمل (`_filter_by_client_ref`). عناوين `<int:client_id>` تحوّلت
-`<str:client_id>` في `urls.py` (محوّل `int` القياسي يرفض إشارة السالب).
-
-**مراجعة 2 أيضاً — الأرشفة وجهة الاتصال عادتا:** المراجعة الأولى حذفت أرشفة
-زبون المكتب و`contact_first`/`contact_last`/`notes` بلا إذنٍ من التذكرة.
-الأرشفة صارت `PracticeClientArchive` (جدولٌ صغير `(accountant, partner)` — حالة
-**طبقة المكتب** لا الطرف، فـ`Partner` نفسه يبقى فاعلاً في كل مكانٍ آخر يستعمله).
-جهة الاتصال والملاحظات تعيش في `CustomerNote` بـ`target_type=PROFILE_NOTE_TARGET_TYPE`
-(JSON محدَّثٌ في مكانه، لا حقل بنيويّ جديد على `Partner`) — `_load_profile_notes`/
-`_save_profile_note`، باستعلامٍ مجمَّعٍ واحد لكل قائمة لا استعلامٍ لكل صفّ.
-`PracticeClientListView`/`DetailView` صارا يقرآن/يكتبان `Partner` (عبر
-`list_office_partners`/`get_office_client_view`/`create_office_partner`/
-`update_office_partner`)، والربط بارتباطٍ على المنصة أو بدفترٍ مُدار في
-`PracticeClientLinkView` وحدها (`PATCH .../clients/{id}/link/`) — فعلٌ حسّاس
-مستقلّ عن تعديل بيانات الاتصال. `PracticeClientDetailView.delete`/
-`PracticeClientRestoreView` عادتا (`archive_office_partner`/`restore_office_partner`).
+بوابة لمحاسب/مكتب خارجي يخدم عدة شركات: يسجّل ملفاً مهنياً، يطلب الارتباط بشركة أو تدعوه هي، وبعد التفعيل يفتح ملف كل زبون **قراءةً** (فواتير، مصاريف، قائمة دخل، ميزانية، منحنى أشهر)، ويجهّز الفترات الضريبية، ويرفع طلبات توضيح، ويصدّر حزمة المراجعة.
+الوصول كله محكوم بـ`AccountantEngagement` النشط: هو ما يخلق عضوية `legal_accountant` ويحدّد نطاق صلاحياتها، وسحبه يحذفها؛ والوحدة مرخَّصة لكل شركة على حدة وغير المرخّصة لا ترى المسار أصلاً.
+طبقة المكتب القديمة (`PracticeClient` وما بعدها) أُزيلت في `#291`؛ الوحدة الباقية بوابة المحاسب الخارجي وحدها، ومكتب المحاسبة يعمل على موديول `accounting_office`.
+الخريطة الحيّة هنا، والنصّ التاريخي الكامل في `docs/history/modules/accountant_portal.md`.
 
 ## أهم الملفات
-
-| الملف | الغرض | أسطر |
-|---|---|---|
-| `accountant_portal/services.py` | منطق الأعمال كله: الارتباطات، النطاق، المراجعة، الفترات، ملفات الزبون | 1368 |
-| `accountant_portal/views.py` | كل الـviews (APIView يدوية لا ViewSets)، الحصص والحراسة | 1148 |
-| `accountant_portal/models.py` | الملف المهني، الارتباط، الإعدادات، مراجعة الفترة، طلب التوضيح — **وأُزيلت منه جداولُ طبقة المكتب الستّة في `#291`** | 523 |
-| `accountant_portal/readiness.py` | 12 فحص جاهزية **مشتقّاً** للفترة الضريبية | 267 |
-| `accountant_portal/permissions.py` | الصلاحيات المحرّمة + حجب المسارات التشغيلية | 82 |
-| `accountant_portal/identity.py` | رموز تحقق البريد ورسائل الدعوة | 78 |
-| `accountant_portal/guards.py` | حارس قفل الفترة المسجَّل في `core.hooks` | 52 |
-| `accountant_portal/audit.py` | أكواد التدقيق المسموحة وكتابتها | 36 |
-| — | **أوامرُ ترحيل طبقة المكتب أُزيلت في `#291`** (`migrate_accountant_offices` ISSUE #55 و`migrate_practice_clients_to_partners` ISSUE #86) — لم تبقَ طبقةٌ تُرحَّل | — |
+- `accountant_portal/services.py` — منطق الأعمال: الارتباطات، النطاق، المراجعة، الفترات الضريبية، ملفات الزبون، الإعدادات.
+- `accountant_portal/views.py` — كل الـviews (APIView يدوية لا ViewSets)، الحصص والحراسة.
+- `accountant_portal/models.py` — الملف المهني، الارتباط، الإعدادات، مراجعة الفترة، طلب التوضيح.
+- `accountant_portal/readiness.py` — فحوص جاهزية **مشتقّة** للفترة الضريبية (≤6 استعلامات).
+- `accountant_portal/permissions.py` — الصلاحيات المحرّمة، حجب المسارات التشغيلية، و`EngagementInactive`.
+- `accountant_portal/identity.py` — رموز تحقق البريد ورسائل الدعوة.
+- `accountant_portal/guards.py` — حارس قفل الفترة المسجَّل في `core.hooks`.
+- `accountant_portal/audit.py` — أكواد التدقيق المسموحة وكتابتها.
+- `accountant_portal/urls.py` — مسارات الوحدة تحت `/api/accountant/` (مركّبة في `core/urls.py`).
 
 ## الـModels
-
-| Model | الحقول المفتاحية | العلاقات المهمة |
-|---|---|---|
-| `AccountantProfile` | `professional_type`، `tax_registration_number` (فريد)، `verification_status` (unverified/pending_review/verified/rejected/barred)، `email_verified_at`، `barred_until` | `user` OneToOne؛ جدول `acct_portal_profiles` |
-| `AccountantEngagement` | `status` (pending/active/suspended/revoked/declined/expired)، `initiated_by`، `invitation_token_hash` (SHA-256)، `invitation_expires_at`، `invitation_used_at`، `approved_scope_snapshot` (JSON) | `accountant` (PROTECT) + `tenant` (CASCADE)؛ `UniqueConstraint(accountant, tenant)` |
-| `PortalSettings` | `require_reauth_for_sensitive`، `reauth_window_minutes`، `allow_grant_cost_view`، `invitation_expiry_days`، `max_active_engagements`، `lock_blocks_posting`، `default_grant_profile`، `filing_due_days`، `allow_accountant_reopen`، `export_formats` | `tenant` OneToOne |
-| `TaxPeriodReview` | `period_from/to`، `status` (in_review/needs_company_action/ready/approved/submitted/locked)، `submission_reference`، `locked_at`، `reopen_count` | `tenant`، `vat_statement` OneToOne → `sales.VatStatement`؛ `UniqueConstraint(tenant, period_from, period_to)` |
-| `ReviewQuery` | `entity_type`/`entity_id`، `severity` (blocker/warning/info)، `status` (open/answered/resolved/withdrawn)، `title`، `body`، `answer_body` | `tenant`، `engagement`، `period_review` (SET_NULL) |
-| `PracticeClient` **(مجمَّدٌ للكتابة — ISSUE #86)** | `trade_name` (إلزامي)، بيانات الاتصال والعنوان، `sector`، `tax_number`، `status` (active/archived)، `client_type` (property مشتقّة: managed/engaged/hybrid/unlinked) | `accountant` (PROTECT)، `engagement` (SET_NULL)، `managed_tenant` (SET_NULL)؛ `UniqueConstraint(accountant, trade_name)` — **قراءةٌ فقط** عبر مسار السقوط (`_unmigrated_practice_clients`) لكل صفٍّ بلا علامة نقل، وبلا كتابةٍ جديدة أبداً؛ انظر `docs/decisions/practice_client_retirement.md` |
-| `PracticeClientArchive` **(جديد — مراجعة 2 من ISSUE #86)** | `archived_at` | `accountant` (CASCADE)، `partner` (CASCADE)؛ `UniqueConstraint(accountant, partner)` — وجود الصفّ = مؤرشف؛ حالة **طبقة المكتب** لا الطرف |
-| `PracticeProgram` | `service_type`، `frequency` (annual/monthly/once)، `team_note`، `due_date`، `status` (planned/in_progress/done) — و«متأخر» **مشتقّ من التاريخ لا حالة مخزَّنة** | `accountant`، `partner` (CASCADE، اختياري — الحقل الحيّ)، `client` (CASCADE، اختياري، مجمَّد)؛ **بلا `tenant`** |
-| `PracticeTask` | `title`، `due_at`، `kind` (appointment/deadline)، `status` (open/done) | `accountant`، `partner` (SET_NULL، اختياري — الحقل الحيّ)، `client` (SET_NULL، اختياري، مجمَّد)؛ **بلا `tenant`** |
-| `PracticeDocument` | `name`، `url`، `uploaded_at` | `accountant`، `partner` (CASCADE، اختياري — الحقل الحيّ)، `client` (CASCADE، اختياري، مجمَّد)، `program` (اختياري)؛ **بلا `tenant`** |
-| `PracticeSettings` | `default_program_due_days` (15)، `service_types` (JSON — أربعة أنواع عربية افتراضاً) | `profile` OneToOne → `AccountantProfile`؛ الصفّ كسول وغيابه = الافتراضات كاملةً |
+- `AccountantProfile` — الملف المهني؛ `user` OneToOne، `professional_type`، `tax_registration_number` (فريد)، `verification_status` (unverified/pending_review/verified/rejected/barred)، `email_verified_at`، `barred_until`؛ جدول `acct_portal_profiles`.
+- `AccountantEngagement` — الارتباط؛ `accountant` (PROTECT) + `tenant` (CASCADE)، `status` (pending/active/suspended/revoked/declined/expired)، `initiated_by`، `invitation_token_hash` (SHA-256)، `invitation_expires_at`، `invitation_used_at`، `approved_scope_snapshot` (JSON)؛ `UniqueConstraint(accountant, tenant)`.
+- `PortalSettings` — إعدادات الشركة؛ `tenant` OneToOne؛ `require_reauth_for_sensitive`، `reauth_window_minutes`، `allow_grant_cost_view`، `invitation_expiry_days`، `max_active_engagements`، `lock_blocks_posting`، `default_grant_profile`، `filing_due_days`، `allow_accountant_reopen`، `export_formats`.
+- `TaxPeriodReview` — مراجعة فترة ضريبية؛ `tenant`، `vat_statement` OneToOne → `sales.VatStatement`، `period_from/to`، `status` (in_review/needs_company_action/ready/approved/submitted/locked)، `submission_reference`، `locked_at`، `reopen_count`؛ `UniqueConstraint(tenant, period_from, period_to)`. «OPEN» ليست حالة مخزَّنة بل غياب الصف.
+- `ReviewQuery` — طلب توضيح؛ `tenant`، `engagement`، `period_review` (SET_NULL)، `entity_type`/`entity_id`، `severity` (blocker/warning/info)، `status` (open/answered/resolved/withdrawn)، `title`، `body`، `answer_body`.
+تبقى `default_service_types` في `accountant_portal/models.py` لأن الهجرة `0003` المطبَّقة تستوردها.
 
 ## دوال الـservices العامة
+**`accountant_portal/services.py`**
+- `EngagementConflict` — استثناء الأخطاء الموحَّد (`code`, `detail`, `status_code=409`) تحوّله الـviews إلى `{"code","detail"}` عبر `_conflict_response`.
+- `get_portal_settings` — إعدادات الشركة (get_or_create؛ الغياب = الافتراضات).
+- `require_reauth` — يطلب إعادة كلمة المرور للفعل الحسّاس ضمن نافذة مخبّأة (`reauth_required` 403).
+- `internal_membership` — عضوية المحاسب الداخلية غير `legal_accountant` أو None.
+- `default_engagement_scope` — النطاق الافتراضي المنقّى من المحرّم وفق حزمة المنح.
+- `validate_scope` — يرفض المحرّم والمجهول و`inventory.cost.view` إن مُنع.
+- `sanitize_log_value` — يزيل CR/LF ويقصّ قبل أي كتابة في السجل.
+- `request_company_engagement` — طلب المحاسب (pending) مع التدقيق والسجل.
+- `create_company_invitation` — دعوة الشركة → `(engagement, token)`؛ الرمز الخام للبريد والمخزَّن مجزّأً.
+- `accept_company_invitation` — قبول الدعوة تحت `select_for_update`.
+- `approve_accountant_request` — موافقة الشركة وتفعيل (بلا نطاق = الافتراضي المهني).
+- `suspend_engagement` / `resume_engagement` / `revoke_engagement` / `decline_engagement` — دورة حياة الارتباط؛ التعليق/الإلغاء يسحب عضوية `legal_accountant`، والاستئناف يعيد من اللقطة المحفوظة.
+- `set_engagement_scope` — تعديل نطاق ارتباط نشط وتحديث العضوية واللقطة.
+- `active_engagement` — الارتباط النشط للمستخدم في الشركة أو None.
+- `create_review_query` — طلب توضيح (يلزمه ارتباط نشط، وربط الكيان يتحقق من ملكيته للشركة).
+- `answer_review_query` / `close_review_query` — الرد والإغلاق (resolved/withdrawn) مع تحديث حالة الفترة.
+- `refresh_period_status` — الحالة تُشتق من الموانع القائمة؛ المعتمدة وما بعدها لا تتحرك تلقائياً.
+- `build_review_package` — صفوف حزمة المراجعة (استعلام واحد).
+- `record_package_export` — تدقيق وسجل تصدير الحزمة.
+- `prepare_tax_period` — يفتح مراجعة فترة ويولّد كشف ض.ق.م؛ التكرار/التقاطع 409.
+- `period_readiness` — يشغّل `run_readiness_checks` ويُعيد `Finding` مرتّبة.
+- `approve_tax_period` — لا اعتماد مع موانع مفتوحة (re-auth).
+- `reopen_tax_period` — بسبب إلزامي؛ المقدَّمة/المقفلة لا رجعة فيها.
+- `submit_tax_period` — تسجيل مرجع التقديم ثم القفل فوراً (re-auth).
+- `client_invoice_rows` / `client_expense_rows` — فواتير الزبون (بيع/شراء) ومصاريفه من الأستاذ.
+- `client_financial_summary` — الربح والضريبة والميزانية؛ الضريبة من `vat_period_totals` وحدها.
+- `client_statements` — قائمة الدخل للفترة والميزانية التراكمية.
+- `client_monthly_trend` — إيراد/مصروف/ربح لآخر أشهر.
+- `portal_settings_payload` / `update_portal_settings` — قراءة/تعديل إعدادات البوابة مع التدقيق (الحارس `admin.settings.manage` في الـview).
 
-```python
-def get_portal_settings(tenant)   # إعدادات الشركة (get_or_create) — الغياب = الافتراضات
-def require_reauth(*, request, tenant, user)  # إعادة كلمة المرور للفعل الحسّاس ضمن نافذة مخبّأة
-def internal_membership(accountant, tenant)   # عضوية داخلية غير legal_accountant أو None
-def default_engagement_scope(tenant, profile=None)  # نطاق الحزمة الافتراضية منقّىً من المحرّم
-def validate_scope(tenant, scope)  # يرفض المحرّم والمجهول و inventory.cost.view إن مُنع
-def sanitize_log_value(value, limit=200)  # يزيل CR/LF قبل أي كتابة في السجل
-def request_company_engagement(*, accountant, tenant, note="")   # طلب المحاسب (pending)
-def create_company_invitation(*, tenant, manager, accountant, scope, note="")  # → (engagement, token)
-def accept_company_invitation(*, accountant, token)   # قبول الدعوة تحت select_for_update
-def approve_accountant_request(*, engagement, manager, scope=None)  # موافقة الشركة وتفعيل
-def suspend_engagement(*, engagement, actor, reason="")   # تعليق + سحب العضوية
-def resume_engagement(*, engagement, actor)               # استئناف من اللقطة المحفوظة
-def revoke_engagement(*, engagement, actor, reason="")    # إلغاء نهائي
-def decline_engagement(*, engagement, actor, reason="")   # رفض طلب معلّق
-def set_engagement_scope(*, engagement, actor, scope)     # تعديل نطاق ارتباط نشط
-def active_engagement(*, user, tenant)                    # الارتباط النشط أو None
-def create_review_query(*, tenant, user, data)   # طلب توضيح — يلزمه ارتباط نشط
-def answer_review_query(*, query, user, body)
-def close_review_query(*, query, user, outcome)  # resolved | withdrawn
-def refresh_period_status(period)   # الحالة تُشتق من الموانع القائمة
-def build_review_package(*, tenant, period_from, period_to)
-def record_package_export(*, tenant, user, period_from, period_to, export_format, row_count)
-def prepare_tax_period(*, tenant, user, period_from, period_to)  # مراجعة + كشف ض.ق.م
-def period_readiness(period)   # يشغّل readiness.run_readiness_checks
-def approve_tax_period(*, period, user, request)   # لا اعتماد مع موانع مفتوحة
-def reopen_tax_period(*, period, user, reason)     # بسبب إلزامي، والمقفلة لا رجعة فيها
-def submit_tax_period(*, period, user, request, reference, submitted_on=None)  # تسجيل ثم قفل
-def client_invoice_rows(*, tenant, kind, date_from, date_to)
-def client_expense_rows(*, tenant, date_from, date_to)
-def client_financial_summary(*, tenant, date_from, date_to)
-def client_statements(*, tenant, date_from, date_to)  # دخل للفترة + ميزانية تراكمية
-def client_monthly_trend(*, tenant, months=6, today=None)
-def practice_overview(*, accountant, today=None)   # لوحة المكتب لكل الزبائن
-def portal_settings_payload(config)
-def update_portal_settings(*, tenant, actor, data)  # لمدير الشركة وحده، مدقَّق
-# EngagementConflict(code, detail, status_code=409) — استثناء الأخطاء الموحَّد، تحوّله الـviews
-# إلى {"code","detail"} بحالته عبر `_conflict_response` في views.py.
-```
-
-**وطبقةُ المكتب القديمة أُزيلت في `#291`** — كانت كلُّها مناطقة بـ`accountant=` لا `tenant=`، وهذه توقيعاتُها للتاريخ:
-
-```python
-# التوقيعات فقط — منسوخة حرفياً من accountant_portal/practice.py
-def get_practice_settings(accountant)    # get_or_create كسول — الغياب = الافتراضات
-def update_practice_settings(*, accountant, data)
-def office_tenant_id(accountant)   # شركة مكتب هذا المحاسب أو None — لم يُرحَّل بعد (ISSUE #55)
-def list_office_partners(*, accountant, search=None, status=None)   # ISSUE #86 — أطراف مُرحَّلة + PracticeClient لم يُرحَّل بعد (سقوط قراءة)
-def get_office_partner(*, accountant, partner_id)   # صارمة: Partner فقط، معرّفٌ موجبٌ فقط — تُستعمل في كل كتابة
-def get_office_client_view(*, accountant, client_id)   # عرضٌ للقراءة وحدها — يفهم المعرّف السالب (زبونٌ لم يُرحَّل)
-def create_office_partner(*, accountant, data)     # trade_name إلزامي؛ 409 بلا شركة مكتب؛ يعيد حمولة جاهزة
-def update_office_partner(*, accountant, partner_id, data)   # صارمة كـget_office_partner
-def link_office_partner(*, accountant, partner_id, data)   # engagement_id/managed_tenant_id وحدهما — فعلٌ حسّاس مستقلّ
-def archive_office_partner(*, accountant, partner_id)   # PracticeClientArchive — حالة طبقة المكتب لا الطرف
-def restore_office_partner(*, accountant, partner_id)
-def list_practice_programs(*, accountant, partner_id=None, status=None)
-def create_practice_program(*, accountant, data, today=None)   # نوع الخدمة من PracticeSettings
-def update_practice_program(*, accountant, program_id, data)
-def delete_practice_program(*, accountant, program_id)
-def list_practice_tasks(*, accountant, partner_id=None, status=None)
-def create_practice_task(*, accountant, data)
-def update_practice_task(*, accountant, task_id, data)
-def delete_practice_task(*, accountant, task_id)
-def list_practice_documents(*, accountant, partner_id=None, program_id=None)
-def create_practice_document(*, accountant, data)
-def delete_practice_document(*, accountant, document_id)
-def practice_deadlines(*, accountant, today=None)   # برامج المكتب ومواعيده + مواعيد إقرارات الشركات المرتبطة
-def practice_dashboard(*, accountant, today=None)   # ISSUE #58 — لوحة المكتب لصاحب المكتب: عملاء + استحقاقات + أتعاب غير محصّلة، بعدد استعلامات ثابت
-def staff_practice_dashboard(*, staff, today=None)  # ISSUE #58 (القرار 7) — لوحة موظفٍ بلا ملف محاسب: عملاؤه المُسنَدون فقط عبر عضويته على دفترهم المُدار؛ استحقاقات وأتعاب فارغتان دوماً
-```
+**`accountant_portal/readiness.py`**
+- `run_readiness_checks` — فحوص جاهزية مشتقّة للفترة الضريبية (≤6 استعلامات).
+- `has_blockers` — هل توجد نتائج `blocker`.
 
 ## أهم الـAPI endpoints
-
-مركّبة تحت `api/accountant/` (`core/urls.py`).
-
-| Method | المسار | الـview |
-|---|---|---|
-| POST | `/api/accountant/verify-email/` · `resend-verification/` | `VerifyEmailView` · `ResendVerificationView` (`accountant_verify`) |
-| GET/PATCH | `/api/accountant/me/` | `AccountantMeView` |
-| GET | `/api/accountant/workspace/companies/` | `WorkspaceCompaniesView` |
-| GET | `/api/accountant/companies/lookup/?q=` | `CompanyLookupView` (`accountant_company_lookup`) |
-| POST | `/api/accountant/engagements/request/` · `accept-invite/` | `RequestEngagementView` (`accountant_engagement_request`) · `AcceptInvitationView` |
-| POST | `/api/accountant/engagements/{id}/withdraw/` · `resign/` | `WithdrawEngagementView` · `ResignEngagementView` |
-| POST | `/api/accountant/company/engagements/invite/` | `CompanyInviteView` (`accountant_invite`) |
-| POST | `/api/accountant/company/engagements/{id}/approve\|decline\|suspend\|resume\|revoke/` | `CompanyEngagementActionView` |
-| PATCH | `/api/accountant/company/engagements/{id}/scope/` | `CompanyScopeView` |
-| GET/PATCH | `/api/accountant/company/settings/` | `CompanyPortalSettingsView` |
-| GET | `/api/accountant/practice/overview/` | `PracticeOverviewView` |
-| GET/POST | `/api/accountant/practice/clients/` · GET/PATCH/DELETE `clients/{id}/` · POST `clients/{id}/restore/` · PATCH `clients/{id}/link/` | `practice_views.PracticeClient*` — ISSUE #86: الزبون `partners.Partner` داخل شركة المكتب؛ الحذف **أرشفة** (`PracticeClientArchive`) لا إزالة؛ `link/` وحدها تعدّل `engagement_id`/`managed_tenant_id` (فعلٌ حسّاس)؛ `GET clients/{id}/` يفهم معرّفاً سالباً (زبونٌ لم يُرحَّل بعد، قراءةٌ فقط)؛ المسار `<str:client_id>` لا `<int:>` لأجل ذلك |
-| GET/POST | `practice/programs/` · PATCH/DELETE `programs/{id}/` | `practice_views.PracticeProgram*` |
-| GET/POST | `practice/tasks/` · PATCH/DELETE `tasks/{id}/` | `practice_views.PracticeTask*` |
-| GET | `practice/documents/` · POST `documents/upload/` (multipart) · DELETE `documents/{id}/` | `practice_views.PracticeDocument*` — الرفع عبر `core.media_views.upload_media_file` المشتركة وبحصّة `media_upload` نفسها |
-| GET/PATCH | `practice/settings/` | `practice_views.PracticeSettingsView` |
-| GET | `practice/deadlines/` | `practice_views.PracticeDeadlinesView` — برامج المكتب ومواعيده **ومواعيد إقرارات الشركات المرتبطة** في قائمة واحدة |
-| GET | `practice/dashboard/` | `practice_views.PracticeDashboardView` (ISSUE #58) — **البوابة الوحيدة المخفَّفة** في سطح المكتب: صاحب ملفٍ مهني يرى `practice_dashboard` (عملاؤه، `practice_deadlines`، والأتعاب غير المحصّلة من دفتره هو وحده)؛ مستخدمٌ بلا `AccountantProfile` (موظف مكتب، القرار 7) يرى `staff_practice_dashboard` — عملاء الدفاتر المُدارة التي هو عضوٌ فيها (`UserCompanyMembership` على `PracticeClient.managed_tenant`، لا حقل إسنادٍ ثالث) فقط، فارغة إن لم يُسنَد له شيء — 200 لا 404. كل مسار آخر في `practice_views.py` يبقى خلف `PracticeView` (يتطلّب ملفاً مهنياً) بلا تخفيف. **ISSUE #87**: نفس النقطة صارت أيضاً مصدر شاشة بداية شركة `accounting_firm` نفسها (`frontend_v2/components/office/OfficeHomeDashboard.tsx`) — لا فرقٌ عن استهلاك `OfficeDashboardPage` على `/office` سوى غياب أزرار التنقّل بين الشركات |
-| GET | `/api/accountant/client/documents\|statements\|trend\|summary/` | `ClientDocumentsView` … — `summary`/`trend` (`ClientSummaryView`/`ClientTrendView`) صارتا أيضاً مصدر شاشة بداية دفتر العميل (ISSUE #87، `frontend_v2/components/office/ClientBookFinancialPosition.tsx`) بجانب استهلاكهما القائم في `OfficeClientFilePage`؛ تحت `guard_module_surface` فتردّان 404 بلا ترخيص `accountant_portal` — `client_book` يُرخَّص له تلقائياً عند `create_company` (ISSUE #87 مراجعة، `docs/modules/tenants.md`)، ودفترٌ قائم قبلها يبقى بلا ترخيص حتى يُفعَّل يدوياً من لوحة المنصة |
-| POST/GET | `/api/accountant/tax/periods/prepare/` · `{id}/approve\|reopen\|mark-submitted/` · `{id}/readiness/` | `TaxPeriodPrepareView` · `TaxPeriodActionView` · `TaxPeriodReadinessView` |
-| GET/POST | `/api/accountant/review/queries/` (+ `{id}/answer\|resolve\|withdraw/`) | `ReviewQueryListCreateView` · `ReviewQueryActionView` — أول مستهلكٍ في `frontend_v2/` صار زرّ «ناقِش» في `components/accounting/DocumentCodingPage.tsx` (ISSUE #85، `accountantApi.createReviewQuery`)؛ `entity_type="other"` لأن السندين `expense_voucher`/`revenue_voucher` غير مسجَّلين في `REVIEW_ENTITY_MODELS` بعد — يلزمه ارتباطٌ نشط (`active_engagement`) كسائر هذا المسار |
-| POST/GET | `/api/accountant/review/export/` · `/api/accountant/activity/` | `ReviewPackageExportView` · `AccountantActivityView` |
-
-**حصص الطلبات** (`core/settings.py` (`DEFAULT_THROTTLE_RATES`)): `accountant_verify`
-10/hour · `accountant_invite` 20/hour · `accountant_engagement_request` 10/hour (عبر
-`views.py` (`SuccessOnlyScopedThrottle`) — تُحسب على النجاح وحده) ·
-`accountant_company_lookup` 60/hour (حصة مستقلة عمداً، `views.py` (`CompanyLookupView`)).
+الجرد الكامل المولَّد في `docs/API_INDEX.md`؛ كلها تحت `/api/accountant/` (`accountant_portal/urls.py`). غير البديهي:
+- كل المسارات ترث `PortalAPIView`: `guard_module_surface` يردّ 404 للشركة غير المرخّصة؛ مسارات الشركة ترث `TenantScopedView.tenant_for` (وحدة + اشتراك + صلاحية)، وسطح الشركة (`CompanyContextView`) يشترط `admin.members.manage`.
+- `verify-email/` و`resend-verification/` بلا مصادقة بحصة `accountant_verify` 10/hour؛ `resend-verification/` يردّ 202 دائماً؛ الرمز أحاديّ الاستعمال؛ `/api/accountant/signup/` محذوف (ISSUE #60).
+- `me/` يرفض 403 `email_unverified` إذا كان `ACCOUNTANT_REQUIRE_EMAIL_VERIFICATION` مفعّلاً والبريد غير محقق؛ `PATCH me/` يقبل الحقول القابلة للتعديل ويرفض تكرار `tax_registration_number` 400.
+- `companies/lookup/?q=` مطابقة تامة للاسم فقط (لا معرّف ولا قائمة)، أقل من 3 أحرف 400، وغير الموجودة/غير المرخّصة 404 نفسها، بحصة مستقلة `accountant_company_lookup` 60/hour.
+- `engagements/request/` بحصة `accountant_engagement_request` 10/hour عبر `SuccessOnlyScopedThrottle` (تُحسب على النجاح وحده)؛ `accept-invite/` يستهلك الدعوة تحت `select_for_update`؛ `withdraw/` لـ`pending` و`resign/` لـ`active` وكلاهما يمرّ بـ`revoke_engagement`.
+- `company/engagements/invite/` بحصة `accountant_invite` 20/hour ويرسل الرمز خاماً بالبريد ويخزّن مجزّأً؛ `company/engagements/{id}/scope/` يلزمه re-auth؛ `scope-catalog/` يعيد الصلاحيات والافتراضي والحزم الثلاث.
+- `company/settings/` لمدير الشركة وحده (`admin.settings.manage`) مع حارس الاشتراك؛ المحاسب لا يملك المفتاح.
+- `client/documents/` يختار الصلاحية بحسب `kind` (`sales.invoice.view` / `purchase.invoice.view` / `accounting.journal.view`)؛ `client/statements|trend|summary/` تشترط `accounting.report.view`؛ النوافذ غير الصالحة 400، و`months` محصورة 3..24؛ الضريبة في `summary` من `vat_period_totals` وحدها.
+- `review/queries/` يتطلب `review.query.create` أو `review.query.respond`، والإنشاء يتطلب ارتباطاً نشطاً؛ `entity_type="other"` مستعمل من زر «ناقِش» لأن `expense_voucher`/`revenue_voucher` غير مسجَّلين في `REVIEW_ENTITY_MODELS`؛ `review/export/` يقبل الصيغ المسموحة في `PortalSettings.export_formats` (csv ملف، وغير csv صفوف تطبعها الواجهة) ويسجّل `PKG_EXPORTED`.
+- `tax/periods/...` تعمل على أي دفتر يصل إليه المستخدم بـ`X-Tenant-Id` (لا تفترض دفتر مكتب)؛ `tax/clearance/` يعيد 501 دائماً (المقاصة يدوية بلا ربط حكومي).
+- `activity/`: المحاسب يرى عملياته وحدها، والمدير (`admin.activity.view`) يرى عمليات محاسبي الشركة.
 
 ## كيف يُمنَح المحاسب وصولاً لشركة
-
-1. **ملف مهني** شرط دائم؛ تحقق البريد اختياري خلف `ACCOUNTANT_REQUIRE_EMAIL_VERIFICATION` (افتراضه false — `core/settings.py`، و`services.py` (`_require_verified_profile`)).
-2. **ارتباط** بطلب المحاسب أو بدعوة الشركة (الرمز يُخزَّن مجزّأً SHA-256 فقط، `services.py`).
-3. **التفعيل** حصراً بـ`services.py` (`_activate_locked`): ترخيص الوحدة، الحالة `pending`، الدعوة غير منتهية، المحاسب غير ممنوع، حدّ الارتباطات النشطة، ثم النطاق والتدقيق.
-4. **العضوية**: `services.py` (`_replace_membership_scope`) ينشئ `UserCompanyMembership` بدور `legal_accountant` + `MemberPermission` لكل مفتاح مرئي غير محرّم؛ ومن له عضوية داخلية في الشركة نفسها لا يُمَسّ دورها ولا تخصيصاتها (`services.py` (`internal_membership`)).
-5. **الفحص عند كل طلب**: `core/tenant_utils.py` (`EngagementInactive`) يُرفع لعضو `legal_accountant` بلا ارتباط نشط أو بلا ترخيص وحدة — هذا مصدر الحقيقة لا اللقطة.
-6. **السحب**: التعليق/الإلغاء يحذف عضوية `legal_accountant` وحدها (`services.py` (`suspend_engagement`)).
+1. **ملف مهني** للمحاسب (القاعدة 21).
+2. **ارتباط** بطلب المحاسب أو دعوة الشركة (رمزها: القاعدة 7).
+3. **التفعيل** بـ`_activate_locked` (القاعدة 22).
+4. **العضوية** والصلاحيات من النطاق (القاعدة 23).
+5. **الفحص عند كل طلب** (القاعدة 24).
+6. **السحب** بالتعليق أو الإلغاء (القاعدة 25).
 
 ## الاعتماديات
-
-**يعتمد على:** `core` — `permission_keys`/`require_perm`/`user_tenant_role` (`services.py`، `views.py`)، `guard_module_surface`/`require_module`/`module_enabled` (`views.py`)، `log_activity` (`services.py`)، `core.hooks.register_tax_period_guard` (`guards.py`) · `tenants` — نماذج `MemberPermission`/`UserCompanyMembership` مباشرةً (`services.py`) · `accounting` — `AccountingAuditLog` (`audit.py`)، `JournalLine` قراءةً، و`vat_period_totals` (issue #79: مصدر أرقام الضريبة الوحيد في `client_financial_summary`، `services.py`) · `sales` — `build_vat_statement` (`services.py`) و`SalesInvoice` قراءةً (`services.py`) و`SalesInvoice` قراءةً في `practice.py` (`_unpaid_fee_invoices`، ISSUE #58) · `partners` — **models** فقط (`Partner`، `CustomerNote` — ISSUE #86، `practice.py`): زبون المكتب صار طرفاً، فقراءته وكتابته تمرّان بنموذج `Partner` مباشرةً؛ لا استيراد لـ`partners.serializers`/`views` (محرَّمةٌ عبر `.importlinter`).
-طبقة المكتب لا تعتمد على `accounting` ولا `inventory` إطلاقاً — `practice.py` لا يستورد منهما شيئاً؛ اعتمادها الوحيد خارج `core`/`tenants` هو `partners.models` (زبونها، ISSUE #86) و`sales.models.SalesInvoice` (الأتعاب غير المحصّلة، ISSUE #58).
-
-**يعتمد عليه:** `core/tenant_utils.py` (فحص الارتباط النشط)، `core/permissions.py` و`core/access.py` و`core/permissions_api.py` (تنقية الصلاحيات المحرّمة)، `core/platform_admin_api.py`، و`hr/views.py` + `hr/payroll_api.py` + `hr/auth_api.py`.
+**يعتمد على:** `core` — `permission_keys`/`log_activity` (`accountant_portal/services.py`)، `require_perm`/`user_tenant_role`/`user_has_perm`/`permission_catalog`/`guard_module_surface`/`require_module` (`accountant_portal/views.py`)، `module_enabled`/`register_tax_period_guard` (`accountant_portal/guards.py`)، `require_active_subscription` (`core/permissions.py`)، `get_tenant` (`core/tenant_utils.py`)، `ActivityLog`/`TenantModule` (`core/models.py`)؛ `tenants` — نماذج `MemberPermission`/`UserCompanyMembership`/`Tenant` مباشرةً (`accountant_portal/services.py`، `accountant_portal/models.py`)؛ `accounting` — `AccountingAuditLog` (`accountant_portal/audit.py`)، و`JournalLine` قراءةً، و`vat_period_totals` (issue #79: مصدر أرقام الضريبة الوحيد في `client_financial_summary`، `accountant_portal/services.py`)، و`Account`/`JournalLine` قراءةً في `accountant_portal/readiness.py`؛ `sales` — `build_vat_statement` (`sales/services/supplier_vat.py`) و`SalesInvoice` قراءةً (`accountant_portal/services.py`، `accountant_portal/readiness.py`)، و`VatStatement` OneToOne في `accountant_portal/models.py`؛ `partners` — `Partner` عبر `accountant_portal/services.py` (`REVIEW_ENTITY_MODELS`).
+**يعتمد عليه:** `core/tenant_utils.py` (فحص الارتباط النشط)، `core/permissions.py` و`core/access.py` و`core/permissions_api.py` (تنقية الصلاحيات المحرّمة)، `core/platform_admin_api.py`، و`hr/views.py` + `hr/payroll_api.py` + `hr/auth_api.py` + `hr/suite.py`.
 
 ## قواعد لا يجوز كسرها
+تفصيل كل قاعدةٍ ونصّها الكامل في `docs/history/modules/accountant_portal.md` تحت الرقم نفسه.
 
-- **العزل بين الشركات هو المخاطرة الأولى هنا**: المحاسب الواحد يحمل عضويات في عدة شركات، فأي مسار يقرأ بيانات دون `get_tenant` + `require_module` + `require_perm` (`views.py` (`TenantScopedView`)) هو تسريب بين شركات. كل استعلام في `services.py` يبدأ بـ`tenant=` — لا استثناء، ولا فلترة بمعرّف قادم من العميل وحده.
-- **ربط كيان بطلب توضيح يُتحقق من ملكيته للشركة** (`services.py` (`create_review_query`)) وبنفس رسالة «غير موجود» لمنع التعداد (T2/IDOR).
-- **البحث عن شركة بالمطابقة التامة فقط ولا يعيد قائمة** (`views.py` (`CompanyLookupView`)) — منعاً لتعداد شركات المنصة (T8).
-- **الصلاحيات المحرّمة** (`permissions.py` (`LEGAL_ACCOUNTANT_FORBIDDEN`)، منها `hr.*` و`admin.*` و`import.*`) لا تُمنح بأي طريق: `validate_scope` (`services.py`)، `default_engagement_scope` (`services.py`)، `_replace_membership_scope` (`services.py`)، وتصفية `core/access.py`.
-- **`/api/inventory/` و`/api/hr/` و`/api/logistics/` محجوبة** عن المحاسب (`permissions.py` (`_RESTRICTED_ROUTE_PREFIXES`))، وكل كتابة له خارج `/api/accountant/` مرفوضة (`core/permissions.py`).
-- **حارس انتهاء الاشتراك يُستدعى يدوياً هنا**: مسارات الوحدة تعلن `permission_classes = [IsAuthenticated]` فلا يمرّ بها `TenantRolePermission` — ومعه يغيب منعُ الكتابة على شركةٍ انتهى اشتراكها. تُستدعى `core/permissions.py` (`require_active_subscription`) في `views.py` (`TenantScopedView.tenant_for`) و(`CompanyPortalSettingsView._tenant`). أي مسار جديد يحلّ شركةً بنفسه دونهما يفتح الباب الخلفي من جديد.
-- **رمز الدعوة لا يُخزَّن خاماً** — sha256 فقط، ويُستهلك مرة واحدة تحت `select_for_update` (`services.py` (`accept_company_invitation`)).
-- **دفاتر الزبون قراءة فقط** — لا مسار كتابة على مستندات الشركة في هذه الوحدة (`views.py` — `ClientDocumentsView` وأخواتها). وطبقة المكتب **لا تنقض هذه القاعدة**: ما يكتبه المحاسب هناك بياناتُ مكتبه هو (زبائنه وبرامجه ومواعيده ومستنداته)، لا بيانات الشركة. `PracticeProgram`/`PracticeTask`/`PracticeDocument`/`PracticeSettings` بلا `tenant`؛ زبون المكتب وحده (`Partner`، ISSUE #86) يحمله عمداً — هو **داخل شركة المكتب نفسها**، لا شركة زبونٍ حقيقي.
-- **نطاق طبقة المكتب `accountant=` لا `tenant=`** — كل استعلام على `PracticeProgram`/`PracticeTask`/`PracticeDocument`/`PracticeSettings` في `practice.py` يبدأ به، وصفُّ مكتبٍ آخر يعود **404 «غير موجود»** لا 403 (`practice.py`): ردُّ «ممنوع» يُقرّ بوجود ما يخفيه. ومسارات المكتب هوياتية فلا تحتاج `X-Tenant-Id`. **الزبون وحده استثناء (ISSUE #86)**: `Partner` يحمل `tenant=` (شركة المكتب)، والعزل عنده `tenant=office_tenant_id(accountant)` بدل `accountant=` مباشرةً — نفس فلسفة «غير موجود» لا «ممنوع»، ونفس غياب `X-Tenant-Id` من الطلب (الخادم يحسم شركة المكتب من هوية المحاسب لا من ترويسة العميل).
-- **القراءة الانتقالية تسقط، والكتابة لا** (مراجعة 2 من ISSUE #86): زبونٌ لم يُرحَّل بعد (`_unmigrated_practice_clients`) يظهر في `list_office_partners`/`get_office_client_view` بمعرّفٍ **سالبٍ**، فكل مسار كتابة (`get_office_partner`، `update_office_partner`، `link_office_partner`، إنشاء برنامج/موعد/مستند بـ`partner_id`) يرفضه 404 بأمان — معرّف Partner لا يكون سالباً أبداً. لا سطرٌ يكتب على `PracticeClient` من أي دالةٍ في هذا المسار. المسارات `<str:client_id>` لا `<int:>` في `urls.py` لهذا السبب وحده.
-- **`settings.ACCOUNTANT_PRACTICE_ENABLED` مُطفأً يجعل كل مسار مكتب 404** — الحارس في `initial` واحدة قبل المصادقة وقبل وجود `AccountantProfile` (`practice_views.py`).
-- **البوابة الهوياتية (`AccountantProfile` إلزامي) مُخفَّفة على `practice/dashboard/` وحده** (ISSUE #58، القرار 7): `PracticeDashboardView` لا يرث `PracticeView`، بل يعيد تطبيق فحص العَلَم وحده ثم يفرّق داخل `get()` — موظفٌ بلا ملف مهني يرى `staff_practice_dashboard` (`practice.py`) بدل 404. الإسناد بعضوية `UserCompanyMembership` على `PracticeClient.managed_tenant` نفسه — **لا حقل تعيين ثالث** — وزبونٌ بلا دفتر مُدار لا سبيل لإسناده هكذا فيبقى لصاحب المكتب وحده. أي مسار جديد تحت `practice_views.py` يجب أن يرث `PracticeView` كسائر السطح لا هذا الاستثناء.
-- **الفترة المقدَّمة مقفلة نهائياً**: `submit_tax_period` يضع `locked`، وإعادة الفتح ترفض `submitted`/`locked` (`services.py` (`reopen_tax_period`))، وحارس `guards.py` (`tax_period_lock_guard`) يمنع أي ترحيل بتاريخ داخلها ما لم تُطفئ الشركة `lock_blocks_posting`.
-- **لا اعتماد مع موانع مفتوحة** (`services.py` (`approve_tax_period`))، ولا تقديم قبل الاعتماد (`services.py` (`submit_tax_period`))، وسبب إعادة الفتح إلزامي (`services.py` (`reopen_tax_period`)).
-- **الأفعال الحسّاسة تلزمها إعادة كلمة المرور**: الاعتماد والتقديم وتعديل النطاق (`services.py` (`require_reauth`)، `views.py`)، ولا تُسجَّل كلمة المرور ولا طولها (`services.py`).
-- **كل فعل حسّاس يكتب صفّ تدقيق بكود من `AUDIT_ACTION_CODES`** والمجهول يرفع `ValueError` (`audit.py` (`AUDIT_ACTION_CODES`))؛ وكل قيمة مستخدم تدخل السجل تُنقّى من CR/LF (`services.py` (`sanitize_log_value`)).
-- **إعدادات البوابة لمدير الشركة وحده** (`admin.settings.manage`، `views.py`) — والمحاسب لا يملك هذا المفتاح أبداً لأنه محرّم عليه.
-- **الشركة غير المرخّصة لا ترى المسار** — `guard_module_surface` في `views.py` (`PortalAPIView`).
+1. **العزل بين الشركات هو المخاطرة الأولى هنا**: المحاسب الواحد يحمل عضويات في عدة شركات، فأي مسار يقرأ بيانات دون `get_tenant` + `require_module` + `require_perm` (`accountant_portal/views.py` (`TenantScopedView`)) هو تسريب بين شركات؛ وكل استعلام في `accountant_portal/services.py` يبدأ بـ`tenant=` — لا استثناء، ولا فلترة بمعرّف قادم من العميل وحده.
+2. **ربط كيان بطلب توضيح يُتحقق من ملكيته للشركة** (`accountant_portal/services.py` (`create_review_query`)) وبنفس رسالة «غير موجود» لمنع التعداد (T2/IDOR).
+3. **البحث عن شركة بالمطابقة التامة فقط ولا يعيد قائمة** (`accountant_portal/views.py` (`CompanyLookupView`)) — منعاً لتعداد شركات المنصة (T8).
+4. **الصلاحيات المحرّمة** (`accountant_portal/permissions.py` (`LEGAL_ACCOUNTANT_FORBIDDEN`)، منها `hr.*` و`import.*` و`admin.members.manage` و`admin.permissions.manage` و`admin.settings.manage`) لا تُمنح للمحاسب بأي طريق: يرفضها `accountant_portal/services.py` (`validate_scope`)، وينقّيها `default_engagement_scope` و`_replace_membership_scope` في الملف نفسه، وتصفّيها `core/access.py`.
+5. **`/api/inventory/` و`/api/hr/` و`/api/logistics/` محجوبة** عن المحاسب (`accountant_portal/permissions.py` (`_RESTRICTED_ROUTE_PREFIXES`)) — عدا `/api/hr/auth/` — وكل كتابة له خارج `/api/accountant/` مرفوضة، عدا إنشاء شركةٍ على `/api/tenants/companies` (`core/permissions.py` (`TenantRolePermission`)).
+6. **حارس انتهاء الاشتراك يُستدعى يدوياً هنا**: مسارات الوحدة تعلن `permission_classes = [IsAuthenticated]` فلا يمرّ بها `TenantRolePermission`، ومعه يغيب منع الكتابة على شركةٍ انتهى اشتراكها (القراءة تبقى مسموحة)؛ تُستدعى `require_active_subscription` في `accountant_portal/views.py` (`TenantScopedView`) عبر `tenant_for` وفي `CompanyPortalSettingsView` عبر `_tenant`، وأي مسار جديد يحلّ شركةً بنفسه دونهما يفتح الباب الخلفي من جديد.
+7. **رمز الدعوة لا يُخزَّن خاماً** — SHA-256 فقط، ويُستهلك مرة واحدة تحت `select_for_update` (`accountant_portal/services.py` (`accept_company_invitation`)).
+8. **دفاتر الزبون قراءة فقط** — لا مسار كتابة على مستندات الشركة في هذه الوحدة (`accountant_portal/views.py` (`ClientDocumentsView`) وأخواتها)؛ وطبقة المكتب التي كانت تكتب بيانات مكتبها أُزيلت في `#291`.
+9. **طبقة المكتب أُزيلت في `#291` ولا تعود**: لا نماذج `Practice*` ولا مسارات `practice/*` ولا العلَم `ACCOUNTANT_PRACTICE_ENABLED` ولا أوامر ترحيل ولا معرّفات سالبة؛ مكتب المحاسبة على موديول `accounting_office` (`accountant_portal/tests/test_legacy_office_removed.py` (`LegacyOfficeRemovedTest`)).
+10. سقطت مع القاعدة 9 (`#291`): القراءة الانتقالية من `PracticeClient`، والنموذج نفسه أُزيل.
+11. سقطت مع القاعدة 9 (`#291`): العَلَم `ACCOUNTANT_PRACTICE_ENABLED`.
+12. سقطت مع القاعدة 9 (`#291`): استثناء `practice/dashboard/`.
+13. **الفترة المقدَّمة مقفلة نهائياً**: `submit_tax_period` يضع `locked`، وإعادة الفتح ترفض `submitted`/`locked` (`reopen_tax_period`)؛ وحارس `tax_period_lock_guard` يمنع أي ترحيل بتاريخ داخلها، إلا إن أطفأت الشركة `lock_blocks_posting` أو كانت وحدة `accountant_portal` غير مرخّصة لها، فسحب الترخيص يرفع القفل (`accountant_portal/services.py` (`submit_tax_period`)؛ `accountant_portal/guards.py` (`tax_period_lock_guard`)).
+14. **لا اعتماد مع موانع مفتوحة** (`approve_tax_period`)، ولا تقديم قبل الاعتماد (`submit_tax_period`)، وسبب إعادة الفتح إلزامي (`reopen_tax_period`) — `accountant_portal/services.py`. وإعادة الفتح بمفتاح `tax.period.reopen` ومعه `admin.members.manage`، إلا إن فعّلت الشركة `allow_accountant_reopen`؛ وهذا الفحص في `accountant_portal/views.py` (`TaxPeriodActionView`) لا في الدالّة.
+15. **الأفعال الحسّاسة تلزمها إعادة كلمة المرور**: الاعتماد والتقديم وتعديل النطاق (`accountant_portal/services.py` (`require_reauth`))، ولا تُسجَّل كلمة المرور ولا طولها. الشرط يتبع `require_reauth_for_sensitive`، ولا تُطلب كلمة المرور ثانيةً ضمن `reauth_window_minutes`.
+16. **كل فعل حسّاس يكتب صفّ تدقيق بكود من `AUDIT_ACTION_CODES`** والمجهول يرفع `ValueError` (`accountant_portal/audit.py` (`AUDIT_ACTION_CODES`))؛ وكل قيمة مستخدم تدخل السجل تُنقّى من CR/LF (`accountant_portal/services.py` (`sanitize_log_value`)).
+17. **إعدادات البوابة لمدير الشركة وحده** (`admin.settings.manage`، `accountant_portal/views.py` (`CompanyPortalSettingsView`)) — والمحاسب لا يملك هذا المفتاح أبداً لأنه محرّم عليه (`accountant_portal/permissions.py` (`LEGAL_ACCOUNTANT_FORBIDDEN`)).
+18. **الشركة غير المرخّصة لا ترى المسار** — `guard_module_surface` في `accountant_portal/views.py` (`PortalAPIView`).
+19. **عضوية `legal_accountant` تُخلق من `AccountantEngagement` وحده وبنطاقه** (`accountant_portal/services.py` (`_replace_membership_scope`))؛ ومسارات أعضاء الشركة ترفض إسناد هذا الدور (`tenants/views.py` (`_assert_role_assignable`)).
+20. **مسارات الفترات الضريبية لا تفترض دفتر المكتب**: تعمل على أي دفتر يصل إليه المستخدم بـ`X-Tenant-Id`، لدفتر عميل مُدار أو مربوط أو شركة عادية (`core/tenant_utils.py` (`get_tenant`)). شاشاتها أُزيلت في `#291` وتُعاد لاحقاً، فالنقاط ودوالّها بلا مستهلك في الواجهة عمداً وليست كوداً ميّتاً.
+21. **ملف مهني شرط دائم؛ تحقق البريد اختياري خلف `ACCOUNTANT_REQUIRE_EMAIL_VERIFICATION`** (افتراضه false — `core/settings.py`، و`accountant_portal/services.py` (`_require_verified_profile`)).
+22. **التفعيل حصراً بـ`_activate_locked`**: ترخيص الوحدة، الحالة `pending`، الدعوة غير منتهية، المحاسب غير ممنوع، حدّ الارتباطات النشطة، ثم النطاق والتدقيق؛ والاستئناف عبر `resume_engagement` (`accountant_portal/services.py` (`_activate_locked`)).
+23. **العضوية**: `_replace_membership_scope` ينشئ `UserCompanyMembership` بدور `legal_accountant` + `MemberPermission` لكل مفتاح مرئي غير محرّم بقيمة `allowed` حسب النطاق؛ ومن له عضوية داخلية في الشركة نفسها لا يُمَسّ دورها ولا تخصيصاتها (`accountant_portal/services.py` (`_replace_membership_scope`، `internal_membership`)).
+24. **الفحص عند كل طلب**: يُرفع `EngagementInactive` لعضو `legal_accountant` بلا ارتباط نشط أو بلا ترخيص وحدة — هذا مصدر الحقيقة لا اللقطة (`core/tenant_utils.py` (`_validate_user_tenant_access`)؛ `accountant_portal/permissions.py` (`EngagementInactive`)).
+25. **السحب**: التعليق/الإلغاء يحذف عضوية `legal_accountant` وحدها (`accountant_portal/services.py` (`_drop_engagement_membership`)).
+26. **لا باب تسجيل خارجي منفصل**: `/api/accountant/signup/` محذوف في ISSUE #60 ولا يُعاد (`accountant_portal/urls.py`)؛ من يريد مكتب محاسبة يُنشئ شركةً بقالب `accounting_office` (`tenants/company_templates.py` (`COMPANY_TEMPLATES`)).
 
-## الاختبارات المهمة
-
-| الملف | ما يغطيه |
-|---|---|
-| `tests/test_m1_foundation.py` (408) | النماذج والقيود الفريدة، مصفوفة الوصول والدور، رفض المفاتيح المحرّمة عبر API، أكواد التدقيق |
-| `tests/test_m2_engagements.py` (656) | دورة حياة الارتباط كاملةً، النطاق الافتراضي والحزم الثلاث، حصة طلب الارتباط |
-| `tests/test_m2_identity.py` (224) | تحقق البريد (الرمز أحاديّ الاستعمال)، بوابة `me/` تحت `ACCOUNTANT_REQUIRE_EMAIL_VERIFICATION`، وISSUE #60 — `/api/accountant/signup/` يردّ 404 |
-| `tests/test_m3_workspace.py` (154) | لوحة شركات المحاسب: `accessible`، الفترة الأخيرة، عدّاد الموانع |
-| `tests/test_m4_review.py` (225) | طلبات التوضيح وأثرها على حالة الفترة، حزمة التصدير والتدقيق |
-| `tests/test_m5_periods.py` (505) | دورة الفترة الضريبية، فحوص الجاهزية، حارس القفل، تفاعل الفترة مع الطلبات |
-| `tests/test_m7_hardening.py` (188) | حجب الأسرار عن السجلات، حقن الأسطر، منع التعديل عبر مسار بديل، تدقيق كل فعل حسّاس |
-| `tests/test_office_client_files.py` (263) | ملف الزبون قراءةً فقط: فواتير، مصاريف، ملخص، بيانات مالية، لوحة المكتب |
-| `tests/test_practice_clients.py` | طبقة المكتب على مستوى الخدمات: زبون المكتب (`Partner`) عزلاً بـ`tenant=office_tenant_id`، 409 بلا شركة مكتب، رفض ربط ارتباط ليس للمحاسب، كسل `PracticeSettings`؛ `PracticeClientArchiveTest` (الأرشفة/الاسترجاع بلا مسّ الطرف)، `PracticeClientProfileFieldsTest` (جهة الاتصال والملاحظات رحلة ذهاب وعود)، `LegacyClientFallbackTest` (مراجعة 2: محاسبٌ غير مُرحَّل يرى زبائنه القدامى بمعرّفٍ سالب، الكتابة عليهم تُرفض، ولا كتابة على `PracticeClient` أبداً) |
-| `tests/test_practice_api.py` | الطبقة نفسها فوق HTTP: الدورة الكاملة لكل كيان (زبون=`Partner`، برامج/مواعيد/مستندات بـ`partner_id`)، أرشفة/استرجاع، جهة الاتصال عبر الشبكة، و**404** لمحاسبٍ على صفّ غيره في كل فعل، مسار `clients/{id}/link/` المنفصل، والرفع مموّهاً، والعَلَم مُطفأً ⇒ 404 على كل المسارات؛ `PracticeLegacyClientFallbackApiTest` (الزبون القديم يظهر بمعرّفٍ سالب فوق HTTP ويُفتح للقراءة وحدها، ولا يظهر لمكتبٍ آخر) |
-| `tests/test_migrate_practice_clients_to_partners.py` | ISSUE #86 — أمر النقل: زبونٌ عاديٌّ ومربوطٌ يُنقلان إلى `Partner` داخل شركة المكتب بعلامتَي `CustomerNote` (تاريخية + ملفّ تعريف حيّ)، البرامج/المواعيد/المستندات تُربط بالطرف الجديد بلا مسّ `client`، محاسبٌ بلا مكتب يُتخطّى لا يُكسَر، الحقول الأضيق تُقصّ لا تسقط، `--dry-run` لا يكتب، وإعادة التشغيل idempotent (تُكمل ربط صفوفٍ أضيفت لاحقاً)، وجهة الاتصال/الملاحظات تُقرأ حيّةً بعد النقل لا نصّاً تاريخياً وحده |
-| `tests/test_mysql_m2_concurrency.py` (72) · `test_mysql_audit.py` (41) | استهلاك الدعوة مرة واحدة تحت تزامن حقيقي، وثبات صفوف التدقيق (MySQL) |
-| `tests/test_demo_workspace.py` (134) · `test_platform_modules.py` (42) | فتح واجهة المحاسب وتبديل ترخيص الوحدة من لوحة المنصة (سوبر أدمن) |
-| `tests/test_client_book_tax_periods.py` | ISSUE #57 — تجهيز/جاهزية/قفل الفترة عبر `X-Tenant-Id` على دفتر عميل مُدار؛ القفل لا يمسّ دفتر المكتب ولا دفتر عميلٍ آخر |
-| `tests/test_practice_dashboard.py` | ISSUE #58 — لوحة المكتب: عدد الاستعلامات ثابتٌ من 3 إلى 60 عميلاً (`CaptureQueriesContext`)، عزل مكتبٍ عن آخر، الأتعاب من دفتر المكتب لا دفتر عميله المُدار؛ والقرار 7 — موظفٌ مُسنَد يرى عملاءه المُسنَدين فقط (لا 404، لا الكل)، وموظفٌ غير مُسنَد يرى صفراً، وموظف مكتبٍ آخر لا يرى شيئاً منه |
-| `tests/test_migrate_accountant_offices.py` | ISSUE #55 — أمر الترحيل عبر `call_command` وأثره فوق HTTP: مكتب `accounting_firm` يُنشأ لمحاسبٍ بلا مكتب ولا يُكرَّر لمن له مكتب فعلاً، زبونٌ يدويٌّ قديم يبقى بلا `engagement`/`managed_tenant`، ارتباطٌ نشط يصير زبون `engaged` (أو يُربط بزبونٍ يدويٍّ قائمٍ بنفس الاسم لا يُكرَّر)، ارتباطٌ غير نشط لا يصير زبوناً، وإعادة التشغيل idempotent |
+## الاختبارات
+تحت `accountant_portal/tests/` ما لم يُذكر غيره:
+- النماذج والصلاحيات والتدقيق: `test_m1_foundation.py`، `test_m7_hardening.py`.
+- الارتباطات والهوية ولوحة الشركات: `test_m2_engagements.py`، `test_m2_identity.py`، `test_m3_workspace.py`.
+- المراجعة والفترة الضريبية والجاهزية والقفل: `test_m4_review.py`، `test_m5_periods.py`، `test_client_book_tax_periods.py`.
+- ملف الزبون قراءةً فقط: `test_office_client_files.py`.
+- إزالة طبقة المكتب (`#291`): `test_legacy_office_removed.py`.
+- التكامل والمنصة وMySQL: `test_demo_workspace.py`، `test_platform_modules.py`، `test_mysql_m2_concurrency.py`، `test_mysql_audit.py`.
