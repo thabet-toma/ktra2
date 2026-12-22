@@ -16,9 +16,8 @@
     `grp1.txt` ثم `grp2.txt` ثم `grp3.txt` (مولّدها `mkgrp.py`)، والتقارير `rev2-<m>.md` و`rev2-arch.md`:
     1. `tenants` و`accountant_portal` و`ARCHITECTURE.md`: **أُودعت**. الكلفة نحو 518 ألف توكن موزون للوثيقة، مقابل
        815 ألفاً للمراجعة المنفردة.
-    2. `hr`: رُوجعت وصُلّحت وأُودعت. `employee_ops`: رُوجعت، وتصليحها يعمل
-       (`fx1-employee_ops.txt`، ومخرجاته `run-fx1-eo/`).
-    3. `core` و`docshare`: المراجعة الأولى **تعمل** (`grp3.txt`).
+    2. `hr` و`employee_ops`: رُوجعتا وصُلّحتا وأُودعتا.
+    3. `core`: وصل تقرير مراجعتها (`rev2-core.md`) والتالي التحقّق منه وتصليحها. `docshare`: المراجعة الأولى **تعمل** (`grp3.txt`).
   - DOCS-8 نصف `docs/CHANGELOG.md`: موجزه `brief-docs8-changelog.txt` يُطلق بعد دخول أسطر كل التذاكر.
 - **التالي:** بعد كل مجموعة: التصليح ثم الإيداع لكل وثيقة. ثم صفوف `docs/CHANGELOG.md` الأقدم من 2026-12، ثم
   `sync_docs` والبوّابة الكاملة وpush وCI حين تهدأ الشجرة، ثم ACC-EXPIRY.
