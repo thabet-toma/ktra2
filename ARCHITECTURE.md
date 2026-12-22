@@ -82,97 +82,45 @@ accounting_office ──► core · tenants   ← لا شيء يستورده ب�
 
 ## قواعد عابرة للنظام
 
+النصّ الكامل في `docs/history/ARCHITECTURE_CROSS_CUTTING.md` تحت الرقم نفسه.
+
 ### 1. عزل الشركة (tenant) — لا middleware
-1. **الحلّ:** `core/tenant_utils.py` `get_tenant(request)` — ترويسة `X-Tenant-Id`، ثم `user.tenant_id`، ثم auto-resolve لو كانت شركة واحدة فقط. الفشل = `None`، **لا سقوط عشوائي على شركة**.
-2. **التحقق:** `_validate_user_tenant_access` (`core/tenant_utils.py`) يرفع `PermissionDenied` لغير عضو في `UserCompanyMembership`، ويرفض شركة `Status='suspended'`. **وسوبر أدمن المنصة لا يتجاوزه (SA-2):** عضوٌ يدخل كعضو، وغير العضو يلزمه إذن دعمٍ ساري له (`core/support_access.py` — `enforce_support_access`): بموافقة الشركة لمدةٍ محددة، أو دخولٌ طارئ بسببٍ مكتوب تُبلَّغ به الشركة. «قراءة فقط» ترفض الكتابة، والإذن الكامل لا يمنح إدارة الأعضاء والصلاحيات ولا التصدير (`SUPPORT_FORBIDDEN_PERMS`). وفي الواجهة: «دخول الشركة» من لوحة المنصة يفتح جلسة دعمٍ (`frontend_v2/utils/supportSession.ts`) بشريطٍ أحمر وزرّ خروج، والشركة تقرّر من `/settings/support-access`.
-3. **الفلترة:** `TenantQuerySetMixin` (`core/mixins.py`) يطبّق `.filter(tenant=…)` ويرجع `.none()` بلا شركة. `BaseTenantViewSet` (`core/mixins.py`) ترثه ViewSets كل الـapps.
-4. **الفرع:** `get_branch(request)` (`core/tenant_utils.py`) من `X-Branch-Id`، ويرفض فرعاً من شركة أخرى.
+1. **الحلّ:** `core/tenant_utils.py` (`get_tenant`) — `X-Tenant-Id` ثم `user.tenant_id` ثم auto-resolve لشركة واحدة؛ الفشل `None` بلا سقوطٍ على شركة.
+2. **التحقق:** `_validate_user_tenant_access` (`core/tenant_utils.py`) يرفع `PermissionDenied` لغير عضو ويرفض `Status='suspended'`. وسوبر أدمن المنصة لا يتجاوز العزل (SA-2): العضو كعضو، وغير العضو يلزمه إذن دعمٍ سارٍ (`core/support_access.py` (`enforce_support_access`)) بموافقة الشركة لمدةٍ أو دخولٌ طارئ بسببٍ مكتوب تُبلَّغ به. «قراءة فقط» ترفض الكتابة، والإذن الكامل لا يمنح إدارة الأعضاء والصلاحيات ولا التصدير (`SUPPORT_FORBIDDEN_PERMS`).
+3. **الفلترة:** `TenantQuerySetMixin` (`core/mixins.py`) يفلتر `.filter(tenant=…)` ويرجع `.none()` بلا شركة، و`BaseTenantViewSet` ترثه.
+4. **الفرع:** `get_branch(request)` (`core/tenant_utils.py`) من `X-Branch-Id` ويرفض فرع شركةٍ أخرى.
 
 > **كل model يحمل `tenant` FK، وكل ViewSet يفلتر عليه. `get_queryset` بلا فلتر شركة = تسريب بيانات.**
 
 ### 2. الصلاحيات
-`DEFAULT_PERMISSION_CLASSES = [IsAuthenticated, TenantRolePermission, TemplateSurfacePermission]` (`core/settings.py`).
-الكتالوج ومصفوفة الأدوار في `core/access.py`؛ الإنفاذ خادمي عبر `require_perm` / `@requires_perm`.
-سلسلة القرار: افتراضي الدور ← `tenants.RolePermission` (تجاوز لكل شركة) ← `MemberPermission` (لكل عضو).
-دور `viewer` قراءة فقط. أعلام `/api/permissions/me/` **للعرض فقط** — إخفاء زر لا يحمي endpoint.
-
-**القناع الحيّ (ISSUE #51):** `TemplateSurfacePermission` (`core/permissions.py`) يخفي بادئات مسار
-API كاملة (404) لقالب شركة بعينه — طرحيّ لا إضافي (بخلاف `core/modules.py` (`MODULES`) الإضافي:
-وحدة تُشترى فتظهر). السِجلّ `TEMPLATE_HIDDEN_PATH_PREFIXES` في `tenants/company_templates.py`،
-ومرآته الواجهية `TEMPLATE_HIDDEN_VIEWS` في `frontend_v2/utils/viewPermissions.ts` (سِجلٌّ مستقل
-بمفاتيح شاشات لا مسارات). ViewSet يُصرِّح بـ`permission_classes` صراحةً (بدل الاعتماد على
-`DEFAULT_PERMISSION_CLASSES`) يلزمه ضمّ `TemplateSurfacePermission` يدوياً — `core/api_defaults.py`
-(`ApiAuthAndUser`) يفعل ذلك للمسارات المشتركة.
-
-**والقالب ليس قائمةً واحدة تُعرض في كل باب:** `client_book` دفترٌ يفتحه مكتبُ
-محاسبةٍ لزبونه لا شركةٌ يملكها أحد — شاشةُ بدايته وحصّته ووحدته المرخَّصة كلّها
-مبنيّة على وجود مكتبٍ فوقه. يفصل البابين `tenants/company_templates.py`
-(`BOOK_ONLY_TEMPLATES` + `assert_self_serve_template`/`assert_book_template`)،
-ويفرضهما `tenants/views.py` على النقاط الثلاث (`companies/`،
-`companies/{id}/set-template/`، `companies/{id}/managed-books/`). مرآته الواجهية
-`SELF_SERVE_COMPANY_TEMPLATES`/`CLIENT_BOOK_TEMPLATES`
-(`frontend_v2/utils/companyTemplates.ts`) — عرضٌ للقاعدة لا مصدرُها.
-
-**وضع العرض ليس صلاحية.** تحمل الحمولة نفسها حقل `ui_mode` (`core/access.py` — `user_ui_mode`)
-المخزَّن على العضوية لكل (مستخدم × شركة). آليتان تعملان فوق قائمة واحدة ولا تتنازعان:
-**الصلاحية تحجب، والوضع يُرتّب** — الوضع لا يمنح ما منعته الصلاحية ولا يحجب مساراً، والرابط
-المباشر لشاشةٍ خارج «الوضع السهل» يبقى يعمل. والقناع **قناعان**: قائمةُ الشاشات، ثم العناصر
-**داخل** كل شاشة (الاستحقاق، الضريبة، خصم السطر، أعمدة الجداول، التبويبات المتقدّمة) — سِجلٌّ
-واحد لهما في `frontend_v2/utils/uiMode.ts` وغلافٌ تفاعليّ واحد `hooks/useSimpleUi.ts`. وفوقهما
-**قاعدة السقوط للظهور**: عنصرٌ يحمل قيمةً فعلية (ضريبةٌ محسوبة، استحقاقٌ مُدخَل، رصيدٌ محجوز)
-يظهر رغم الوضع — الإخفاء يقلّم الصفر ولا يُخفي رقماً يغيّر مالاً. تفصيله في
-`docs/modules/frontend.md`.
+`DEFAULT_PERMISSION_CLASSES = [IsAuthenticated, TenantRolePermission, TemplateSurfacePermission]` (`core/settings.py`). الكتالوج في `core/access.py`. السلسلة: افتراضي الدور ← `tenants.RolePermission` ← `MemberPermission`. `viewer` قراءة فقط، والإنفاذ خادمي عبر `require_perm`/`@requires_perm`: أعلام `/api/permissions/me/` **للعرض فقط**، وإخفاء زرٍّ لا يحمي endpoint.
+**القناع:** `TemplateSurfacePermission` (`core/permissions.py`) يخفي بادئات مسار API (404) لقالب شركة — طرحيٌّ لا إضافي. سجلّه `TEMPLATE_HIDDEN_PATH_PREFIXES` في `tenants/company_templates.py` ومرآته `TEMPLATE_HIDDEN_VIEWS` في `frontend_v2/utils/viewPermissions.ts`. من يصرّح بـ`permission_classes` يستبدل السلسلة كلها، فيضمّ `TenantRolePermission` (منع كتابة `viewer` والاشتراك المنتهي) و`TemplateSurfacePermission` يدوياً.
+**مفتاح القالب يُفحص عند الباب:** `assert_self_serve_template` (`tenants/company_templates.py`) يرفض كل مفتاح خارج `COMPANY_TEMPLATES` (`general` و`tyres` و`accounting_office`)، ويناديه `tenants/views.py` في `companies/` و`companies/{id}/set-template/`.
+**`ui_mode` ترتيبٌ لا صلاحية:** `core/access.py` (`user_ui_mode`)؛ لا يمنح ولا يحجب مساراً، والرابط المباشر يعمل، وعنصرٌ يحمل قيمةً فعلية يظهر رغم الوضع.
 
 ### 3. الترحيل المحاسبي
-**كل قيد يمرّ عبر `accounting.services` (`post_journal`)** — هي وحدها تفرض الفترة المفتوحة والتوازن الدقيق والـidempotency وقفل `select_for_update`، و**القفل الضريبي** (A2-1): لا ترحيل ولا فكّ ترحيل بتاريخٍ داخل فترة كشف ض.ق.م معتمد نهائياً (`assert_no_final_vat_statement`)، والمخرج إعادة فتح الكشف للمدير بسببٍ مسجَّل. و**وسمُ الطرف على سطر ذمّته وحده**: وسمٌ على صندوقٍ أو مصروفٍ أو مخزون يُرفض (`foreign_partner_tag_rows`) لأن `partner_posted_balance` يجمع أسطر الطرف بلا فلتر حساب.
-إلغاء الترحيل عبر `unpost_document` — ويمرّ بحرّاس الفترة نفسها (`validate_fiscal_period` + `run_tax_period_guards`) بتاريخ المستند قبل أن يعكس شيئاً: الحذف من شهر مُقفَل تعديلٌ عليه كالإضافة. القيد المرحّل لا يُعدَّل (`accounting/models.py` — حارس في `JournalHeader.save`) — الحل قيد عكسي. الاستثناء الوحيد **نصّ الوصف** حين تُعدَّل ملاحظة مستندٍ مرحَّل اشتُقّ منها (`core/posted_text.py` ← `accounting/services.py` (`rewrite_journal_texts`)): عمود الوصف وحده، مسجَّلاً في `AccountingAuditLog`.
-الفترات المالية تُنشأ شهرية افتراضياً (`create_fiscal_year`) **من تاريخ بدء السنة المالية — أوّل كانون الثاني افتراضاً ولا يلزم أن يكون** (#213-أ)، **ولا تتقاطع** (`assert_no_period_overlap`)، وإعادة فتح فترة مغلقة تشترط سبباً يُحفظ في `AccountingAuditLog` — هي الاستثناء المُعلَن الوحيد من القفل.
-
-**صنفٌ أو طرفٌ غير نشط لا يدخل مستنداً تجارياً جديداً**: `core/active_guard.py` (`assert_active_for_posting`) حارسٌ واحد يناديه البيع واللوجستيات عند ترحيل الفاتورة وتأكيد الطلبية وتحويل العرض/الطلبية — ويُعفي المرتجعات وتسليم/استلام المرحَّل والجرد والتحويلات والسندات والشيكات والإشعارات وإعادة الترحيل الآلية، ولا يُنادى من `post_journal` ولا `record_stock_movement`. وسياستا «الرصيد السالب» و«فاتورة البيع بخسارة» ثلاثيتان (سماح · حفظ كمسودة ومنع الترحيل · منع)، قاعدتهما في `sales/models.py` (`SalesSettings.policy_blocks`) وحدها.
-
-المخالفات التاريخية (كتابة قيود مباشرة متجاوزةً `post_journal`) **عولجت في المرحلة 2** — كل الكتابة الخارجية الآن عبر `accounting/api.py`، ويحرسها عقد `no-direct-accounting-models` في `.importlinter`.
+**كل قيد عبر `accounting.services` (`post_journal`)** — تفرض الفترة المفتوحة والتوازن الدقيق والـidempotency وقفل `select_for_update`، و**القفل الضريبي**: لا ترحيل ولا فكّ داخل فترة كشف ض.ق.م معتمد نهائياً (`assert_no_final_vat_statement`)، ومخرجه إعادة فتح الكشف للمدير. **وسمُ الطرف على سطر ذمّته وحده**؛ على صندوقٍ أو مصروفٍ أو مخزون يُرفض (`foreign_partner_tag_rows`).
+`accounting/services.py` (`unpost_document`) يمرّ بحرّاس الفترة نفسها (`validate_fiscal_period` + `run_tax_period_guards`) بتاريخ المستند. المرحّل لا يُعدَّل (ترفضه `accounting/models.py` (`JournalHeader.save`))، والتصحيح بقيد عكسي. الاستثناء الوحيد **نصّ الوصف** عند تعديل ملاحظة مستندٍ مرحَّل، عبر `core/posted_text.py` ← `accounting/services.py` (`rewrite_journal_texts`)، مسجَّلاً في `AccountingAuditLog`.
+الفترات شهرية افتراضياً (`create_fiscal_year`) **من تاريخ بدء السنة**، بلا تقاطع (`assert_no_period_overlap`)، وإعادة فتح المغلقة بسببٍ في `AccountingAuditLog`.
+**صنفٌ أو طرفٌ غير نشط لا يدخل مستنداً تجارياً جديداً**: `core/active_guard.py` (`assert_active_for_posting`) يناديه البيع واللوجستيات عند ترحيل الفاتورة وتأكيد الطلبية وتحويل العرض أو الطلبية إلى فاتورة، ويُعفي المرتجعات وتسليم/استلام المرحَّل والجرد وتحويلات المستودعات والسندات والشيكات والإشعارات وإعادة الترحيل الآلية، ولا يُنادى من `post_journal` ولا `record_stock_movement`. وسياستا «الرصيد السالب» والفاتورة بخسارة ثلاثيتان (سماح · مسودة ومنع الترحيل · منع) في `sales/models.py` (`SalesSettings.policy_blocks`) وحدها. وكل الكتابة الخارجية عبر `accounting/api.py` بعقد `no-direct-accounting-models`.
 
 ### 4. المخزون
-`quantity_on_hand` لا يتغيّر إلا عبر `inventory/services.py` (`record_stock_movement`) و`inventory/services.py` (`_recompute_product_stock`). أمّا `Product.avg_cost` فكُتّاب وقت التشغيل له (كل حركة، والاستلام، وإعادة تقييم التكلفة المستوردة، ومساعد/أمر المزامنة) — `inventory/services.py` (`record_stock_movement`)، و`inventory/services.py` (`_recompute_product_stock`)، و`logistics/domain/landed_revaluation.py` (`apply`)، و`inventory/services.py` (`sync_avg_cost_from_layers`) (وعبرها `inventory/management/commands/sync_avg_cost_from_layers.py` (`Command`)) — يضبطونها على متوسط طبقات FIFO المفتوحة عبر `inventory/fifo.py` (`derived_avg_cost`) مع الاستثناء التالي. وتستثني `inventory/services.py` (`sync_avg_cost_from_layers`) و`inventory/services.py` (`_recompute_product_stock`) و`inventory/services.py` (`record_stock_movement`) منتجاً لا تبقى له طبقة حقيقية (غير مؤقتة) عند هدف صفر، فتبقي كلفته السابقة غير الصفرية عبر `inventory/services.py` (`_keeps_cost_without_layers`) (وحالة المزامنة `skipped_no_layers`). ويكتبها خارج هذه القاعدة أمرُ الصيانة لمرّةٍ واحدة `inventory/management/commands/repair_zeroed_avg_cost.py` (`Command`): `inventory/services.py` (`repair_zeroed_avg_cost`) من لقطة حركة، و`inventory/services.py` (`set_owner_avg_cost`) بكلفةٍ يسمّيها المالك (`--set`).
-
-**طرق تكلفة المبيعات:** عقدُ البيانات:
-`SalesSettings.cogs_cost_method` (افتراض `fifo`) و`SalesSettings.cost_variance_account`،
-و`Product.standard_cost`، ولقطتا `StockMovement.cogs_cost`/`cogs_method`. قائمةُ الاختيارات
-(`fifo`/`avco`/`standard`/`last_purchase`) معرَّفةٌ **مرّةً واحدة** في `inventory/models.py`
-(`COGS_METHOD_CHOICES`) ويقرؤها `sales` منها. يبني M1B-1 القيد من `cogs_cost`:
-مدين تكلفة الطريقة، والفروقات مدينةً أو دائنةً، ودائن المخزون الفعلي، عبر `sales/services/calc.py` (`_build_cogs_journal_line_dicts`).
-يكتب M1B-2 اللقطة في `inventory/services.py` (`record_stock_movement`) عبر `inventory/cogs_method.py`
-(`apply_sale_cogs_snapshot`) لصرف `OUT` بمرجع `SALE`/`STOCK_ISSUE` فقط؛ غياب التكلفة المعيارية أو شراء سابق يعيد FIFO مع تحذير. وتختار طريقة الشركة استهلاك الطبقات لكل صادر: تناسبياً في AVCO وبترتيب الورود في غيره؛ ويحمل الصادر غير البيعي تحت AVCO الوسم `cogs_method='avco'` مع `cogs_cost` بقيمة NULL.
-
-**وسطحٌ عامٌّ يكتب كمياتٍ لا مالاً (K3):** `StocktakeCountView` في `docshare/views.py`
-(`GET|POST /api/share/<token>/count/`) هو السطح الوحيد الجديد بلا مصادقة، ويعيش في
-`docshare` مع بقية `AllowAny` — **لا يُضاف `AllowAny` خارج `docshare` و`store`**. الشركة
-تُشتقّ من صفّ المشاركة وحده، والتوكن من `DocumentShare`، والكتابة على أسطر جردٍ **مسودّة**
-داخل نطاق `StocktakeCountLink` فقط (`counted_quantity` وخاتما العدّ) تحت
-`select_for_update`، ثم `updated_at` يتحرّك فيتقادم `ETag` المدير (412). لا تكلفة ولا
-سعر ولا قيمة في مخرَجه (قائمة سماحٍ صريحة + أعمدةٌ لا تُحمَّل)، ولا ترحيل ولا إنشاء سطر
-من المسار العامّ، وترحيلُ الجرد يُبطل كل روابطه.
+`quantity_on_hand` لا يتغيّر إلا عبر `inventory/services.py` (`record_stock_movement`) و(`_recompute_product_stock`). و`Product.avg_cost` متوسط طبقات FIFO المفتوحة عبر `inventory/fifo.py` (`derived_avg_cost`)، ويكتبه `record_stock_movement` و`_recompute_product_stock` و`logistics/domain/landed_revaluation.py` (`apply`) و`sync_avg_cost_from_layers`؛ ويُستثنى منتجٌ هدفُه صفر ولا طبقة غير مؤقتة له، فتبقى كلفته السابقة عبر `inventory/services.py` (`_keeps_cost_without_layers`). وأمر الصيانة `inventory/management/commands/repair_zeroed_avg_cost.py` (`Command`) الكاتب الوحيد خارج القاعدة.
+`SalesSettings.cogs_cost_method` (افتراض `fifo`) و`Product.standard_cost`؛ الاختيارات (`fifo`/`avco`/`standard`/`last_purchase`) مصدرها الواحد `inventory/models.py` (`COGS_METHOD_CHOICES`). يكتب اللقطة `inventory/services.py` (`record_stock_movement`) عبر `inventory/cogs_method.py` (`apply_sale_cogs_snapshot`) لـ`OUT` بمرجع `SALE`/`STOCK_ISSUE` فقط؛ غياب التكلفة المعيارية أو غياب شراء سابق يعيد FIFO مع تحذير. الاستهلاك تناسبياً في AVCO وبترتيب الورود في غيره. والصادر غير البيعي تحت AVCO يحمل `cogs_method='avco'` و`cogs_cost` بقيمة NULL. وقيد البيع من `cogs_cost`، وفرقه عن كلفة الطبقات على `SalesSettings.cost_variance_account` (`sales/services/calc.py` (`_build_cogs_journal_line_dicts`)).
+**لا يُضاف `AllowAny` خارج `docshare` و`store`**، وهو قائمٌ أيضاً في `accountant_portal` و`accounting` و`after_sales` و`employee_ops` و`platform_ops` و`core/public_pricing.py`. والسطح العامّ للجرد `StocktakeCountView` (`docshare/views.py` — `/api/share/<token>/count/`): الشركة والتوكن من المشاركة، ويكتب أسطر مسودّة داخل `StocktakeCountLink` فقط تحت `select_for_update`؛ بلا تكلفة ولا سعر ولا ترحيل ولا إنشاء سطر، وترحيل الجرد يُبطل روابطه.
 
 ### 5. ترقيم المستندات
-عبر `tenants.TenantBook.get_next_number` وحده (`tenants/models.py`, `select_for_update` داخل `atomic`) — أو غلافه `accounting.services.next_document_number`. الجرد صار عليه (`inventory/services.py` — `_next_stocktake_number`). الاستثناء المتبقّي: تحويل المستودعات (`post_warehouse_transfer`) ما زال على `_next_doc_number` (MAX+1) ولم يُنقل بعد.
-**وعدّادان لكل مكتبٍ في `accounting_office`** بالقفل نفسه لا بـ`MAX+1`: `ClientBookSequence` لأرقام حركات دفتر الزبون (#286)، و`FeeReceiptSequence` لأرقام إشعارات الدفعات (#283 — `{year}-{n:05d}` وفرادةُ `(tenant, receipt_number)`).
+عبر `tenants.TenantBook.get_next_number` (`tenants/models.py`, `select_for_update` داخل `atomic`) أو غلافه `accounting.services.next_document_number`. الاستثناء المتبقّي: `post_warehouse_transfer` على `_next_doc_number` (MAX+1). وعدّادان في `accounting_office`: `ClientBookSequence` و`FeeReceiptSequence` (`{year}-{n:05d}` وفرادة `(tenant, receipt_number)`).
 
 ### 6. الوحدات المرخّصة
-`core/modules.py` يحكم أي وحدة مفعّلة لأي شركة حسب الخطة. الوحدات المرخّصة (`import`, `import_file`, `accountant_portal`, `after_sales`, `sensitive_devices`, `hr_suite`) **ترد 404 لشركة غير مرخّصة** — لا 403.
-
-**و`hr_suite` وحدها بابان في تطبيق واحد**: الحضور والورديات والعقود والطلبات والخدمة الذاتية مرخّصة، وسطحُ الرواتب القديم (`employees`، `payslips`، `work-logs`…) **مفتوحٌ بلا ترخيص ولا يصير مرخّصاً** — حجبُه كان سيُطفئ رواتب شركاتٍ تشتغل عليه. كل ViewSet جديد يرث `hr/suite.py` (`HrSuiteViewSetBase`) ويُسجَّل على `suite_router`، وحارسٌ في `hr/tests/test_hr_suite_org.py` يمشي على الراوتر نفسه فيسقط إن أفلت واحدٌ من الوراثة.
+`core/modules.py` يحكم الوحدات حسب الخطة. المرخّصة (`import`, `import_file`, `accountant_portal`, `accounting_office`, `after_sales`, `employee_ops`, `sensitive_devices`, `hr_suite`) **ترد 404 لغير المرخّصة** — لا 403.
+**`hr_suite` بابان:** سطح الرواتب القديم (`employees`، `payslips`، `work-logs`…) **مفتوحٌ بلا ترخيص ولا يصير مرخّصاً**، وكل ViewSet جديد يرث `hr/suite.py` (`HrSuiteViewSetBase`) ويسجَّل على `suite_router`، وحارس في `hr/tests/test_hr_suite_org.py`.
 
 ### 7. الترقيم (pagination)
-منتجان في `core/pagination.py`:
-- `EnforcedPageNumberPagination` — **إلزامي**، يُرقّم دائماً ولو لم يمرَّر `?page=`. مفروض على نقاط «الفئة أ» (حركات المخزون، القيود، فواتير البيع والشراء، الصفقات، المدفوعات) بعد P0-5، وعلى قائمة المتجر العام (`store/views.py`) لأنها كتالوج ينمو بلا حدّ خلف نقطة **مجهولة**.
-- `OptionalPageNumberPagination` — **opt-in** (الافتراضي العام): بلا `?page=` يُرجع كل الصفوف. يبقى مقصوداً للقوائم المنسدلة والـautocomplete.
+في `core/pagination.py` صنفان: `EnforcedPageNumberPagination` **إلزامي** يُرقّم دائماً ولو بلا `?page=`، مفروض على «الفئة أ» (حركات المخزون، القيود، الفواتير، الصفقات، المدفوعات) وقائمة المتجر (`store/views.py`)؛ و`OptionalPageNumberPagination` **opt-in** (الافتراضي) بلا `?page=` يُرجع كل الصفوف، للقوائم المنسدلة والـautocomplete.
 
 ### 8. فلترة التاريخ على أعمدة الوقت — لا `__date` أبداً
-`created_at__date=X` تُترجَم في MySQL إلى `DATE(CONVERT_TZ(created_at,'UTC','Asia/Hebron'))`، و`CONVERT_TZ` بمنطقةٍ مُسمّاة تحتاج جداول `mysql.time_zone` مُحمَّلة — **وهي فارغة على خادم الإنتاج**، فتُعيد `NULL` ⇒ الشرط لا يطابق صفاً واحداً ⇒ الشاشة فارغة بلا خطأ ولا أثرٍ في اللوج. هكذا اختفى سجلّ النشاط بالكامل (١٣٤٤ صفاً في الجدول وصفرٌ على الشاشة)، ومعه عدّاد حدود الخطط الذي كان يرجع صفراً فلا يُنفَّذ حدّ.
-
-المصدر الوحيد: `core/date_ranges.py` — `filter_local_date_range(qs, 'created_at', date_from=…, date_to=…)` يحسب حدود اليوم المحلي في بايثون ويقارن بها مباشرةً (`>= بداية اليوم` و`< بداية الغد`). لا اعتماد على إعداد الخادم، **والفهرس على العمود يبقى مستعملاً** بينما `DATE(CONVERT_TZ(...))` يُلغيه. ومعه `resolve_preset` لأسماء المدى الجاهزة (`today`/`yesterday`/`week`/`month`/`quarter`/`year`/`all`) — **والأسبوع يبدأ السبت**.
-
-على `DateField` (مثل `movement_date` و`transaction_date`) لا مسألة: `TruncMonth`/`TruncWeek` عليها لا تمرّ بـ`CONVERT_TZ`. والحارس ساكن بالضرورة — `core/tests/test_date_ranges.py` يمسح كود المشروع بحثاً عن `__date` على عمود `DateTimeField`، لأن المجموعة تعمل على SQLite حيث `__date` تعمل تماماً فلا اختبارَ ديناميكيّ يكشف الانهيار.
+`created_at__date=X` تُترجَم في MySQL إلى `DATE(CONVERT_TZ(...))` بمنطقةٍ تحتاج جداول `mysql.time_zone` الفارغة على الإنتاج فتُعيد `NULL`. المصدر الوحيد `core/date_ranges.py`: `filter_local_date_range(qs, 'created_at', date_from=…, date_to=…)` يحسب حدود اليوم، ومعه `resolve_preset` — **والأسبوع يبدأ السبت**. على `DateField` لا مسألة: `TruncMonth`/`TruncWeek` بلا `CONVERT_TZ`. والحارس ساكن: `core/tests/test_date_ranges.py` يمسح الكود عن `__date` على `DateTimeField`.
 
 ## أين أبدأ؟
 
