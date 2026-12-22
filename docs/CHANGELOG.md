@@ -11,7 +11,7 @@
 
 | التاريخ | Commit | التغيير |
 |---|---|---|
-| 2026-12-22 | `—` | **DOCS-3**: تنحيف `docs/modules/platform_ops.md` من 271KB إلى 58KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/platform_ops.md`، ليقرأ الوكيل القاعدة لا قصتها. |
+| 2026-12-22 | `19d3e479` | **DOCS-3**: تنحيف `docs/modules/platform_ops.md` من 271KB إلى 58KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/platform_ops.md`، ليقرأ الوكيل القاعدة لا قصتها. |
 | 2026-12-22 | `463da357` | **DOCS-2**: تنحيف `docs/modules/accounting_office.md` إلى 52KB: 95 قاعدةً مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/accounting_office.md`، ليقرأ الوكيل القاعدة لا قصتها. |
 | 2026-12-22 | `8daecdda` | **DOCS-6 (المتجر)**: تنحيف `docs/modules/store.md` إلى 27KB بقواعد مرقّمة، والنصّ الأصلي كاملاً في `docs/history/modules/store.md`، ليقرأ الوكيل القاعدة لا قصتها. |
 | 2026-12-19 | `71e50b13` | **DOCS-5**: تنحيف `docs/modules/frontend.md` من 168KB إلى 54KB بشكل DOCS-1: 21 قاعدةً مرقّمة بأرقامها الثابتة (15..21 استُخرجت من أقسام الميزات)، لكلٍّ مرجعها وإحالةٌ إلى قسمها في `docs/history/modules/frontend.md` الذي يحمل النصّ الأصلي كاملاً. السبب أن قراءة وثيقة الموديول صارت أغلى من قراءة الكود. |
