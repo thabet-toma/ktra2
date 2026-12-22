@@ -17,7 +17,7 @@
     1. `tenants` و`accountant_portal` و`ARCHITECTURE.md`: **أُودعت**. الكلفة نحو 518 ألف توكن موزون للوثيقة، مقابل
        815 ألفاً للمراجعة المنفردة.
     2. `hr` و`employee_ops`: رُوجعتا وصُلّحتا وأُودعتا.
-    3. `core`: وصل تقرير مراجعتها (`rev2-core.md`) والتالي التحقّق منه وتصليحها. `docshare`: المراجعة الأولى **تعمل** (`grp3.txt`).
+    3. `core`: رُوجعت وصُلّحت وأُودعت. `docshare`: تُحقّق من تقريرها (`rev2-docshare.md`) على الكود، وجولة التصليح **تعمل** (`fx1-docshare.txt`، ومخرجها `out-fx1-docshare/result.json`). بعدها: قراءة الفرق مقابل `pre_fix2_docshare.md`، ثم `lost.py` و`refcheck2.py` واختبارا الوثائق، ثم `commit_doc.sh`.
   - DOCS-8 نصف `docs/CHANGELOG.md`: موجزه `brief-docs8-changelog.txt` يُطلق بعد دخول أسطر كل التذاكر.
 - **التالي:** بعد كل مجموعة: التصليح ثم الإيداع لكل وثيقة. ثم صفوف `docs/CHANGELOG.md` الأقدم من 2026-12، ثم
   `sync_docs` والبوّابة الكاملة وpush وCI حين تهدأ الشجرة، ثم ACC-EXPIRY.
@@ -28,6 +28,7 @@
 - **ملاحظة خارج النطاق:** docstring الدالة `_resolve_vat_account_ids` ما زال يقول إن سندات الإيراد تكتب على
   `2104` مباشرةً، ويُصحَّح مع أول تذكرة محاسبة. وتعليق `employee_ops/views.py` (`PublicJobApplyView`) يقول إن القراءة
   تبقى مع إطفاء الوحدة، والكود يردّ 410.
+- **الجزء الرابع في موجز ACC-EXPIRY (أُضيف):** `core/permissions.py` (`subscription_block_reason`) يقرّر الانتهاء بتاريخ المكتب ثم ينسّق رسالته من تاريخ الدفتر نفسه؛ `NULL` فيه يعطي 500 بدل 403 (بالقراءة، لم يُشغَّل). الإصلاح: التاريخ من `subscription_expiry(tenant)["ends_at"]`.
 - **ثغرة ثبتت بالقراءة، وتذكرتها ACC-EXPIRY (عالية):** `accountant_portal/views.py` (`CompanyContextView.company`) لا
   يستدعي `require_active_subscription`، و`require_perm` يفحص الدور وحده، فتُكتب الدعوات والصلاحيات لشركةٍ
   انتهى اشتراكها. القرار: كل كتابةٍ تُمنع كبقية الشركة، والقراءة تمرّ. دفعةٌ وحدها بمراجعَين ونشر.
