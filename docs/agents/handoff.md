@@ -5,31 +5,28 @@
 
 ## ▶ الآن بالضبط — 2026-12-22
 
-- **المشروع الجاري:** تنحيف وثائق الموديولات (`docs/decisions/module_docs_slimming.md`، والبطاقة في رأسه).
-  طلب المالك: «ساويهم كلهم»، أي DOCS-2..8. وثائق فقط، بلا نشر.
-- **في origin:** حتى 7e7957db (DOCS-1). **مودَعٌ محلياً ولم يُدفع:** DOCS-2 (463da357)، وDOCS-3 (19d3e479)،
-  وDOCS-4 (1b656dcc)، وDOCS-5 (71e50b13)، وDOCS-6 كاملةً: المتجر (8daecdda)، و`after_sales` (e898b3ca)،
-  و`accounting` (46ceabbd)، و`sales` (56a82c0c)، ومن DOCS-7: `accountant_portal` (d3e692da) و`tenants` (118bdaa3)،
-  ومن DOCS-8: القواعد العابرة في `ARCHITECTURE.md` (04eb66a3)، مع commits أرقامها.
-- **الجاري:** DOCS-1..8 كلها مودَعة، و`sync_docs` شُغّل بلا فرق. البوّابة الكاملة `python -m pytest -q -n auto`
-  و`lint-imports` على آخر commit، ثم `git push origin newktra` وCI أخضر. لا نشر لهذه الدفعة.
-- **التالي:** ACC-EXPIRY (خطر عالٍ، مراجعان، دفعةٌ وحدها بنشرها)، وموجزه `brief-acc-expiry.txt` في الـscratchpad.
+- **تنحيف وثائق الموديولات** (`docs/decisions/module_docs_slimming.md`): DOCS-1..8 مكتملة وفي origin، وثائق فقط بلا نشر.
+- **الجاري:** ACC-EXPIRY (عالية، دفعةٌ وحدها) مودَعة `c95e025c`. مراجعتا Opus على الحالة النهائية نظيفتان، والبوّابة
+  الكاملة 8925 نجح وسقط العطل المعروف أدناه وحده. بلا هجرة ولا تغيير واجهة.
+- **التالي:** push، ثم CI أخضر، ثم النشر (`docs/agents/deploy.md`)، ثم تحديث هذا الملف.
+- **ينتظر المالك (لا يوقف العمل):**
+  1. هل يبقى إيقاف المحاسب وإلغاؤه مسموحاً لشركةٍ انتهى اشتراكها؟ المعتمد الآن: لا. التوصية: يُسمح بهما وحدهما.
+  2. إيقاف المكتب لا يسري على دفاتره المُدارة (شُغِّل): مديره يكتب فيها ويعيد تسميتها ويطلب تسليمها. التوصية: يُمنع مدير
+     المكتب الموقوف وحده، ويبقى أعضاء الدفتر.
+  3. طلب تسليمٍ أُنشئ قبل انتهاء المكتب يُقبل بعده ويبدأ تجربة (شُغِّل). التوصية: يبقى كما هو.
+- **عطلٌ معروف في البوّابة المحلية، وسببه معروف:** `accounting_office/tests/test_documents_api.py`
+  (`PaperAmountsPayloadTest`) يمرّر كائن `User` إلى `subTest(user=…)`، وxdist لا يسلسله (`DumpError`)، فيسقط دائماً تحت
+  `-n auto` وينجح بدونه (وهكذا CI). الإصلاح سطر: تمرير `username`.
+- **خارج النطاق، لم يُصلَح:**
+  - `POST tenants/books/` يقبل دفتراً مكرّراً بلا فرع فيردّ `books/seed/` بـ500 (شُغِّل).
+  - `book_id` غير رقمي في إنشاء طلب التسليم يردّ 500 بدل 400 (شُغِّل).
+  - صلاحية مدير المكتب على دفتره في `companies/{pk}/` تتبع دور شركة الترويسة (`core/access.py`، `user_tenant_role`)
+    (شُغِّل، بلا تصعيدٍ معروف).
+  - `subscription_block_reason` يعفي `is_superuser` وحده بينما الإيقاف يستعمل `is_super_admin` (بالقراءة).
+  - `accountant_portal/views.py` (`RequestEngagementView`) لا يفحص إيقاف الشركة (بالقراءة).
+- **نصوص تُصحَّح مع أول تذكرة تمسّ ملفها:** القاعدة 12 في `docs/modules/tenants.md` وتعليق `TenantSerializer` («من لوحة
+  المنصة وحدها» يستثني الإنشاء والقبول)، وسطر `handover-requests/` لا يذكر 403 القبول، وتعليق يشير إلى
+  `TenantViewSet.managed_books` المحذوف؛ وdocstring `_resolve_vat_account_ids`؛ وتعليق `employee_ops/views.py`
+  (`PublicJobApplyView`).
 - **`sync_docs`** يُشغَّل مرةً بعد انتهاء كل المنفّذين المتوازيين، لا أثناءهم.
-- **أدوات الفحص في الـscratchpad:** `lost.py` و`refcheck2.py <m>`، والأصول `old_<m>.md`.
-- **عطلٌ معروف في البوّابة المحلية:** `accounting_office/tests/test_documents_api.py` (`PaperAmountsPayloadTest`)
-  يسقط تحت `-n auto` وحده، وCI يمرّ.
-- **ملاحظة خارج النطاق:** docstring الدالة `_resolve_vat_account_ids` ما زال يقول إن سندات الإيراد تكتب على
-  `2104` مباشرةً، ويُصحَّح مع أول تذكرة محاسبة. وتعليق `employee_ops/views.py` (`PublicJobApplyView`) يقول إن القراءة
-  تبقى مع إطفاء الوحدة، والكود يردّ 410.
-- **الجزء الرابع في موجز ACC-EXPIRY (أُضيف):** `core/permissions.py` (`subscription_block_reason`) يقرّر الانتهاء بتاريخ المكتب ثم ينسّق رسالته من تاريخ الدفتر نفسه؛ `NULL` فيه يعطي 500 بدل 403 (بالقراءة، لم يُشغَّل). الإصلاح: التاريخ من `subscription_expiry(tenant)["ends_at"]`.
-- **ثغرة ثبتت بالقراءة، وتذكرتها ACC-EXPIRY (عالية):** `accountant_portal/views.py` (`CompanyContextView.company`) لا
-  يستدعي `require_active_subscription`، و`require_perm` يفحص الدور وحده، فتُكتب الدعوات والصلاحيات لشركةٍ
-  انتهى اشتراكها. القرار: كل كتابةٍ تُمنع كبقية الشركة، والقراءة تمرّ. دفعةٌ وحدها بمراجعَين ونشر.
-- **ثغرة ثانية بالقراءة (عالية):** `core/tenant_utils.py` (`_validate_user_tenant_access`): مدير المكتب المالك لدفترٍ
-  مُدار يمرّ بـ`return` قبل فحص `Status == 'suspended'`، فالدفتر الموقوف من المنصة يبقى مفتوحاً له. تُصلَح مع
-  ACC-EXPIRY في الدفعة نفسها.
-- **ثغرة ثالثة بالقراءة (عالية):** `tenants/views.py`: الكتابة العامة على `tenants/settings/{id}/` و`tenants/books/`
-  و`books/seed/` بلا `require_perm`، فأي عضوٍ غير «مستعرض» يغيّر ترقيم الدفاتر ونسبة الضريبة. داخل الشركة الواحدة، لا بين الشركات.
-- **موجز الثلاث جاهز:** `brief-acc-expiry.txt` في الـscratchpad، يُطلق بعد دفع دفعة الوثائق.
-- **ينتظر المالك (لا يوقف العمل):** هل يبقى إيقاف المحاسب وإلغاؤه مسموحاً لشركةٍ انتهى اشتراكها؟ المعتمد الآن: لا.
 - **آخر نشر:** الإنتاج `modern` ← 83d2429d (PRET-FREE-RETURN-UI، 2026-12-18).
