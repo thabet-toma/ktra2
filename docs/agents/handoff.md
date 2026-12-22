@@ -11,11 +11,14 @@
   وDOCS-4 (1b656dcc)، وDOCS-5 (71e50b13)، وDOCS-6 كاملةً: المتجر (8daecdda)، و`after_sales` (e898b3ca)،
   و`accounting` (46ceabbd)، و`sales` (56a82c0c)، مع commits أرقامها.
 - **الجاري** (المخرجات في الـscratchpad، ونسخ ما قبل التصليح `pre_fix*_<m>.md`):
-  - DOCS-7 `accountant_portal`: تصليح 1 تمّ وفُحص، وتلزمه إعادة مراجعة Opus.
-  - DOCS-7 `tenants`: المراجعة تمّت (`review-docs7-tenants.md`: 6 حاجبة و9 يُستحسن)، ويلزمه تصليح 1 (DeepSeek max) ثم إعادة مراجعة.
-  - DOCS-7 `core` و`docshare` و`hr` و`employee_ops`: التنفيذ والفحص الآلي تمّا، وتلزمها مراجعة Opus لكلٍّ.
-  - DOCS-8 نصف `ARCHITECTURE.md`: التنفيذ والفحص الآلي تمّا، وتلزمه مراجعة Opus. ونصف `docs/CHANGELOG.md`
-    موجزه جاهز (`brief-docs8-changelog.txt`) ويُطلق بعد دخول أسطر كل التذاكر.
+  - **توقّف العمل عند حدّ الاستخدام (2026-12-22).** المراجعات الستّ أدناه أُطلقت ثم أُوقفت قبل أن تكتمل، فتُطلق من
+    جديد (Opus high، وكيلٌ لكلٍّ) بطلباتها المحفوظة كما هي: `review-prompt-<الاسم>.txt`، والتقرير في `review-<الاسم>.md`.
+  - DOCS-7 `accountant_portal`: تصليح 1 تمّ، وتلزمه إعادة مراجعة (`docs7-accountant_portal-2`).
+  - DOCS-7 `core` و`docshare` و`hr` و`employee_ops`: تلزمها المراجعة الأولى (`docs7-<m>`).
+  - DOCS-8 نصف `ARCHITECTURE.md`: تلزمه المراجعة (`docs8-arch`). ونصف `docs/CHANGELOG.md` موجزه جاهز
+    (`brief-docs8-changelog.txt`) ويُطلق بعد دخول أسطر كل التذاكر.
+  - DOCS-7 `tenants`: تصليح 1 أُطلق بـDeepSeek max (`fix-docs7-tenants.txt`)، ونتيجته في
+    `run-fix1-docs7-tenants/result.json`. يُقرأ فرقه مقابل `pre_fix1_tenants.md`، ثم إعادة مراجعة.
 - **التالي:** المراجعات ثم التصليح والإيداع لكل وثيقة، ثم صفوف `docs/CHANGELOG.md` الأقدم من 2026-12، ثم
   `sync_docs` والبوّابة الكاملة وpush وCI حين تهدأ الشجرة.
 - **`sync_docs`** يُشغَّل مرةً بعد انتهاء كل المنفّذين المتوازيين، لا أثناءهم.
