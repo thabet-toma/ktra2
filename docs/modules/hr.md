@@ -1,518 +1,156 @@
 # hr — الموظفون والرواتب والمهام والحضور، ودفتر المصاريف الشخصي لكل مستخدم
 
-> مبني على قراءة الكود مباشرةً بتاريخ 2026-08-11. عند تعارض هذا الملف مع الكود، الكود هو المرجع.
-
 ## الغرض
-
-يجمع الـapp ثلاث مسؤوليات منفصلة تحت مجلد واحد: (1) **الرواتب** — موظفون بنوعين (دائم بأجر
-شهري، جزئي بأجر ساعة)، ساعات عمل، غيابات وتأخيرات، كشوف رواتب وسندات صرف، وكلها تولّد قيوداً
-في شجرة الحسابات عبر `accounting`. (2) **المهام والحضور والنقاط** (`Task`، `AttendanceRecord`،
-`PointsHistory`) وهي نماذج قديمة بلا منطق خدمات. (3) **المصاريف الشخصية** — دفتر جيب لكل
-مستخدم، معزول بالمستخدم لا بالشركة، وبلا أي أثر محاسبي (`hr/models.py:81-92`).
-كما يستضيف الـapp مسارات المصادقة العامة (`hr/auth_api.py`) وقائمة المستخدمين.
+يجمع الـapp ثلاثة: **الرواتب** (دائم شهري وجزئي بالساعة، ساعات وغيابات، كشوف وسندات عبر `accounting`)، و**المهام والحضور والنقاط** القديمة (`Task` · `AttendanceRecord` · `PointsHistory` بلا خدمات)، و**المصاريف الشخصية** دفتر جيب لكل مستخدم معزول بالمستخدم لا بالشركة وبلا أثر محاسبي. ويستضيف المصادقة والأجهزة والمستخدمين، وفوقه وحدة `hr_suite` المرخَّصة: هيكل وحضور وورديات وإجازات وطلبات وعقود وسلف وESS.
 
 ## أهم الملفات
-
-| الملف | الغرض | أسطر |
-|---|---|---|
-| `hr/models.py` | كل النماذج: الرواتب، المهام، الحضور، المصاريف الشخصية | 478 |
-| `hr/payroll.py` | محرّك الرواتب: ربط الشجرة، الاحتساب، الترحيل وإلغاؤه | 385 |
-| `hr/serializers.py` | مُسلسِلات + تحققات (أجر لكل نوع، منع موظف شركة أخرى) | 315 |
-| `hr/auth_api.py` | تسجيل الدخول/الخروج/الاشتراك/تغيير كلمة المرور | 316 |
-| `hr/payroll_api.py` | ViewSets الرواتب + حراسة `hr.payroll.*` | 297 |
-| `hr/views.py` | ViewSets المهام/الحضور/النقاط/المصاريف الشخصية | 240 |
-| `hr/urls.py` | تسجيل الراوتر ومسارات المصادقة | 43 |
+- `hr/models.py` — كل النماذج؛ `hr/serializers.py` — المُسلسِلات وتحققات الأجر.
+- `hr/payroll.py` — الشجرة والاحتساب والترحيل والسلف؛ `hr/payroll_api.py` — ViewSets الرواتب وحراسة `hr.payroll.*`.
+- `hr/views.py` — المهام والحضور القديم والنقاط والمصاريف؛ `hr/auth_api.py` · `hr/device_api.py` · `hr/authentication.py` — الدخول والأجهزة.
+- `hr/urls.py` — `router` و`suite_router` (`SimpleRouter`) والمصادقة وESS؛ `hr/suite.py` — `HrSuiteViewSetBase` والترخيص.
+- `hr/org_api.py` · `hr/attendance.py` · `hr/attendance_api.py` — الهيكل والحضور والاستيراد؛ `hr/ess_api.py` — ESS والخنق؛ `hr/leave.py` · `hr/requests.py` · `hr/requests_api.py` — الإجازات والطلبات؛ `hr/contracts.py` · `hr/contracts_api.py` — العقود والمسير؛ `hr/notify.py` — الإشعارات.
+- `core/reports/hr.py` · `core/reports/hr_attendance.py` — التقارير؛ `core/modules.py` · `core/plans.py` · `core/access.py` — الترخيص والحدود والصلاحيات.
+- الواجهة: `frontend_v2/components/hr/PayrollPage.tsx` · `frontend_v2/components/personal/MyAccountPage.tsx` · `frontend_v2/utils/payroll.ts` · `frontend_v2/utils/printReport.ts`.
 
 ## الـModels
-
-| Model | الحقول المفتاحية | العلاقات المهمة |
-|---|---|---|
-| `Employee` | `pay_type` (monthly/hourly)، `monthly_salary`، `hourly_rate`، `standard_hours_per_day`، `working_days_per_month`، `code`، `is_active` | `tenant`، `account` → `accounting.Account` (PROTECT)، `user` (اختياري، SET_NULL)؛ `unique_together = [['tenant','code']]` |
-| `WorkLog` | `date`، `hours` | `employee` (CASCADE)؛ `unique_together = [['employee','date']]` |
-| `AttendanceAdjustment` | `kind` (absence/late)، `days`، `minutes`، `is_deductible` | `tenant`، `employee` |
-| `Payslip` | لقطات: `rate`، `worked_hours`، `absence_days`، `late_minutes`، `gross`، `allowances`، `absence_deduction`، `late_deduction`، `other_deductions`، `net`، `status` (draft/posted) | `employee` (PROTECT)؛ `unique_together = [['employee','period_start','period_end']]` |
-| `PayrollPayment` | `date`، `amount` | `employee` (PROTECT)، `payslip` (SET_NULL)، `cash_account` → `accounting.Account` |
-| `PersonalExpense` | `date`، `title`، `category` (مفتاح نصّي)، `amount`، `is_paid` | `user` فقط — **بلا tenant وبلا أي FK محاسبي** (`hr/models.py:81-92`)، `sheet` |
-| `PersonalExpenseSheet` | `name`، `position` | `user`؛ `unique_together = [['user','name']]` |
-| `PersonalExpenseCategory` | `key`، `label`، `position` | `user`؛ `unique_together = [['user','key']]` |
-| `Task` / `TaskSubmission` | `status`، `priority`، `total_work_time` | `assigned_to`/`created_by` → User، `tenant` |
-| `UserDevice` (#168) | `key` (فريد ومفهرس — وهو ما ترسله الواجهة كما هو اليوم)، `device_name` المشتقّ، `label` يكتبه المستخدم ويعلو المشتقّ، `user_agent` للتشخيص، `ip_address`، `last_active_at`، `is_primary` | `user` فقط — **بلا tenant** كـ`PersonalExpense`: الجهازُ والمفتاحُ يخصّان **حسابَ المستخدم عبر كل شركاته**، والشركةُ تُحسم في كل طلبٍ بترويسة `X-Tenant-Id`؛ فربطُه بشركةٍ واحدة يحبس جهازَ المستخدم عن بقيّة شركاته. أساسيٌّ واحدٌ على الأكثر لكل مستخدم — **وقيدٌ غيرُ مشروطٍ يفرضه المحرّك فعلاً**: كان شرطيّاً (`condition=is_primary`) وMySQL تتجاهل الفرادةَ المشروطة بصمت (`models.W036`)، فصار على عمودٍ مُولَّدٍ مخزَّن (`primary_user_key` = `user_id` حين `is_primary` وإلا `NULL`) و`NULL` المكرَّرُ مسموحٌ فلا تتزاحم الأجهزةُ الثانوية. والتنزيلُ في `UserDevice.save` باقٍ **وصار تحت `select_for_update`** على أجهزة المستخدم: «افحص ثمّ اكتب» كانت تسابق نفسَها |
-| `AttendanceRecord` | `date`، `punch_in_time`، `punch_out_time`، `status` | `user`؛ `unique_together = [['user','date']]` |
-| `PointsHistory` | `task_points`، `attendance_points`، `total_points` | `user`؛ `unique_together = [['user','date']]` |
+كلها في `hr/models.py`، وكل model يحمل `tenant` FK إلا ثمانية: `PersonalExpense` · `PersonalExpenseSheet` · `PersonalExpenseCategory` · `UserDevice` معزولة بـ`user`، و`TaskSubmission` · `ApprovalStep` · `PayslipAdvance` · `ContractComponent` بلا عزلٍ ذاتي فتُفلتر عبر أبيها (`task` · `request` · `payslip` · `contract`).
+- `Task` — مهمة قديمة (`tenant`، `assigned_to`).
+- `TaskSubmission` — تسليم (`task`، `user`، `status`).
+- `AttendanceRecord` — حضور قديم (`user`، `date`، `status`)؛ فريد `(user, date)`.
+- `PersonalExpense` — مصروف شخصي (`user` فقط، **بلا tenant ولا FK محاسبي**؛ `date`، `amount`، `category`، `sheet`).
+- `PersonalExpenseSheet` — ورقة (`user`، `name`)؛ فريد `(user, name)`.
+- `PersonalExpenseCategory` — فئة (`user`، `key`، `label`)؛ فريد `(user, key)`.
+- `Employee` — دائم `monthly` أو جزئي `hourly`؛ `account` PROTECT، `user` SET_NULL؛ فريد `(tenant, code)`.
+- `WorkLog` — ساعات يوم (`employee`، `date`، `hours`)؛ فريد `(employee, date)`.
+- `AttendanceAdjustment` — غياب/تأخير (`kind`، `days`/`minutes`، `is_deductible`).
+- `Payslip` — لقطات الكشف (`net`، `advance_deduction`، `net_payable`، `status`)؛ `employee` PROTECT، `run` SET_NULL؛ فريد `(employee, period_start, period_end)`.
+- `PayrollPayment` — صرف (`date`، `amount`، `payslip` SET_NULL، `cash_account`).
+- `PointsHistory` — نقاط يوم (`user`، `date`، `total_points`)؛ فريد `(user, date)`.
+- `Department` — قسم شجري (`parent`، `branch`، `manager` موظف)؛ فريد `(tenant, name)`.
+- `JobTitle` — مسمّى (`department`)؛ فريد `(tenant, name)`.
+- `WorkLocation` — موقع بصمة (إحداثيات، نصف قطر، جيو/صورة/IP)؛ فريد `(tenant, name)`.
+- `Shift` — وردية بفترة أو فترتين (سماح، إضافيّ، عطلة أسبوعية)؛ فريد `(tenant, name)`.
+- `ShiftAssignment` — إسناد (`employee`، `shift` PROTECT، `start_date`، `end_date` فارغ=مفتوح).
+- `CheckEvent` — بصمة خام لا تُعدَّل/تُحذف (`accepted`، `reject_reason`، `is_voided`).
+- `AttendanceDay` — يوم مشتق (`employee`+`date` فريدان، `shift`، `status`، `is_manual_override`).
+- `LeaveType` — نوع إجازة باستحقاقه؛ فريد `(tenant, name)`.
+- `Holiday` — عطلة (`date`، `name`)؛ فريد `(tenant, date)`.
+- `LeaveBalanceAdjustment` — تسوية رصيد (`employee`، `leave_type` PROTECT، `days` موجب/سالب).
+- `ApprovalRule` — توجيه (`kind`، `department`، `branch`، `level`، `approver_user` فارغ=أي حامل)؛ `specificity` الأعلى يغلب.
+- `EmployeeRequest` — طلب أربعة أنواع (`leave`/`advance`/`expense`/`other`؛ `status`، `date_from`/`date_to`، `amount`، `installments`).
+- `ApprovalStep` — مستوى (`request`، `level`، `approver_user`، `status`)؛ فريد `(request, level)`.
+- `Advance` — سلفة (`total`، `monthly_installment`، `remaining`، `status`، `is_disbursed` = وجود دفعة).
+- `Contract` — عقد (`start_date`/`end_date`، `pay_type`، `overtime_multiplier`، `status`).
+- `PayrollRun` — وعاء مسير (`period_start`/`period_end`، `branch`/`department`، `status`).
+- `PayslipAdvance` — ربط خصم (`payslip`، `advance`، `amount`)؛ فريد `(payslip, advance)`.
+- `ContractComponent` — بند عقد ثابت (`contract`، `kind`، `name`، `amount`).
+- `UserDevice` — جهاز دخول (`key` فريد، `is_primary`)؛ `user` فقط **بلا tenant**؛ فرادة `primary_user_key` المُولَّد (أساسي واحد لكل مستخدم، والتنزيل بـ`select_for_update`).
 
 ## دوال الـservices العامة
+**`hr/payroll.py`** (لا يوجد `hr/services.py`): `money` تقريب قرشين؛ `get_payroll_parent_account` (2112) · `get_payroll_expense_account` (5201) · `next_employee_code` · `ensure_employee_account` (حساب الموظف الابن ويتبع اسمه) · `employee_balances` · `employee_balance` · `attendance_totals` · `advance_installment` · `compute_payslip` · `apply_computation` · `post_payslip`/`unpost_payslip` · `resolve_payment_source` · `post_payroll_payment`/`unpost_payroll_payment`.
+**`hr/attendance.py`** — `evaluate_punch` · `resolve_attendance_date` · `recompute_attendance_day` · `haversine_meters` · `ip_is_allowed` · `shift_for` · `open_check_in`.
+**`hr/leave.py`** — `leave_balance` · `available_days` · `accrued_days` · `taken_days` · `adjusted_days` · `approved_leave_on`.
+**`hr/requests.py`** — `build_steps` · `submit` · `approve` · `reject` · `cancel` · `apply_approval`.
+**`hr/contracts.py`** — `effective_terms` · `active_contract` · `daily_rate` · `minute_rate` · `overtime_multiplier` · `expiring_contracts`.
+**`hr/notify.py`** — `request_submitted` · `request_decided`؛ **`hr/suite.py`** — `HrSuiteViewSetBase`؛ **`hr/attendance_api.py`** — `parse_attendance_csv`.
 
-المنطق في `hr/payroll.py` (لا يوجد `hr/services.py`):
-
-```python
-def money(value) -> Decimal:  # تقريب كل مبلغ لقرشين قبل التخزين أو الترحيل
-def get_payroll_parent_account(tenant):  # بند «2112 رواتب مستحقة للموظفين»، يُنشأ إن غاب
-def get_payroll_expense_account(tenant):  # حساب المصروف 5201 عبر tenants.services.ensure_operational_account
-def next_employee_code(tenant) -> str:  # رقم الموظف التالي لكل شركة
-def ensure_employee_account(employee: Employee):  # حساب الموظف الابن، ويتبع اسمه عند التغيير
-def employee_balances(tenant_id: int, employees) -> dict:  # أرصدة صفحة كاملة باستعلام تجميعي واحد
-def employee_balance(employee: Employee) -> Decimal:  # غلاف رقيق حول employee_balances
-def compute_payslip(employee: Employee, period_start, period_end, *,
-                    allowances=0, other_deductions=0) -> dict:  # أرقام الكشف بلا حفظ
-def apply_computation(payslip: Payslip) -> Payslip:  # إعادة احتساب مسودّة عند كل حفظ
-def post_payslip(payslip: Payslip, *, user=None) -> Payslip:  # مصروف مدين / ذمّة الموظف دائنة
-def unpost_payslip(payslip: Payslip, *, user=None) -> dict:  # إلغاء الترحيل وإعادة الكشف مسودّة
-def resolve_payment_source(tenant, account_id=None):  # الحساب المختار أو الصندوق الافتراضي
-def post_payroll_payment(payment: PayrollPayment, *, user=None) -> PayrollPayment:  # ذمّة مدينة / صندوق دائن
-def unpost_payroll_payment(payment: PayrollPayment, *, user=None) -> dict:  # يحذف قيد الصرف
-```
-
-## أهم الـAPI endpoints
-
-مركّبة تحت `api/hr/` (`core/urls.py`).
-
-| Method | المسار | الـview |
-|---|---|---|
-| POST | `/api/hr/auth/login/` · `logout/` · `signup/` · `change-password/` | `auth_api.login_view` … |
-| GET/POST | `/api/hr/employees/` | `payroll_api.EmployeeViewSet` |
-| GET | `/api/hr/employees/{id}/statement/` | `EmployeeViewSet.statement` |
-| GET/POST | `/api/hr/work-logs/` | `payroll_api.WorkLogViewSet` |
-| GET/POST | `/api/hr/attendance-adjustments/` | `payroll_api.AttendanceAdjustmentViewSet` |
-| GET/POST | `/api/hr/payslips/` | `payroll_api.PayslipViewSet` |
-| GET | `/api/hr/payslips/preview/` | `PayslipViewSet.preview` |
-| POST | `/api/hr/payslips/{id}/post_slip/` · `/unpost/` | `PayslipViewSet.post_slip` · `unpost` |
-| GET/POST/DELETE | `/api/hr/payroll-payments/` | `payroll_api.PayrollPaymentViewSet` |
-| GET/POST | `/api/hr/personal-expenses/` + `/summary/` | `views.PersonalExpenseViewSet` |
-| GET/POST | `/api/hr/personal-expense-sheets/` · `-categories/` | `views.PersonalExpenseSheetViewSet` · `…CategoryViewSet` |
-| GET/POST | `/api/hr/tasks/` · `/attendance/` · `/points/` | `views.TaskViewSet` · `AttendanceRecordViewSet` · `PointsHistoryViewSet` |
-
-## الاعتماديات
-
-**يعتمد على:**
-- `accounting` — **عبر services لا كتابة مباشرة للقيود**: `hr/payroll.py` يستورد
-  `post_journal`، `resolve_default_cash_account`، `unpost_document`؛ ويستورد نماذج `Account`
-  و`JournalLine` للقراءة وبناء الحسابات (`hr/payroll.py`)، و`allocate_child_account_code`
-  من `accounting.cashbox` (`hr/payroll.py`).
-- `tenants` — `ensure_operational_account` لضمان حساب المصروف 5201 (`hr/payroll.py`)،
-  ونموذج `Tenant` (`hr/models.py`).
-- `core` — `BaseTenantViewSet`، `get_tenant`، `require_perm` (`hr/payroll_api.py:21-23`).
-- `accountant_portal` — `LegalAccountantRoutePermission` لحجب المحاسب الخارجي
-  (`hr/views.py`، `hr/payroll_api.py`).
-- `bridge` — `FirestoreMirrorDoc` في `hr/auth_api.py`.
-
-**يعتمد عليه:** `core/reports/hr.py` يستورد `hr.models.Payslip` و`hr.models.PayrollPayment`
-و`hr.models.Employee` و`hr.models.WorkLog` و`hr.models.AttendanceAdjustment` لتقارير
-الرواتب الثلاثة (انظر «الكشفان» أدناه). الواجهة `frontend_v2` تستهلك مسارات `/api/hr/`
-(مثال: `frontend_v2/services/personalExpensesApi.ts`).
-
-## قواعد لا يجوز كسرها
-
-- **لا مسار محاسبي موازٍ**: كل قيد رواتب يمرّ بـ`post_journal` وكل تراجع بـ`unpost_document`
-  (`hr/payroll.py:1-21`، `hr/payroll.py`، `hr/payroll.py`) — لا تكتب `JournalLine` مباشرةً.
-- **قيد اعتماد الكشف سطران فقط**: مدين 5201 (المصروف) ودائن حساب الموظف 2112x بقيمة `net`
-  (`hr/payroll.py:283-288`). وقيد الصرف: مدين حساب الموظف ودائن الصندوق/البنك (`hr/payroll.py:361-366`).
-- **الاحتساب خادمي دائماً**: `perform_create`/`perform_update` تستدعيان `apply_computation`
-  (`hr/payroll_api.py`, `210`)، والمعاينة تستدعي `compute_payslip` نفسها (`hr/payroll_api.py`)
-  — مصدر أرقام واحد لا اثنان (اختبار `test_preview_matches_the_saved_slip`).
-- **الكشف المرحّل مجمَّد**: لا تعديل (`hr/payroll_api.py`)، لا حذف (`hr/payroll_api.py`)،
-  ولا إعادة احتساب (`hr/payroll.py`)؛ ولا يُرحَّل كشف صافيه ≤ 0 (`hr/payroll.py`).
-- **لا إلغاء ترحيل كشف صُرفت منه دفعات** (`hr/payroll.py:307-310`).
-- **موظف دخل الدفاتر يُعطَّل ولا يُحذف** (`hr/payroll_api.py:123-126`).
-- **سند الصرف يُرحَّل مع الحفظ في صفقة واحدة** ولا يُعدَّل — يُحذف ويُنشأ غيره
-  (`hr/payroll_api.py:276-281`، `hr/payroll_api.py:290-294`).
-- **صلاحيات ثلاث**: `hr.payroll.view` للقراءة، `hr.payroll.manage` للكتابة (`hr/payroll_api.py`)،
-  و`hr.payroll.post` للترحيل وكل كتابة على سندات الصرف (`hr/payroll_api.py`, `251`, `268`).
-- **الكتابة لا تقبل موظف شركة أخرى** حتى لو مرّ المعرّف في الجسم (`hr/serializers.py:214-228`).
-- **المصاريف الشخصية معزولة بالمستخدم لا بالشركة**، ولا تُنتج قيداً، ومدير الشركة ليس استثناءً
-  (`hr/views.py:160-168`، `hr/models.py:81-92`).
-- **شاشتها تسكن «حسابي» لا قوائم الشركة** (`frontend_v2/components/personal/MyAccountPage.tsx`،
-  مسار `/my-account`، مدخلها بطاقة المستخدم أسفل الشريط الجانبي). إعادة بندها إلى قائمة
-  الشركة تُوهم أنها مصروف شركة — وهي ليست كذلك لا بياناً ولا محاسبةً.
-- **`PersonalExpenseCategory.key` خادمي** — يُولَّد بـ`next_key` ولا يُعدَّل من العميل
-  (`hr/views.py`، اختبار `test_key_is_server_owned_and_cannot_be_rewritten`).
-- **المحاسب القانوني الخارجي محجوب عن `/api/hr/`** عدا `/api/hr/auth/`
-  (`accountant_portal/permissions.py:47-57`).
+## الـendpoints
+الجرد الكامل المولَّد في `docs/API_INDEX.md`؛ كل المسارات تحت `/api/hr/` (`hr/urls.py`) ومسارات كل وحدة في قسمها. غير البديهي:
+- الرواتب القديم مفتوح لكل شركة: `employees/` (الإنشاء يفحص `hr.employees` ويفتح الحساب في صفقة واحدة، و`statement/` كشف الكشوف والسندات والرصيد، و`ess-access/` خلف `hr_suite` و`admin.members.manage` بلا كلمة مرور صالحة)؛ `payslips/` (الاحتساب في الحفظ و`preview/` من `compute_payslip` و`post_slip/`/`unpost/` بصلاحية `hr.payroll.post`)؛ `payroll-payments/` (الحفظ والترحيل صفقة واحدة، والحذف يلغي القيد ثم يحذف، و`PUT`/`PATCH` 400).
+- الصلاحيات `hr.payroll.view`/`manage`/`post`؛ المحاسب القانوني محجوب عن `/api/hr/` عدا `/api/hr/auth/`؛ المصاريف الشخصية وأوراقها وفئاتها من `request.user`؛ `hr_suite` على `suite_router` (`SimpleRouter`) ببوابة `require_module` أولاً (404)؛ ESS تحت `/api/hr/ess/` من `request.user`؛ مصادقة الأجهزة `auth/devices/` بمفتاح لكل جهاز و`Token` + `X-Tenant-Id`.
 
 ## الكشفان — مسير الرواتب وكشف الساعات
-
-تقريران في محرّك `core/reports` (لا شاشة خاصة ولا نقطة API ثانية)، كلاهما خلف
-`hr.payroll.view` ويُصدَّران Excel وCSV ويُطبعان من الشاشة العامة:
-
-| المفتاح | ماذا يقول | مصدره |
-|---|---|---|
-| `payslips` «كشوف الرواتب» | صفٌّ لكل كشف: الساعات وأيام الغياب والأساسي والبدلات و**الخصم مفكَّكاً** (غياب · تأخير · أخرى) والصافي | لقطات `Payslip` المحفوظة — لا احتساب جديد |
-| `timesheet-daily` «كشف الساعات اليومي» | صفٌّ لكل موظف وعمودٌ لكل يوم: ساعاته أو «غ»/«ت» — ومجاميع الساعات وفوق الدوام والغياب والتأخير | `WorkLog` و`AttendanceAdjustment` مباشرةً |
-
-**الكشفان يتطابقان على المقياس الذي يُحاسَب به كل نوع، لا على «الساعات» مطلقاً.**
-`compute_payslip` لا يشتقّ ساعات إلا للموظف الجزئي؛ والدائم `worked_hours` عنده
-صفرٌ دائماً ويُحاسَب على غيابه وتأخيره. فالحارس في
-`hr/tests/test_payroll_reports.py`: مجموع ساعات الجزئي == `worked_hours`، وأيام
-غياب الدائم ودقائق تأخيره == `absence_days` و`late_minutes`. مطالبةُ كشف الساعات
-بمطابقة ساعات الدائم تعني تغيير احتساب المال — وهو ما لا يفعله تقرير.
-
-**فوق الدوام استدلالٌ للعِلم لا للتسعير**: ما تجاوز `standard_hours_per_day` في
-اليوم. لا مفهوم «أجر إضافي» في محرّك الرواتب أصلاً، فالعمود يُقرأ ولا يُحتسب.
-
-**سقف الفترة 31 يوماً** (`TIMESHEET_MAX_DAYS`) — الكشف عمودٌ لكل يوم، وما فوق
-الشهر جدولٌ لا يُقرأ ولا يُطبع؛ وتجاوزه يعود 400 برسالته. والتقرير يُعلن «هذا
-الشهر» نطاقاً افتراضياً (`ReportFilter.default`) فلا يُفتح على رسالة خطأ.
+تقريران في `core/reports/hr.py` خلف `hr.payroll.view` (Excel/CSV/طباعة من الشاشة العامة): `payslips` «كشوف الرواتب» من لقطات `Payslip` والخصم مفكَّكاً، و`timesheet-daily` «كشف الساعات اليومي» صفٌّ لكل موظف وعمودٌ لكل يوم من `WorkLog` و`AttendanceAdjustment` ومجاميعها.
+سقف الفترة 31 يوماً (`TIMESHEET_MAX_DAYS`) وتجاوزه 400، والافتراضي «هذا الشهر»؛ التطابق وفوق الدوام في 14، والحارس `hr/tests/test_payroll_reports.py`.
 
 ## الورقتان اللتان تُسلَّمان بيد الموظف
-
-الكشفان أعلاه **لكل الموظفين** — يُراجَعان قبل الاعتماد ولا يُسلَّمان لأحد. وما
-يُعطى للموظف ورقتان تُطبعان من شاشة الرواتب نفسها
-(`frontend_v2/components/hr/PayrollPage.tsx`) عبر القالب المشترك
-`frontend_v2/utils/printReport.ts` — **بلا نقطة API جديدة**: كل رقم فيهما محمَّل
-في الشاشة أصلاً، وبناء المحتوى في `frontend_v2/utils/payroll.ts`
-(`buildPayslipPrint`، `buildDailySheet`) كي يُختبر بلا متصفّح.
-
-| الورقة | زرّها | ماذا تحمل |
-|---|---|---|
-| **قسيمة الراتب** | «طباعة القسيمة» على سطر الكشف في تبويب «كشوف الرواتب» | هويّة الموظف والفترة والأجر المحتسب، وخمسة سطور ثابتة (الأساسي · البدلات · خصم الغياب · خصم التأخير · خصومات أخرى) وصافيها، وسطرا توقيع |
-| **كشف الدوام** | «طباعة كشف الساعات» في تبويب «السجل اليومي» | صفٌّ لكل يوم من الشهر المعروض: ساعاته (للجزئي) أو غيابه وتأخيره (للدائم)، ومجاميعها، وسطرا توقيع |
-
-**ثلاث قواعد لا تُكسَر في الورقتين:**
-
-- **لا مبلغ يُشتقّ في الواجهة.** «المتبقّي» تحديداً لا يُطبع: دفعةٌ غير مربوطة
-  بالكشف (`payslip=null`) تجعل `الصافي − المصروف` كذباً على ورقةٍ موقّعة. المطبوع
-  «المصروف من هذا الكشف» (`paid_total`) و«رصيده في الدفاتر» (`balance`) — كلاهما
-  رقمٌ خادمي يُنقل كما هو.
-- **الصفر يُطبع ولا يُحذف** — «خصم غياب 0» على ورقةٍ يوقّعها الموظف إقرارٌ بأن
-  شيئاً لم يُخصم، وحذفُ السطر يترك السؤال مفتوحاً.
-- **صفٌّ لكل يوم لا لكل سجلّ** في كشف الدوام: اليوم بلا تسجيل يبقى فراغاً ظاهراً
-  فتُرى الثغرة. وعمود الساعات للجزئي وحده — الدائم لا ساعات يومية له في النموذج
-  (`WorkLog` لا يُسجَّل إلا للجزئي)، فلا تُخترع له.
+تُطبعان من `frontend_v2/components/hr/PayrollPage.tsx` عبر `frontend_v2/utils/printReport.ts` بلا نقطة API جديدة، والبناء في `frontend_v2/utils/payroll.ts` (`buildPayslipPrint` · `buildDailySheet`).
+قسيمة الراتب بخمسة أسطر وتوقيعين، وكشف الدوام صفٌّ لكل يوم ومجاميعه؛ القاعدة 14.
 
 ## وحدة الموارد البشرية الموسّعة (`hr_suite`) — بابان في تطبيق واحد
-
-الحضور والانصراف والورديات والعقود والطلبات والسلف والخدمة الذاتية سطحٌ **مرخَّص
-لكل شركة** بمفتاح `hr_suite` (`core/modules.py`)، يُفعَّل من لوحة المنصة كما
-تُفعَّل «الأجهزة الحساسة». وسطح الرواتب القديم (`employees`، `payslips`،
-`work-logs`، `attendance-adjustments`، `payroll-payments`) **ليس مرخَّصاً ولا
-يصير كذلك**: حجبه خلف ترخيصٍ جديد كان سيُطفئ رواتب شركاتٍ تشتغل عليه اليوم.
-
-**بابُ «الحضور والغياب» (`attendance` في `frontend_v2/App.tsx`) للشركة غير المرخّصة
-دعوةُ ترقية (C2-6، قرار المالك)** لا الشاشتان القديمتان `AttendanceManagement`/
-`EmployeeAttendance` — كانتا تكتبان جلساتِ مرآة Firestore
-(`services/attendanceService.ts`) لا تصل الرواتبَ أبداً، ولم يجد فحصُ الإنتاج لشركةٍ
-غير مرخّصة بياناتٍ فيها. الحارسُ `ModuleLicenseGuard` نفسُه (بخاصيّة `upgrade`: زرُّ
-«عرض خطّتي» إلى `/settings#my-plan`) فيعرض المؤشّر أثناء التحميل. الملفّان باقيان
-بلا مستدعٍ — مرشّحان للحذف.
-
-فالقاعدة الحاكمة: **كل ViewSet جديد يرث `hr/suite.py` (`HrSuiteViewSetBase`)**،
-فيمرّ ببوابة `require_module` أولاً (404 لا 403 — 403 يُثبت وجود الوحدة) ثم
-`require_perm`. ومسارات الوحدة تُسجَّل على `suite_router` وهو **`SimpleRouter`
-لا `DefaultRouter`**: جذر الـAPI القابل للتصفّح لا يمرّ بالبوابة، فتسجيلُها على
-الراوتر العام كان سيكشف وجود الوحدة لشركةٍ غير مرخّصة.
-
-الإنفاذ آليّ لا بالمراجعة: `hr/tests/test_hr_suite_org.py`
-(`SuiteGateTest`) يمشي على `suite_router.registry` نفسه ويسقط إن أُضيف ViewSet
-بلا وراثة البوابة، أو إن ردّت نقطةٌ منها غير 404 لشركةٍ بلا ترخيص.
+سطحٌ **مرخَّص لكل شركة** بمفتاح `hr_suite` (`core/modules.py`)، وسطح الرواتب القديم (`employees` · `payslips` · `work-logs` · `attendance-adjustments` · `payroll-payments`) مفتوح لكل شركة ولا يصير مرخَّصاً.
+كل ViewSet جديد يرث `hr/suite.py` (`HrSuiteViewSetBase`) فيمرّ بـ`require_module` ثم `require_perm` على `suite_router`، والحارس `SuiteGateTest` في `hr/tests/test_hr_suite_org.py`.
+باب «الحضور والغياب» لغير المرخّصة دعوة ترقية (C2-6) عبر `ModuleLicenseGuard`؛ القاعدة 15.
 
 ### الصلاحيات ودور الخدمة الذاتية
-
-مفاتيح الوحدة كلّها تحمل `"module": "hr_suite"` في `core/access.py` فتسقط من
-الكتالوج عند عدم الترخيص: `hr.org.manage` · `hr.shifts.manage` ·
-`hr.attendance.manage` · `hr.leave.manage` · `hr.requests.view` ·
-`hr.requests.approve` · `hr.contracts.view` · `hr.contracts.manage` · `ess.self`.
-
-`ess.self` يملكه كل من يعمل في الشركة (بائع ومشترٍ ومحاسب وموظف) — المفتاح يفتح
-بيانات صاحبه وحده لأن الخادم يحلّ الموظف من `request.user` لا من معرّفٍ في
-الطلب. ودورٌ جديد **`ess` «موظف خدمة ذاتية»** أضيقُ دورٍ في النظام: `ess.self`
-وحدها، لمن يُعطى حساباً ليبصم فقط. الدور مربوط بالوحدة في `ROLE_MODULES` فيختفي
-معها، وقيمته أُضيفت إلى `UserCompanyMembership.ROLE_CHOICES`
-(هجرة `tenants/migrations/0024_hr_settings_and_ess_role.py` — وهي أيضاً الـALTER
-الذي يُصحّح العمود إن كان `ENUM` في MySQL الإنتاج).
-
-**ولماذا `ess` لا `employee`؟** لأن `employee` قيمةٌ محجوزة في هذا المستودع منذ
-ما قبل نظام الأدوار: هي دور التطبيق القديم القادم من `core/user_roles.py`
-(`django_user_app_role`) ووثائق `bridge`، ومعناها هناك «موظف عام». تسميةُ الدور
-الجديد بها كانت تصطدم من طرفين — `core/access.py` (`user_tenant_role`) يترجم
-عضوية `employee` إلى `staff` فيُرقّي كلَّ موظف خدمة ذاتية إلى صلاحيات الموظف
-العام (فاتورةً وصنفاً وجهازاً)، **و**سقوطُها في `ROLE_DEFAULTS` كان يهبط
-بمستخدمٍ قديمٍ بلا صفّ عضوية من `staff` إلى `ess.self` وحدها. اسمٌ ثالث يُغلق
-البابين بلا لمس أيٍّ من المسارين القديمين، وحارسُه
-`hr/tests/test_ess.py::EssGateTest::test_ess_role_cannot_reach_the_admin_attendance_surface`.
+مفاتيح الوحدة في `core/access.py` (`PERMISSIONS`) تحمل `"module": "hr_suite"` فتسقط بلا ترخيص: `hr.org.manage` · `hr.shifts.manage` · `hr.attendance.manage` · `hr.leave.manage` · `hr.requests.view` · `hr.requests.approve` · `hr.contracts.view` · `hr.contracts.manage` · `ess.self`.
+`ess.self` يملكه كل عامل، والخادم يحلّ الموظف من `request.user`.
+دور `ess` أضيق دور (`ess.self` وحدها) مربوط بالوحدة في `ROLE_MODULES` وقيمته في `UserCompanyMembership.ROLE_CHOICES` (`tenants/migrations/0024_hr_settings_and_ess_role.py`)؛ ولماذا لا `employee` في التاريخ؛ القاعدة 16.
 
 ### الهيكل التنظيمي (M1)
-
-الفرع موجود سلفاً في `tenants.Branch` ولم يُكرَّر. الجديد `Department` (شجرة
-بـ`parent`، ومديرها **موظف** لا مستخدم — المسؤولية التنظيمية تتبع الموظف حتى بلا
-حساب دخول) و`JobTitle`. وعلى `Employee` ثلاثة حقول اختيارية كلّها:
-`branch` · `department` · `job_title_ref`. الحقل النصّي `job_title` **باقٍ**
-ويُستعمل حين لا يُختار مسمّى معرَّف — لا هجرة هدّامة تُلقي ما كتبه الناس بأيديهم.
-
-| Method | المسار | الـview |
-|---|---|---|
-| GET/POST/PATCH/DELETE | `/api/hr/departments/` | `org_api.DepartmentViewSet` |
-| GET/POST/PATCH/DELETE | `/api/hr/job-titles/` | `org_api.JobTitleViewSet` |
-
-**قواعد لا تُكسر:** قسمٌ يضمّ موظفين أو أقساماً تابعة **يُعطَّل ولا يُمحى** —
-عليه تُوجَّه الموافقات ويُصفّى المسير، وحذفه يقطع أثر ما وُجّه به. ومسمّى
-مستعمل لموظف كذلك. و`parent` لا يجوز أن يكون القسم نفسه ولا أحد فروعه (حلقةٌ
-تُعلّق كل من يمشي الشجرة). وكل FK يُكتب عبر
-`core.api_defaults.TenantScopedPrimaryKeyRelatedField` فلا يُنسب قسمٌ لفرع شركة
-أخرى بمعرّفٍ يصل من الجسم.
+`Department` شجرة بـ`parent` ومديرها `Employee` لا مستخدم، و`JobTitle`؛ وعلى `Employee` حقول اختيارية `branch` · `department` · `job_title_ref` مع بقاء النصّ `job_title`.
+المسارات `/api/hr/departments/` و`/api/hr/job-titles/` (`hr/org_api.py` — `DepartmentViewSet` · `JobTitleViewSet`)؛ القاعدة 19.
 
 ### الحضور والانصراف (M2) — سجلٌّ خام ويومٌ مشتقّ
-
-نموذجان لا واحد، والفصل بينهما هو كل شيء:
-
-| النموذج | ماذا هو |
-|---|---|
-| `CheckEvent` | **بصمة خام لا تُعدَّل ولا تُحذف** — لحظة الضغطة بموقعها وصورتها وشبكتها، ومعها **المرفوضة أيضاً** بسببها |
-| `AttendanceDay` | **يوم مشتقّ** بقيدٍ فريد على (موظف، تاريخ) تعيد بناءه `recompute_attendance_day` من البصمات كلّ مرّة |
-
-المنطق كلّه في `hr/attendance.py`، وثلاث مسؤوليات لا رابع:
-`evaluate_punch` (أتُقبل؟) · `resolve_attendance_date` (أيّ يوم؟) ·
-`recompute_attendance_day` (ماذا كان اليوم؟). ومعها `haversine_meters`
-و`ip_is_allowed` و`shift_for` و`open_check_in`.
-
-**قواعد لا تُكسر:**
-
-- **البصمة المرفوضة تُحفظ.** من بصم خارج نطاق الشركة له حقٌّ في أن يُسأل عن
-  ذلك، والسجل الذي يمحو محاولاته يمحو معه الدليل. `accepted=False` وسببها من
-  `CheckEvent.REJECT_CHOICES`، ولا تدخل حساب اليوم.
-- **التصحيح إبطالٌ لا تعديل** (`is_voided` + `void/`) — سجلٌّ يُعاد كتابته ليس
-  سجلاً، وورقةٌ يوقّعها الموظف على ساعاته يجب أن يكون خلفها ما يُقرأ كما وقع.
-- **اليوم مشتقّ لا مُدخَل**: لا `POST` عليه (يردّ 405 برسالته) ولا `PATCH` ولا
-  `DELETE`؛ وطريقه الوحيد `override/` الذي يرفع `is_manual_override` صراحةً —
-  تصحيحٌ صامتٌ تكتسحه أوّل إعادة حساب ويضيع بلا أثر. ورفعُ العَلَم يعيد اليوم
-  إلى حكم بصماته.
-- **`recompute_attendance_day` حتميّة ومقفولة**: `select_for_update` لأن بصمتين
-  متزامنتين (ضغطتان من الهاتف) كانتا تتسابقان على قيد الفرادة.
-- **الوردية الليلية يومٌ واحد**: حين يكون الانتهاء أبكر من البدء تعبر الوردية
-  منتصف الليل، ويومُ الحضور يبقى **يوم بدايتها** — من دخل العاشرة مساءً وخرج
-  السادسة صباحاً عمل يوماً لا يومين. والبصمات حتى `OVERNIGHT_GRACE` (4 ساعات)
-  بعد نهايتها تُنسب ليوم البداية.
-- **`timezone.localdate()` وحدها** مصدرَ «اليوم» (حارسٌ في
-  `core/tests/test_docs_freshness.py`) — TZ الإنتاج `Asia/Hebron` بتوقيتٍ صيفي،
-  والنظيرةُ الساذجة تُزيح يوم الحضور ساعتين مرّتين في السنة بلا أن يشتكي شيء.
-- **بلا وردية لا يُعلَن غياب** افتراضياً: شركةٌ فعّلت الحضور ولم تبنِ جداولها
-  كانت ستستيقظ على موظفيها كلّهم «غائبين» بأثرٍ مالي في المسير. العَلَم
-  `TenantSettings.hr_absence_requires_shift` يقلبها لمن أرادها صارمة.
-- **حدُّ السياج مُعلَن**: إحداثيات المتصفّح ادّعاءٌ من العميل لا إثباتٌ مشفَّر.
-  الصورة وقائمة الـIP تجعلان التحايل مكلفاً لا مستحيلاً.
-- **قائمة IP فارغة = بلا قيد شبكة**، لا «امنع الجميع» — الفرق يقفل الشركة كلها.
-- **النافذة الزمنية فلترُ قائمة لا قيدُ وجود**: تطبيقها على مسار السجل المفرد
-  كان يجعل `void/` على بصمة الشهر الماضي يردّ 404 وهي موجودة.
-- **الوحدة محايدة مالياً**: لا قيد ولا حساب ولا مبلغ (حارس
-  `FinancialInertnessTest`). المال يبدأ حين تقرأ الرواتب `AttendanceDay`.
-
-| Method | المسار | الـview |
-|---|---|---|
-| CRUD | `/api/hr/work-locations/` | `attendance_api.WorkLocationViewSet` |
-| CRUD | `/api/hr/shifts/` · `/api/hr/shift-assignments/` | `attendance_api.ShiftViewSet` · `ShiftAssignmentViewSet` |
-| GET/POST | `/api/hr/check-events/` (+ `{id}/void/`) | `attendance_api.CheckEventViewSet` |
-| GET | `/api/hr/attendance-days/` (+ `{id}/override/`، `recompute/`) | `attendance_api.AttendanceDayViewSet` |
+`CheckEvent` بصمة خام بموقعها وصورتها وشبكتها **والمرفوضة أيضاً بسببها**، و`AttendanceDay` يوم مشتق بقيد (موظف، تاريخ) تعيد بناءه `recompute_attendance_day`.
+المنطق في `hr/attendance.py`: `evaluate_punch` · `resolve_attendance_date` · `recompute_attendance_day` · `haversine_meters` · `ip_is_allowed` · `shift_for` · `open_check_in`.
+المسارات `/api/hr/work-locations/` · `/shifts/` · `/shift-assignments/` · `/check-events/` (+`{id}/void/`) · `/attendance-days/` (+`{id}/override/`، `recompute/`) و`import/` (`hr/attendance_api.py`)؛ القواعد في 17 و18.
 
 ### الخدمة الذاتية (M3) — وأساس التطبيق الخارجي
-
-**القاعدة الحاكمة: الموظف يُحلّ من `request.user` لا من معرّفٍ في الطلب.** لا
-`?employee=` ولا معرّف في أي مسار من مسارات `ess/` — معرّفٌ يُقبل من العميل
-هنا يعني أن أي موظف يقرأ قسيمة راتب زميله بتغيير رقم. وغيابُ الربط **404 لا
-403**: مستخدمٌ بلا ملفّ موظف ليس ممنوعاً من شيء، لا وجود لبياناته أصلاً.
-
-| Method | المسار | ماذا يعيد |
-|---|---|---|
-| GET | `/api/hr/ess/me/` | هويّة الموظف + مواقع بصمته المرشَّحة + يومه الجاري |
-| GET | `/api/hr/ess/my-day/` | حالة اليوم + الوردية + **الجلسة المفتوحة** |
-| GET | `/api/hr/ess/my-month/?month=` | ملخّص الشهر وأيامه |
-| GET | `/api/hr/ess/my-schedule/` · `my-payslips/` | جدول المناوبات · القسائم **المرحّلة وحدها** |
-| POST | `/api/hr/ess/check-in/` · `check-out/` | بصمة — القرار الجغرافي خادميّ |
-
-**قواعد لا تُكسر:**
-
-- **الرفض يعود 200 مع `accepted=false` وسببه**، لا 4xx: البصمة سُجّلت فعلاً وما
-  جرى قرارُ سياسةٍ يُشرح للموظف، لا خطأٌ في طلبه. و4xx تُحجَز لخطأ الترتيب
-  (دخولٌ فوق دخولٍ مفتوح، أو خروجٌ بلا دخول) — وهو حارسٌ خادميّ لأن زرّاً
-  مضغوطاً مرّتين أو تبويبين مفتوحين كانا يفتحان جلستين.
-- **بداية العدّاد الحيّ خادميّة** (`open_session.since` + `server_now`): العدّاد
-  يقيس ما يصير مالاً، فالواجهة تَعُدّ منها ولا تخترعها — ولو أُغلق التبويب
-  وأُعيد فتحه عاد من حيث كان.
-- **القسيمة المسودّة لا تُعرض على صاحبها**: رقمٌ لم يُعتمد بعد وقد يتغيّر، وعرضُه
-  يُنشئ توقّعاً بمبلغٍ لم تقرّه الشركة.
-- **نسبة الحضور تُحتسب على أيام الدوام المتوقَّعة وحدها**؛ العطلة الأسبوعية
-  والرسمية ليستا حضوراً ولا غياباً، وإقحامُها يخفض نسبة كلِّ منتظم. وشهرٌ بلا
-  يومٍ متوقَّع يعيد `null` لا صفراً ولا مئة.
-- **الخنق**: `ess` (120/دقيقة) و`ess_punch` (10/دقيقة) — الضغطة المتكرّرة على
-  زرّ التسجيل تُنتج صفوفاً في سجلٍّ لا يُحذف منه شيء. والصنفان (`hr/ess_api.py`
-  (`EssThrottle` · `EssPunchThrottle`)) يرثان `UserRateThrottle` بنطاقٍ مسمّى لا
-  `ScopedRateThrottle`: الأخيرُ يقرأ `view.throttle_scope` ويسمح بكلّ طلبٍ إن غاب،
-  ونقاطُ `@api_view` بلا تلك السمة — فكانا لا يخنقان شيئاً حتى D-6. يحرسهما
-  `hr/tests/test_ess.py` (`EssThrottleTest`) على LocMemCache.
-- **حساب الخدمة الذاتية يُفتح بلا كلمة مرور قابلة للاستعمال**
-  (`/api/hr/employees/{id}/ess-access/`): كلمةٌ تعبر استجابةَ API تُكتب في سجلٍّ
-  ما وتبقى فيه — والموظف يضبطها بمسار «نسيت كلمة المرور» المعتاد.
-
-**عقد التطبيق الخارجي (جوّال ESS)** — لا شيء جديد يلزمه:
-
-1. `POST /api/hr/auth/login/` بـ`{username, password}` ← `{token, user}`.
-   المفتاح **غير منتهي الصلاحية**، ومحاولات الدخول الفاشلة محدودة (10 كل 15
-   دقيقة) فيردّ 429 مع `Retry-After`.
-   **وهو منذ #168 مفتاحٌ لكلّ جهازٍ لا لكلّ مستخدم** (`hr.models.UserDevice`
-   عبر `hr.authentication.DeviceTokenAuthentication`): كلُّ تسجيل دخولٍ يُنشئ
-   صفَّ جهازٍ بمفتاحه الخاصّ، فالدخولان يعطيان مفتاحين مختلفين، والخروجُ يُبطل
-   جهازَه وحدَه. **وعقدُ الشبكة لم يتغيّر حرفاً** فلا يحتاج التطبيقُ نسخةً
-   جديدة. وصفوفُ `rest_framework.authtoken` الباقيةُ من قبل الترقية **نُسخت
-   أجهزةً بنفس مفاتيحها ثمّ صارت بياناتٍ خاملة** — لا مسارَ يُصادِق بها، وإلّا
-   لصار الصفُّ القديم مفتاحاً يُحيي جهازاً أُبطل.
-2. كل نداءٍ بعدها يحمل `Authorization: Token <t>` و`X-Tenant-Id: <رقم الشركة>`.
-3. الصورة تُرفع أولاً بـ`POST /api/media/upload/` ثم يُرسَل رابطها في الحمولة —
-   لا مسار رفعٍ ثانٍ لهذه الوحدة.
-4. حمولة البصمة: `{lat, lng, accuracy?, photo_url?}`؛ والردّ يحمل `accepted`
-   و`reject_reason` و`reject_label` و`today` كاملاً.
-5. شركةٌ بلا ترخيص `hr_suite` تردّ **404** على كل ما سبق.
+الموظف يُؤخذ من صاحب الجلسة، والقاعدة 16 تحكم السلوك كله.
+المسارات تحت `/api/hr/ess/`: `GET me/` · `my-day/` · `my-month/?month=` · `my-schedule/` · `my-payslips/` (المرحّلة وحدها) و`POST check-in/` · `check-out/` عبر `hr/ess_api.py`؛ ثلاث طبقات `hr_suite` ثم `ess.self` ثم ربط الموظف.
+عقد التطبيق: `POST /api/hr/auth/login/` يعيد `{token, user}` بمفتاح لكل جهاز منذ #168 (`UserDevice`)، والمفتاح لا تنتهي صلاحيته بل يُبطَل، وصفوف `authtoken` القديمة لا يُصادَق بها (`hr/authentication.py` (`DeviceTokenAuthentication`))، والدخول الفاشل محدود بـ10 كل 15 دقيقة لكل بريد ولكل IP ثم 429 مع `Retry-After`، وكل نداء يحمل `Authorization: Token <t>` و`X-Tenant-Id`، والصورة تُرفع بـ`POST /api/media/upload/` ثم رابطها في `{lat, lng, accuracy?, photo_url?}`؛ شركة بلا `hr_suite` تردّ 404؛ القواعد السلوكية (الرفض، العدّاد، المسودّة، نسبة الحضور، الخنق) في 16.
 
 ### الاستيراد والتقارير (M4)
-
-**الاستيراد CSV لا XLSX** (`POST /api/hr/attendance-days/import/`): لا
-`openpyxl` في `requirements.txt`، وإضافةُ تبعيةٍ ثقيلة لأجل صيغةٍ يُصدّرها
-Excel نفسه بنقرتين ثمنٌ لا مقابل له. الأعمدة `code, date, time_in, time_out`
-والترويسة اختيارية وتُقبل بالعربية أو الإنجليزية وبأي ترتيب. القارئ دالّةٌ
-خالصة (`attendance_api.parse_attendance_csv`) **مُختبَرة وحدها** — قارئٌ مدفون
-في نقطة HTTP لا يُختبر إلا برفع ملف فتبقى حالاته الحدّية بلا حارس.
-
-**قواعد لا تُكسر:** الصفّ الخاطئ لا يُسقط الملف (يُجمَع خطؤه برقم سطره
-ويُكمَل — ملفٌ من مئة صفٍّ يُرفض كلّه لأجل صفٍّ واحد يترك صاحبه بلا طريق) ·
-`dry_run` يفحص بلا كتابة، والواجهة تفرض الفحص قبل الاستيراد · خروجٌ أبكر من
-دخوله في السطر نفسه يُفهم **وردية ليلية** عبرت منتصف الليل · سقف الملف
-2 ميغابايت.
-
-**والتصدير بلا كود جديد** — عبر محرّك التقارير القائم. ثلاثة تقارير في
-`core/reports/hr_attendance.py`، كلّها `module="hr_suite"` فتردّ 404 لشركة غير
-مرخّصة:
-
-| المفتاح | ماذا يقول |
-|---|---|
-| `hr-attendance-grid` | صفٌّ لكل موظف وعمودٌ لكل يوم (سقف 31 عموداً) — ✓ ت غ إ ع — ومجاميع الفترة |
-| `hr-attendance-summary` | أيام الحضور والغياب والتأخير والساعات و**نسبة الحضور** لكل موظف |
-| `hr-check-events` | كل بصمة بمصدرها وموقعها ومسافتها — ومعها المرفوضة وسببها |
-
-**وفي الطريق أُغلقت فجوة قائمة**: `ReportSpec.module` كان يحرس **التشغيل**
-(404) ولا يحرس **الفهرس** — تقارير الوحدات كانت محميّةً بالصدفة لأن مفاتيح
-صلاحياتها هي نفسها مقيّدة بالوحدة، وهو ما لا يصحّ الاتّكال عليه. صار
-`core/reports_api.py::reports_catalog` يصفّي بالوحدة أولاً ثم بالصلاحية —
-نفس ترتيب كل بوابة في المشروع. بلا ذلك كان تقرير وحدةٍ غير مرخّصة يظهر في
-الفهرس ثم يردّ 404 عند فتحه: فهرسٌ يَعِد بما لا يُنجزه، ويُثبت للشركة وجودَ
-وحدةٍ لم تشترِها.
+استيراد الحضور عبر `POST /api/hr/attendance-days/import/` (`hr/attendance_api.py` (`parse_attendance_csv`))، بترويسة اختيارية عربية أو إنجليزية بأي ترتيب، والخطأ يُجمَع برقم سطره؛ الصيغة والسقف و`dry_run` في القاعدة 23.
+ثلاثة تقارير في `core/reports/hr_attendance.py` (`module="hr_suite"`، 404): `hr-attendance-grid` (سقف 31) · `hr-attendance-summary` · `hr-check-events`.
+والفهرس يصفّي بالوحدة ثم الصلاحية في `core/reports_api.py` (`reports_catalog`).
 
 ### الإجازات والطلبات والموافقات (M5)
-
-**رصيد الإجازة محسوبٌ من دفتره لا مخزَّنٌ في عمود** (`hr/leave.py`):
-
-    الرصيد = منحةُ السنة + (استحقاقٌ شهري × شهور الخدمة) + تسوياتٌ يدوية
-             − أيامٌ اعتُمدت هذه السنة
-
-عمودُ رصيدٍ محفوظ يفترق عن دفتره عند أول تعديلٍ رجعيّ (طلبٌ أُلغي بعد
-اعتماده، تاريخ تعيينٍ صُحِّح، قاعدةُ استحقاقٍ تغيّرت) ولا يُكتشف فرقُه إلا
-حين يشتكي صاحبه — وهو نفس سبب اشتقاق رصيد الموظف في الرواتب من قيوده.
-والسنة **تقويمية**، والاستحقاق يبدأ من الأكبر بين بدايتها وتاريخ التعيين.
-
-**والطلبات قيد المراجعة تحجز الرصيد** (`available_days`): بلا ذلك يقدّم الموظف
-ثلاثة طلبات بكامل رصيده فتمرّ كلّها لأن كلاً منها وحده يكفيه.
-
-دورة الاعتماد في `hr/requests.py` — **آلةُ حالاتٍ واحدة لأربعة أنواع** لأن
-الدورة واحدة، وأربع نسخٍ من قاعدةٍ هي أربع فرصٍ لانزياحها:
-
-    مسودّة ──تقديم──▶ قيد المراجعة ──موافقة كل المستويات──▶ موافق
-        │                   │
-        └──── إلغاء ────────┴──رفض أي مستوى──▶ مرفوض
-
-**قواعد لا تُكسر:**
-
-- **الحالة لا تُكتب بـ`PATCH`** — أفعالٌ صريحة (`submit`/`approve`/`reject`/
-  `cancel`)؛ حقلُ حالةٍ قابلٌ للكتابة يتخطّى سلسلة الاعتماد كلها بطلبٍ واحد.
-- **المستويات تُبنى كاملةً لحظة التقديم** لا خطوةً بخطوة: الطلب يجب أن يُظهر
-  لصاحبه **أين وصل ومن بقي**.
-- **الرفض يقطع السلسلة فوراً** — مستوى ثانٍ يُسأل بعد رفض الأول يفتح باب
-  اعتمادٍ يناقض رفضاً قائماً.
-- **معتمِدٌ مسمّى لا يتجاوزه أحدٌ بالصلاحية**: التسمية قرارٌ تنظيمي، وتجاوزُها
-  يُفرغه من معناه. والخطوة بلا اسم يبتّ فيها أي حاملٍ لـ`hr.requests.approve`.
-- **أخصّ قاعدةٍ تغلب لكل مستوى** (`ApprovalRule.specificity`): قاعدةٌ لقسمٍ
-  بعينه تسبق قاعدةً عامّة، وإلا احتاج كل قسمٍ إلى نسخةٍ من كل قاعدة عامّة.
-- **بلا قواعد مضبوطة يُبنى مستوىً واحد مفتوح** — شركةٌ لم تضبط قواعدها يجب أن
-  تستطيع تشغيل الطلبات، لا أن تجد طلباً معلّقاً بلا أحدٍ يبتّ فيه.
-- **لا موظفٌ يقدّم باسم زميله ولا يقرأ طلباته**: من لا يملك `hr.requests.view`
-  يرى طلباته هو وحدها، والإنشاء يُنسب لصاحب الجلسة لا لمن سُمّي في الحمولة.
-- **الطلب المعتمَد لا يُلغى من هذا الباب** — إلغاؤه يفكّ أثراً وقع فعلاً.
-
-**الإشعارات خادمية** (`hr/notify.py`) — وهي **أول مسار إرسالٍ خادميّ في هذا
-المستودع**: الجرس يقرأ `notifications` في مرآة `bridge`، وكان كلُّ ما يكتب فيها
-متصفّحاً. الطلب يُقدَّم فيجب أن يصل مَن يعتمده ولو كان تطبيقه مغلقاً. ولا
-يُسقِط الإشعارُ الفعلَ الأصلي مهما فشل (نفس عقد `core/activity.py`)، والوثيقة
-تطابق `frontend_v2/types/notification.ts` حرفاً بحرف.
+رصيد الإجازة محسوب من دفتره لا مخزَّن في عمود (`hr/leave.py` (`leave_balance`))؛ المعادلة والحجز في القاعدة 20.
+آلة حالات واحدة لأربعة أنواع في `hr/requests.py` (`build_steps` · `submit` · `approve` · `reject` · `cancel`) ومساراتها `leave-types/` · `holidays/` · `leave-adjustments/` · `approval-rules/` · `requests/` · `advances/` (`hr/requests_api.py`)؛ القواعد في 20 و21.
+الإشعارات خادمية في `hr/notify.py` (`request_submitted` · `request_decided`) عبر مرآة `bridge`، لا تُسقط الفعل، وتطابق `frontend_v2/types/notification.ts`.
 
 ### العقود (M6) — مصدر أرقام الراتب
-
-**سؤالٌ واحد لكل من يحتاج رقماً**: `hr/contracts.py` (`effective_terms`). العقد
-النشط يتقدّم، وحقول `Employee` تبقى fallback — **لا هجرة هدّامة**: شركةٌ لم
-تبنِ عقودها بعد يبقى راتبها يُحسب كما كان بالضبط، وهذا شرط لأن الوحدة تُضاف
-إلى نظامٍ يدفع رواتب اليوم.
-
-**ولا لغةَ صيغٍ**: بنودُ العقد مبالغُ ثابتة (استحقاق/خصم) تصبّ في البدلات
-والخصومات. دفترة تُتيح صيغاً («{إيرادات المبيعات} × 0.05») وهو ما نؤجّله
-عمداً — محرّكُ صيغٍ نصفُ مبنيّ في مسار المال أخطرُ من غيابه، والعمولة تُدخَل
-اليوم بنداً بمبلغها المحسوب.
-
-**قواعد لا تُكسر:** الحالة بأفعالٍ (`activate`/`terminate`) لا بـ`PATCH` ·
-`activate` يُنهي العقد النشط السابق **عشيّة** بداية الجديد فلا يومَ يغطّيه
-عقدان (وإلا اختار المُحلّل أحدهما بترتيب الصفوف — أي تغيّر الراتب بلا قرار) ·
-عقدٌ نشط لا يُحذف · تنبيه الانتهاء **محسوبٌ عند فتح الشاشة** لا مُرسَلٌ ليلاً
-(لا مجدول في هذه المنصة؛ ثمنُه أن من لا يفتح التطبيق لا يُنبَّه).
+سؤال واحد لكل من يحتاج رقماً: `effective_terms` في `hr/contracts.py`؛ العقد النشط يتقدّم وحقول `Employee` تبقى fallback بلا هجرة هدّامة؛ بنود العقد مبالغ ثابتة (`ContractComponent`) بلا لغة صيغ.
+المسار `/api/hr/contracts/` (`hr/contracts_api.py` — `ContractViewSet`)؛ القاعدة 22.
 
 ### تكامل الرواتب والسلف والمسير (M7)
-
-`compute_payslip` صار يجمع **ثلاثة مصادر لا يُلغي بعضُها بعضاً**:
-(1) الشروط السارية من `hr/contracts.py` · (2) الحضور المشتقّ من
-`AttendanceDay` · (3) المدخلات اليدوية (`AttendanceAdjustment` و`WorkLog`)
-كما كانت. توليدُ صفوف adjustments من الحضور كان البديل، وكان يعني حذفاً
-وإعادةَ توليد عند كل إعادة حساب — ولا يعبّر عن الإضافي أصلاً.
-
-**والأجر الإضافي جديدٌ كلّياً**: لم يكن له وجودٌ في المحرّك قبل الوحدة (كان
-يُستدلّ عليه في التقرير ولا يُسعَّر). سعرُه
-`دقائق × أجر الدقيقة × المضاعف`، والمضاعف: العقد أولاً ثم الوردية ثم **1** —
-لا صفر، فالساعة بلا مضاعفٍ تبقى ساعةَ عملٍ تُدفع.
-
-**محاسبة السلفة — القاعدة التي لا تُكسر:**
-
-| الحدث | القيد |
-|---|---|
-| صرف السلفة | **مدين** حساب الموظف 2112x / **دائن** الصندوق (سند `PayrollPayment` عادي بمرجع `advance`) |
-| ترحيل القسيمة | **مدين** 5201 / **دائن** حساب الموظف بـ**`net` كاملاً** |
-| قسط السلفة | **لا قيد** — يتصافى داخل حساب الموظف نفسه |
-
-`net` ما يدخل الدفاتر و`net_payable` ما يقبضه الموظف. أيُّ «قيد سداد» إضافي
-هنا **عدٌّ مزدوج** يُبخس المصروف ويضاعف السداد — حارسُه
-`test_no_extra_journal_is_created_for_the_installment`.
-
-**وتفاصيل تُكسر بسهولة:** الخصم يرتبط بـ**الترحيل** لا بالاحتساب (مسودّةٌ
-تُحسب عشر مرّات، والربط بالاحتساب كان ينقص الرصيد عشراً) · السلفة **المصروفة**
-وحدها تُخصم (سلفةٌ اعتُمدت ولم يُصرَف مالُها ليست دَيناً بعد) · القسط لا يتجاوز
-المتبقّي **ولا الصافي** (موظفٌ يقبض صفراً مشكلةٌ إنسانية قبل أن تكون محاسبية) ·
-وإلغاء الترحيل يقرأ ما خُصم فعلاً من `PayslipAdvance` لا يُعيد حسابه (قواعد
-الأقساط قد تكون تغيّرت بينهما).
-
-**والمسير وعاءٌ لا حساب**: كل قسيمة فيه تمرّ بـ`compute_payslip` و
-`post_payslip` نفسيهما. ترحيلٌ يفشل على قسيمةٍ لا يُسقط الباقي بل يُبلَّغ باسم
-صاحبها وسببه · وحذف مسيرٍ مسودّة يُحرّر قسائمه ولا يحذفها (`SET_NULL`) لأن
-القسيمة مستندٌ قائمٌ بذاته.
-
-**وفي الطريق حُصِّن عطلٌ كامن في `ensure_employee_account`**: كان يقرّر من
-`employee.account_id` في الذاكرة، فنسخةٌ قديمة (عمليةٌ سابقة في نفس الطلب
-أنشأت الحساب وحفظته) تُنشئ **حساباً ثانياً للموظف الواحد** فينشقّ رصيده بين
-حسابين بلا أن يشتكي شيء. صار يعيد قراءة المعرَّف من قاعدة البيانات قبل الإنشاء.
+`compute_payslip` يجمع ثلاثة مصادر: الشروط من `hr/contracts.py` · الحضور من `AttendanceDay` · المدخلات اليدوية (`AttendanceAdjustment` و`WorkLog`).
+`net` للدفاتر و`net_payable` لما يستلمه الموظف؛ معادلة الإضافي في 22.ب.
+السلفة تُصرف بـ`PayrollPayment` بمرجع `advance`، والمسير في `/api/hr/payroll-runs/` (`hr/contracts_api.py` (`PayrollRunViewSet`)) يمرّ كل قسيمةٍ فيه بـ`compute_payslip` و`post_payslip`؛ القاعدتان 22.ج و22.د.
 
 ### الحدود والتقارير (M8)
+حدّ خطة `hr.employees` في `core/plans.py` (`enforce_limits`): Basic 10 · Pro 50 · Enterprise ∞، ويعدّ النشطين وحدهم ويُفحص قبل الإنشاء في `EmployeeViewSet.perform_create`.
+تقرير رابع `hr-leave-balances` في `core/reports/hr_attendance.py`.
 
-حدّ خطة جديد `hr.employees` في `core/plans.py` (Basic 10 · Pro 50 ·
-Enterprise ∞) — نظيرُ `company.members` وليس بديلَه: العضو حسابُ دخول، والموظف
-ملفُّ رواتبٍ وحضور، وأكثرُ الموظفين بلا حساب دخول أصلاً. **والنشطون وحدهم
-يُعدّون** — الموظف المعطَّل سجلٌّ تاريخي لا مقعدٌ مشغول.
+## الاعتماديات
+**يعتمد على:** `accounting` عبر services (`post_journal` · `resolve_default_cash_account` · `unpost_document`) ونماذج `Account`/`JournalLine` للقراءة و`allocate_child_account_code` (`hr/payroll.py`)؛ `tenants` (`ensure_operational_account` لحساب 5201)؛ `core` (`BaseTenantViewSet` · `get_tenant` · `require_perm` · `require_module` · `enforce_limits` · `TenantScopedPrimaryKeyRelatedField`)؛ `accountant_portal` (`LegalAccountantRoutePermission`)؛ `bridge` (`FirestoreMirrorDoc` في `hr/auth_api.py`).
+**يعتمد عليه:** `core/reports/hr.py` و`core/reports/hr_attendance.py` يقرآن نماذج `hr`؛ واجهة `frontend_v2` تستهلك `/api/hr/`.
 
-وتقريرٌ رابع في `core/reports/hr_attendance.py`: `hr-leave-balances`.
+## قواعد لا يجوز كسرها
+التفصيل والأسباب في `docs/history/modules/hr.md`.
 
-## الاختبارات المهمة
+1. **لا مسار محاسبي موازٍ:** كل قيد عبر `post_journal` وكل تراجع عبر `unpost_document` بلا `JournalLine` مباشرة؛ `hr/payroll.py` (`post_payslip`).
+2. **اعتماد الكشف سطران:** مدين 5201 ودائن حساب الموظف 2112x بـ`net`، والصرف مدين حسابه ودائن الصندوق/البنك؛ `hr/payroll.py` (`post_payslip`) و`hr/payroll.py` (`post_payroll_payment`).
+3. **الاحتساب خادمي:** الحفظ (`perform_create`/`perform_update`) والمعاينة من `apply_computation` و`compute_payslip` نفسها؛ `hr/payroll.py` (`compute_payslip`)؛ يحرسه `test_preview_matches_the_saved_slip`.
+4. **الكشف المرحّل مجمَّد:** لا تعديل ولا حذف ولا إعادة احتساب، ولا يُرحَّل صافيه ≤ 0؛ `hr/payroll_api.py` (`PayslipViewSet`).
+5. **لا إلغاء ترحيل كشف صُرفت منه دفعات**؛ `hr/payroll.py` (`unpost_payslip`).
+6. **موظف دخل الدفاتر يُعطَّل ولا يُحذف**؛ `hr/payroll_api.py` (`EmployeeViewSet`).
+7. **سند الصرف يُرحَّل مع الحفظ في صفقة واحدة** ولا يُعدَّل بل يُحذف ويُنشأ غيره؛ `hr/payroll_api.py` (`PayrollPaymentViewSet`).
+8. **ثلاث صلاحيات:** `hr.payroll.view` قراءة و`hr.payroll.manage` كتابة و`hr.payroll.post` ترحيل وكل كتابة على سندات الصرف؛ `hr/payroll_api.py` (`require_perm`).
+9. **الكتابة لا تقبل موظف شركة أخرى** ولو مرّ المعرّف في الجسم؛ `hr/serializers.py` (`EmployeeRefMixin`).
+10. **المصاريف الشخصية معزولة بالمستخدم لا بالشركة**، بلا قيد، ومدير الشركة ليس استثناءً؛ `hr/views.py` (`PersonalExpenseViewSet`).
+11. **شاشتها في «حسابي» (مسار `/my-account`) لا قوائم الشركة** — إعادتها لقائمة الشركة تُوهم أنها مصروف شركة؛ `frontend_v2/components/personal/MyAccountPage.tsx`.
+12. **`PersonalExpenseCategory.key` خادمي** يُولَّد بـ`next_key` ولا يُعدَّل من العميل؛ `hr/views.py` (`PersonalExpenseCategoryViewSet`)؛ يحرسه `test_key_is_server_owned_and_cannot_be_rewritten`.
+13. **المحاسب القانوني محجوب عن `/api/hr/`** عدا `/api/hr/auth/`؛ `accountant_portal/permissions.py` (`LegalAccountantRoutePermission`).
+14. **الكشفان والورقتان:** كشف الساعات اليومي ومسير الرواتب يقرآن المقياس نفسه لكل نوع: ساعات الجزئي `worked_hours`، وغياب الدائم وتأخيره `absence_days`/`late_minutes`. لكن الكشف اليومي يقرأ `WorkLog` و`AttendanceAdjustment` وحدهما، و`compute_payslip` يضيف غياب `AttendanceDay` وتأخيره، فالتطابق مضمون لشركةٍ بلا أيام حضور مشتقة فقط. وعمود «فوق الدوام» في الكشف معلومة لا تُسعَّر، والمسعَّر `AttendanceDay.overtime_minutes`. الورقتان المطبوعتان لا تشتقّان مبلغاً ولا «المتبقّي» بل تطبعان `paid_total`/`balance` كما وردا، وتطبعان الصفر، وفي ورقة الدوام صفٌّ لكل يوم وعمود الساعات للجزئي وحده؛ `core/reports/hr.py` (`_timesheet_daily`) و`frontend_v2/utils/payroll.ts` (`buildPayslipPrint`).
+15. **بوابة `hr_suite`:** كل ViewSet يرث `HrSuiteViewSetBase` فيفحص `require_module` أولاً (404 لا 403) ثم `require_perm` ومساراتها على `SimpleRouter`؛ السطح القديم غير مرخّص ولا يصير كذلك؛ `hr/suite.py` (`HrSuiteViewSetBase`).
+16. **الخدمة الذاتية:** الموظف يُؤخذ من `request.user` لا من معرّفٍ في الطلب، وغياب الربط 404. البصمة المرفوضة ردّها 200 مع `accepted=false` والسبب، و4xx لخطأ الترتيب وحده (دخولٌ فوق دخولٍ مفتوح، أو خروجٌ بلا دخول). العدّاد يُحسب من `open_session.since` و`server_now` لا من ساعة الجهاز. القسيمة المسودّة لا تُعرض. نسبة الحضور على الأيام المتوقَّعة وحدها، و`null` حين لا يوم متوقَّع. الخنق 120/دقيقة (`EssThrottle`) و10/دقيقة للبصمة (`EssPunchThrottle`)، وكلاهما يرث `UserRateThrottle` لأن `ScopedRateThrottle` لا يخنق `@api_view`. و`ess-access/` ينشئ حساباً بلا كلمة مرور قابلة للاستعمال؛ `hr/ess_api.py` (`EssThrottle`).
+17. **البصمة الخام واليوم المشتق:** `CheckEvent` لا يُعدَّل ولا يُحذف: المرفوضة تُحفظ بسببها، والتصحيح إبطالٌ عبر `void/` (`is_voided`)، وكلتاهما خارج حساب اليوم. `AttendanceDay` لا يُدخل ولا يُعدَّل مباشرة، وتصحيحه عبر `override/` الذي يرفع `is_manual_override` فلا تمسّه `recompute_attendance_day` بعدها، وإرسال `is_manual_override=false` يعيده لحكم بصماته. `recompute_attendance_day` حتمية ومقفولة. الوردية الليلية تُنسب ليوم بدايتها، ومعها كل بصمة حتى 4 ساعات بعد **نهاية الوردية** (`OVERNIGHT_GRACE`). ومصدر اليوم `timezone.localdate()` وحدها؛ `hr/attendance.py` (`resolve_attendance_date`).
+18. **سياسات الحضور والحياد المالي:** يومٌ بلا وردية لا يُعلَن غياباً (`hr_absence_requires_shift` يقلبها). قائمة IP الفارغة تعني بلا قيد شبكة. نافذة التاريخ فلترٌ لـ`list` وحدها، لأن تطبيقها على السجل المفرد يردّ `void/` و`override/` على شهرٍ ماضٍ بـ404. إحداثيات المتصفّح ادّعاءٌ لا إثبات. وكود الحضور لا يكتب قيداً ولا حساباً ولا مبلغاً، والأثر المالي يبدأ حين يقرأ `compute_payslip` صفوف `AttendanceDay`؛ `hr/attendance.py` (`evaluate_punch`).
+19. **الهيكل التنظيمي:** قسم يضم موظفين أو أقساماً تابعة يُعطَّل ولا يُمحى ومسمّى مستعمل كذلك؛ `parent` لا يكون القسم ولا أحد فروعه؛ وكل FK عبر `TenantScopedPrimaryKeyRelatedField`؛ `core/api_defaults.py` (`TenantScopedPrimaryKeyRelatedField`).
+20. **رصيد الإجازة مشتق من دفتره:** الرصيد = منحة السنة + استحقاق شهري × شهور الخدمة + تسويات − المعتمَد هذه السنة. السنة تقويمية، وشهور الاستحقاق تُعدّ من الأحدث بين بدايتها وتاريخ التعيين. والطلب قيد المراجعة يحجز من `available_days`؛ `hr/leave.py` (`leave_balance`).
+21. **الطلبات والاعتمادات:** الحالة تتغيّر بأفعالٍ صريحة (`submit`/`approve`/`reject`/`cancel`) لا بـ`PATCH`، وقيد المراجعة لا يعدّله صاحبه، والمسودّة وحدها تُحذف، والمعتمَد لا يُلغى بـ`cancel`. مستويات الاعتماد (بحدّ `MAX_LEVELS`) تُنشأ كاملةً عند التقديم، والرفض يقطع السلسلة. المعتمِد المسمّى لا يتجاوزه أحد، والمستوى بلا اسم يبتّه أي حامل `hr.requests.approve`. القاعدة الأخصّ (`ApprovalRule.specificity`) تغلب، وبلا قواعد مستوى واحد مفتوح. من لا يملك `hr.requests.view` ولا `hr.requests.approve` يرى طلباته وحدها ولا ينشئ طلباً باسم غيره (403). والسلف تُقرأ وتُصرف بـ`hr.payroll.post` ولا تُنشأ مباشرة (405)؛ `hr/requests.py` (`build_steps`) و`hr/requests_api.py` (`EmployeeRequestViewSet`).
+22. **العقود والرواتب والسلف:** `hr/contracts.py` (`effective_terms`) و`hr/payroll.py` (`compute_payslip`).
+    - **22.أ العقد:** `effective_terms` مصدر أرقام الراتب: العقد النشط أولاً ثم حقول `Employee`. الحالة بـ`activate`/`terminate` وحدهما، و`activate` ينهي العقد السابق عشيّة الجديد، والعقد النشط لا يُحذف.
+    - **22.ب الاحتساب:** `compute_payslip` يجمع العقد والحضور المشتق والمدخلات اليدوية. الإضافي = الدقائق × أجر الدقيقة × المضاعف، والمضاعف من العقد ثم الوردية ثم 1.
+    - **22.ج السلفة:** اعتماد طلبها ينشئها ولا يصرف مالاً، وتُصرف بـ`PayrollPayment`. القسيمة مدين 5201 ودائن حساب الموظف بـ`net` كاملاً، والقسط بلا قيد. لا يُخصم إلا من سلفةٍ مصروفة، عند ترحيل القسيمة، وبما لا يتجاوز المتبقّي ولا الصافي، والإلغاء يعيد ما في `PayslipAdvance`.
+    - **22.د المسير:** وعاءُ قسائم: فشل موظفٍ لا يُسقط الباقي، وحذف المسير غير المرحّل يحرّر قسائمه ولا يحذفها، والمرحّل لا يُحذف. و`ensure_employee_account` تعيد قراءة الموظف من القاعدة قبل إنشاء حسابه.
+23. **الاستيراد والتقارير والحدود:** استيراد الحضور CSV لا XLSX وبسقف 2 ميغابايت، ويقرؤه `parse_attendance_csv` بلا لمس القاعدة. الصفّ الخاطئ لا يُسقط الملف، والخروج الأبكر من الدخول ورديةٌ ليلية، و`dry_run` لا يكتب، والواجهة تفرضه قبل الاستيراد. تقارير `core/reports/hr_attendance.py` كلها `module="hr_suite"` فتردّ 404 بلا الوحدة. وحدّ `hr.employees` يعدّ النشطين ويُفحص قبل الإنشاء؛ `core/reports_api.py` (`reports_catalog`).
 
-| الملف | ما يغطيه |
-|---|---|
-| `hr/tests/test_payroll.py` (393) | بناء الشجرة وحسابات الموظفين، احتساب الجزئي من الساعات والدائم بالخصومات، قيد الاعتماد والصرف، تجميد الكشف المرحّل، منع حذف موظف بسجلّ، العزل والصلاحيات، تطابق المعاينة مع الحفظ |
-| `hr/tests/test_payroll_reports.py` | تطابق الكشفين لكل نوع، الشبكة اليومية وعلاماتها، فوق الدوام، حارس الـ31 يوماً، العزل والصلاحية، وثبات عدّ الاستعلامات مع عدد الموظفين |
-| `frontend_v2/utils/payroll.test.ts` | بناء القسيمة وكشف الدوام: الأسطر الخمسة، انعدام «المتبقّي» المشتقّ، صفٌّ لكل يوم، طول الشهر، وتجميع سجلّات اليوم الواحد |
-| `frontend_v2/e2e/payroll-print.spec.ts` | الزرّان مركَّبان فعلاً والنافذة تُفتح بمحتواها — `tsc` لا يفحص خصائص JSX هنا فلا يمسك زرّاً غير موصول |
-| `hr/tests/test_personal_expenses.py` (350) | ملكية المصروف من الطلب لا من الجسم، العزل بين المستخدمين، انعدام القيد المحاسبي، الفلاتر والملخص، أوراق المصاريف (بذر الورقة الأولى، منع حذف الأخيرة)، كتالوج الفئات لكل مستخدم |
+## الاختبارات
+تحت `hr/tests/` ما لم يُذكر غيره:
+- الرواتب: `hr/tests/test_payroll*.py`، و`frontend_v2/utils/payroll.test.ts`، و`frontend_v2/e2e/payroll-print.spec.ts`؛ المصاريف الشخصية: `hr/tests/test_personal_expenses.py`.
+- `hr_suite`: `hr/tests/test_hr_suite_org.py` · `test_ess.py` · `test_requests.py`.
+- الحضور: `hr/tests/test_attendance_*.py`؛ المصادقة والأجهزة: `hr/tests/test_auth_devices.py` · `test_device_revocation_is_real.py` · `test_login_rate_limit.py` · `test_user_detail_scope.py`.
