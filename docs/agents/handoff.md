@@ -9,14 +9,16 @@
   طلب المالك: «ساويهم كلهم»، أي DOCS-2..8. وثائق فقط، بلا نشر.
 - **في origin:** حتى 7e7957db (DOCS-1). **مودَعٌ محلياً ولم يُدفع:** DOCS-2 (463da357)، وDOCS-3 (19d3e479)،
   وDOCS-4 (1b656dcc)، وDOCS-5 (71e50b13)، وDOCS-6 كاملةً: المتجر (8daecdda)، و`after_sales` (e898b3ca)،
-  و`accounting` (46ceabbd)، و`sales` (56a82c0c)، مع commits أرقامها.
+  و`accounting` (46ceabbd)، و`sales` (56a82c0c)، ومن DOCS-7: `accountant_portal` (d3e692da) و`tenants` (118bdaa3)،
+  ومن DOCS-8: القواعد العابرة في `ARCHITECTURE.md` (04eb66a3)، مع commits أرقامها.
 - **الجاري** (المخرجات في الـscratchpad، ونسخ ما قبل التصليح `pre_fix*_<m>.md`):
   - **المراجعة بالمجموعات** (مراجع Opus high واحد في كل وقت، يُطلق التالي بعد أن ينتهي سابقه). الموجزات
     `grp1.txt` ثم `grp2.txt` ثم `grp3.txt` (مولّدها `mkgrp.py`)، والتقارير `rev2-<m>.md` و`rev2-arch.md`:
-    1. `tenants` و`accountant_portal` (كلاهما بعد تصليح 1) و`ARCHITECTURE.md`: **رُوجعت** (لا ملاحظة مرفوضة)، والتصليح الأخير يعمل بموجزات `fx1-*.txt`،
-       ومخرجاته `out-fx1-*/`، ثم الإيداع. الكلفة نحو 518 ألف توكن موزون للوثيقة، مقابل 815 ألفاً للمراجعة المنفردة.
-    2. `hr` و`employee_ops`: المراجعة الأولى **تعمل**.
-    3. `core` و`docshare`: المراجعة الأولى.
+    1. `tenants` و`accountant_portal` و`ARCHITECTURE.md`: **أُودعت**. الكلفة نحو 518 ألف توكن موزون للوثيقة، مقابل
+       815 ألفاً للمراجعة المنفردة.
+    2. `hr`: رُوجعت وصُلّحت وأُودعت. `employee_ops`: رُوجعت، وتصليحها يعمل
+       (`fx1-employee_ops.txt`، ومخرجاته `run-fx1-eo/`).
+    3. `core` و`docshare`: المراجعة الأولى **تعمل** (`grp3.txt`).
   - DOCS-8 نصف `docs/CHANGELOG.md`: موجزه `brief-docs8-changelog.txt` يُطلق بعد دخول أسطر كل التذاكر.
 - **التالي:** بعد كل مجموعة: التصليح ثم الإيداع لكل وثيقة. ثم صفوف `docs/CHANGELOG.md` الأقدم من 2026-12، ثم
   `sync_docs` والبوّابة الكاملة وpush وCI حين تهدأ الشجرة، ثم ACC-EXPIRY.
@@ -25,7 +27,8 @@
 - **عطلٌ معروف في البوّابة المحلية:** `accounting_office/tests/test_documents_api.py` (`PaperAmountsPayloadTest`)
   يسقط تحت `-n auto` وحده، وCI يمرّ.
 - **ملاحظة خارج النطاق:** docstring الدالة `_resolve_vat_account_ids` ما زال يقول إن سندات الإيراد تكتب على
-  `2104` مباشرةً، ويُصحَّح مع أول تذكرة محاسبة.
+  `2104` مباشرةً، ويُصحَّح مع أول تذكرة محاسبة. وتعليق `employee_ops/views.py` (`PublicJobApplyView`) يقول إن القراءة
+  تبقى مع إطفاء الوحدة، والكود يردّ 410.
 - **ثغرة ثبتت بالقراءة، وتذكرتها ACC-EXPIRY (عالية):** `accountant_portal/views.py` (`CompanyContextView.company`) لا
   يستدعي `require_active_subscription`، و`require_perm` يفحص الدور وحده، فتُكتب الدعوات والصلاحيات لشركةٍ
   انتهى اشتراكها. القرار: كل كتابةٍ تُمنع كبقية الشركة، والقراءة تمرّ. دفعةٌ وحدها بمراجعَين ونشر.
