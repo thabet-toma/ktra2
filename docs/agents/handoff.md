@@ -11,16 +11,9 @@
   وDOCS-4 (1b656dcc)، وDOCS-5 (71e50b13)، وDOCS-6 كاملةً: المتجر (8daecdda)، و`after_sales` (e898b3ca)،
   و`accounting` (46ceabbd)، و`sales` (56a82c0c)، ومن DOCS-7: `accountant_portal` (d3e692da) و`tenants` (118bdaa3)،
   ومن DOCS-8: القواعد العابرة في `ARCHITECTURE.md` (04eb66a3)، مع commits أرقامها.
-- **الجاري** (المخرجات في الـscratchpad، ونسخ ما قبل التصليح `pre_fix*_<m>.md`):
-  - **المراجعة بالمجموعات** (مراجع Opus high واحد في كل وقت، يُطلق التالي بعد أن ينتهي سابقه). الموجزات
-    `grp1.txt` ثم `grp2.txt` ثم `grp3.txt` (مولّدها `mkgrp.py`)، والتقارير `rev2-<m>.md` و`rev2-arch.md`:
-    1. `tenants` و`accountant_portal` و`ARCHITECTURE.md`: **أُودعت**. الكلفة نحو 518 ألف توكن موزون للوثيقة، مقابل
-       815 ألفاً للمراجعة المنفردة.
-    2. `hr` و`employee_ops`: رُوجعتا وصُلّحتا وأُودعتا.
-    3. `core` و`docshare`: رُوجعتا وصُلّحتا وأُودعتا. **انتهت DOCS-7.**
-  - DOCS-8 نصف `docs/CHANGELOG.md`: موجزه `brief-docs8-changelog.txt` **هو الخطوة الجارية**، ومخرجه `out-docs8-changelog/result.json`.
-- **التالي:** قراءة فرق أرشفة `docs/CHANGELOG.md` وإيداعها، ثم
-  `sync_docs` والبوّابة الكاملة وpush وCI حين تهدأ الشجرة، ثم ACC-EXPIRY.
+- **الجاري:** DOCS-1..8 كلها مودَعة، و`sync_docs` شُغّل بلا فرق. البوّابة الكاملة `python -m pytest -q -n auto`
+  و`lint-imports` على آخر commit، ثم `git push origin newktra` وCI أخضر. لا نشر لهذه الدفعة.
+- **التالي:** ACC-EXPIRY (خطر عالٍ، مراجعان، دفعةٌ وحدها بنشرها)، وموجزه `brief-acc-expiry.txt` في الـscratchpad.
 - **`sync_docs`** يُشغَّل مرةً بعد انتهاء كل المنفّذين المتوازيين، لا أثناءهم.
 - **أدوات الفحص في الـscratchpad:** `lost.py` و`refcheck2.py <m>`، والأصول `old_<m>.md`.
 - **عطلٌ معروف في البوّابة المحلية:** `accounting_office/tests/test_documents_api.py` (`PaperAmountsPayloadTest`)

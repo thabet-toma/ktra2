@@ -12,7 +12,7 @@
 
 | التاريخ | Commit | التغيير |
 |---|---|---|
-| 2026-12-22 | `—` | **DOCS-8 (سجلّ التغييرات)**: نقل 589 صفاً أقدم من 2026-12 بنصّها إلى `docs/history/CHANGELOG_<YYYY-MM>.md` (ملفٌ لكل شهر)، فنزل `docs/CHANGELOG.md` من 1.16MB إلى 72KB. |
+| 2026-12-22 | `3fed6472` | **DOCS-8 (سجلّ التغييرات)**: نقل 589 صفاً أقدم من 2026-12 بنصّها إلى `docs/history/CHANGELOG_<YYYY-MM>.md` (ملفٌ لكل شهر)، فنزل `docs/CHANGELOG.md` من 1.16MB إلى 72KB. |
 | 2026-12-22 | `3f9df3ab` | **DOCS-7 (مشاركة المستندات)**: تنحيف `docs/modules/docshare.md` من 59KB إلى 26KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/docshare.md`، ليقرأ الوكيل القاعدة لا قصتها. |
 | 2026-12-22 | `4e0c9d9f` | **DOCS-7 (النواة)**: تنحيف `docs/modules/core.md` من 70KB إلى 27KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/core.md`، ليقرأ الوكيل القاعدة لا قصتها. |
 | 2026-12-22 | `68f9e8ee` | **DOCS-7 (العمليات والموظفون)**: تنحيف `docs/modules/employee_ops.md` من 43KB إلى 26KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/employee_ops.md`، ليقرأ الوكيل القاعدة لا قصتها. |
