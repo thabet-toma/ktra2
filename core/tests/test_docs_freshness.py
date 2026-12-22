@@ -64,7 +64,7 @@ def _local_apps():
 
 
 def _known_roots():
-    return _local_apps() | {"docs", "frontend_v2", "tools", "load_tests"}
+    return _local_apps() | {"docs", "frontend_v2", "tools"}
 
 
 #: apps بلا وثيقة موديول — كلٌّ بسببه. الإعفاء قرار معلَن لا سهو.
@@ -74,6 +74,7 @@ MODULE_DOC_EXEMPTIONS = {
     # والمخزون، ووحدةٌ تمسّ المال لا تُترك بلا وثيقة — `docs/modules/after_sales.md`.
     "device_registry": "وحدة مرخّصة صغيرة (1,026 سطراً) — محايدة مالياً بالكامل",
     "realestate": "معزول وصغير (562 سطراً) بلا تشابك مع الدورة المحاسبية",
+    "load_tests": "أداة قياس حِمل (أمر بذر بيانات اختبار الحمل وملف locust) — بلا models ولا API",
 }
 
 # ── أنماط الالتقاط (نمط واحد لكل شيء — لا تُعقّدها) ──────────────────────────

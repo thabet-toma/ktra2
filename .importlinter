@@ -28,6 +28,7 @@ root_packages =
     hr
     import_file
     inventory
+    load_tests
     logistics
     partners
     platform_ops
@@ -58,6 +59,7 @@ source_modules =
     hr
     import_file
     inventory
+    load_tests
     logistics
     partners
     platform_ops
@@ -160,6 +162,7 @@ source_modules =
     hr
     import_file
     inventory
+    load_tests
     logistics
     partners
     platform_ops
@@ -207,7 +210,7 @@ ignore_imports =
     # `accounting.api.get_account_by_code`؛ الباقي إنشاءُ حساب 5101 وTaxRate
     # ولا دالة إنشاء عامة لهما. أُضيف السطر بعد أن أظهرته أول تشغيلة CI على
     # `newktra` — دخل في 25417c8 بعد كتابة الـbaseline فلم يره أحد.
-    tenants.management.commands.seed_load_test_data -> accounting.models
+    load_tests.management.commands.seed_load_test_data -> accounting.models
 
 # ─────────────────────────────────────────────────────────────────────────────
 # العقد 3 — الاتجاه المعكوس: inventory لا يعتمد على sales/logistics
@@ -237,3 +240,51 @@ ignore_imports =
     inventory.services -> sales.models
     inventory.services -> sales.services
     inventory.views -> sales.services
+
+# ─────────────────────────────────────────────────────────────────────────────
+# العقد 4 — الاتجاه المعاكس: inventory لا يعتمد على store
+# مخبأ كتالوج المتجر يسكن في core/store_cache.py فلا يستورد inventory تطبيق store.
+# ─────────────────────────────────────────────────────────────────────────────
+
+[importlinter:contract:inventory-independent-of-store]
+name = inventory لا يستورد store (اتجاه معكوس)
+type = forbidden
+source_modules =
+    inventory
+allow_indirect_imports = True
+forbidden_modules =
+    store
+
+# ─────────────────────────────────────────────────────────────────────────────
+# العقد 5 — الاتجاه المعاكس: logistics لا يعتمد على import_file
+# إثراء ملخّص رحلة الاستيراد خطّاف يسجّله import_file عند الإقلاع.
+# ─────────────────────────────────────────────────────────────────────────────
+
+[importlinter:contract:logistics-independent-of-import-file]
+name = logistics لا يستورد import_file (اتجاه معكوس)
+type = forbidden
+source_modules =
+    logistics
+allow_indirect_imports = True
+forbidden_modules =
+    import_file
+
+# ─────────────────────────────────────────────────────────────────────────────
+# العقد 6 — الاتجاه المعاكس: tenants لا يعتمد على sales أو partners
+# أمر بذر بيانات الحمل انتقل إلى load_tests، وtenants قاعدة العزل بلا اعتماد عليهما.
+# ─────────────────────────────────────────────────────────────────────────────
+
+[importlinter:contract:tenants-independent-of-sales-partners]
+name = tenants لا يستورد sales أو partners (اتجاه معكوس)
+type = forbidden
+source_modules =
+    tenants
+allow_indirect_imports = True
+forbidden_modules =
+    sales
+    partners
+# الاستثناء للاختبارات وحدها لأنها تستورد النماذج/الخدمات لتؤكّد العزل والتأسيس — مثل عقد inventory.
+ignore_imports =
+    tenants.tests.* -> partners.models
+    tenants.tests.* -> sales.models
+    tenants.tests.* -> sales.services

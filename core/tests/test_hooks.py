@@ -63,3 +63,49 @@ class PurchaseLineCostProviderTest(TestCase):
             register_purchase_line_cost_provider(lambda invoice: None)
             register_purchase_line_cost_provider(lambda invoice: {1: 5})
             self.assertEqual(purchase_line_costs(object()), {1: 5})
+
+
+class ImportJourneyEnricherRegistryTest(TestCase):
+    """سجلّ إثراء ملخّص رحلة الاستيراد — يصل `import_file` بـ`logistics` بلا استيراد معاكس."""
+
+    def test_non_callable_enricher_is_rejected(self):
+        from core.hooks import register_import_journey_enricher
+
+        with patch("core.hooks._import_journey_enrichers", []):
+            with self.assertRaises(TypeError):
+                register_import_journey_enricher("not callable")
+
+    def test_registration_is_idempotent(self):
+        from core.hooks import (
+            register_import_journey_enricher,
+            run_import_journey_enrichers,
+        )
+
+        calls = []
+
+        def enricher(summary, tenant):
+            calls.append((summary, tenant))
+
+        summary = {"deals": {"rows": []}, "shipments": []}
+        with patch("core.hooks._import_journey_enrichers", []):
+            register_import_journey_enricher(enricher)
+            register_import_journey_enricher(enricher)
+            run_import_journey_enrichers(summary, "tenant")
+
+        self.assertEqual(calls, [(summary, "tenant")])
+
+    def test_empty_registry_leaves_summary_unchanged(self):
+        from core.hooks import run_import_journey_enrichers
+
+        summary = {
+            "deals": {"rows": [{"id": 1, "shipment_id": None}]},
+            "shipments": [{"id": 2}],
+        }
+        expected = {
+            "deals": {"rows": [{"id": 1, "shipment_id": None}]},
+            "shipments": [{"id": 2}],
+        }
+        with patch("core.hooks._import_journey_enrichers", []):
+            with self.assertNumQueries(0):
+                run_import_journey_enrichers(summary, None)
+        self.assertEqual(summary, expected)

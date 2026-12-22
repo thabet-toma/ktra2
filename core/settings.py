@@ -136,6 +136,8 @@ INSTALLED_APPS = [
     'docshare.apps.DocShareConfig',
     'platform_ops.apps.PlatformOpsConfig',
     'crm.apps.CrmConfig',
+    # أداة قياس حِمل: أمر بذر بيانات اختبار الحمل وملف locust، بلا models ولا API.
+    'load_tests',
 ]
 
 MIDDLEWARE = [

@@ -82,7 +82,7 @@
 ### شارة الاكتمال داخل مرشد الرحلة
 ملخّص رحلة الاستيراد (`GET /api/logistics/import-journey/`) يحمل `file_progress` على كل صفّ صفقة وكل صفّ شحنة **حين تكون الوحدة مرخّصة وحدها**، ليعرض المرشد «المستندات ٣/٤» في مكان الرحلة نفسه بدل أن يفتح المستخدم الملف ليعرف أين وقف.
 
-الإثراء غلافٌ عند نقطة النداء (`logistics/views/reports.py` — `ImportJourneyViewSet.list`) لا تعديلٌ على الباني: `logistics/import_journey.py` يبقى جاهلاً بوحدةٍ مرخّصة، والاستيراد كسول داخل الحارس فلا يستورد `logistics` هذه الوحدة عند التحميل. بلا ترخيص الحمولة **مطابقة حرفياً** لما كانت عليه — يثبته `import_file/tests/test_journey_progress.py` بمقارنتها ببناءٍ مجرَّد لا بغياب مفتاح.
+الإثراء خطّاف مسجَّل عند الإقلاع: `core/hooks.py` (`run_import_journey_enrichers`) يناديه `logistics/views/reports.py` (`ImportJourneyViewSet.list`) بلا شرط، و`import_file/hooks.py` (`import_journey_enricher`) يفحص `core.modules.module_enabled` أولاً ثم يستورد `attach_file_progress` كسولاً داخل الدالّة، و`import_file/apps.py` (`ImportFileConfig.ready`) يسجّله. وهكذا يبقى `logistics/import_journey.py` جاهلاً بوحدةٍ مرخّصة ولا يعرف `logistics` هذه الوحدة عند التحميل. بلا ترخيص الحمولة **مطابقة حرفياً** لما كانت عليه — يثبته `import_file/tests/test_journey_progress.py` بمقارنتها ببناءٍ مجرَّد لا بغياب مفتاح.
 
 والحساب هو `stage_progress` نفسها التي تحسب لوحة الملف، بالبنود نفسها وبالشحنة ممرَّرةً — فلو حُسب هنا بصيغة ثانية لقالت الشارة ٢/٣ وقالت اللوحة ٢/٤ عن الشيء نفسه (الصفّ المشتقّ)، وهو مقيس باختبار مساواةٍ بين الاثنين لا بتطابقٍ عابر.
 

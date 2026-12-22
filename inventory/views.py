@@ -40,7 +40,7 @@ from core.concurrency import OptimisticConcurrencyMixin
 from core.date_ranges import filter_local_date_range
 from django.utils.dateparse import parse_date
 from core.tenant_utils import get_tenant
-from store.cache import InvalidatesStoreCacheMixin
+from core.store_cache import InvalidatesStoreCacheMixin
 # صيانة الأداء 2026-07: الكلاس انتقل إلى core/pagination.py ليصبح الافتراضي
 # العام في REST_FRAMEWORK — يبقى الاستيراد هنا لأي مرجع قائم.
 from core.pagination import OptionalPageNumberPagination

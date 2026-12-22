@@ -400,9 +400,9 @@ class SupplierQuotationViewSet(ProcurementScopeViewPermissionMixin, BaseTenantVi
 def _wire_rfq_recipient_shares(tenant, rfq, request):
     """يمنح كلّ مستقبِلٍ بلا رابطٍ خاصٍّ به رابطاً — ISSUE #115.
 
-    استيرادٌ كسول لـ`docshare.services`: نفس نمط `logistics/views/reports.py`
-    مع `import_file.services` — لا اعتماديةٌ ثابتة عند إقلاع التطبيقات، والاتجاه
-    يبقى `logistics → docshare` لا العكس (`docshare` لا يستورد `logistics` قط).
+    استيرادٌ كسول لـ`docshare.services`: لا اعتماديةٌ ثابتة عند إقلاع التطبيقات،
+    والاتجاه يبقى `logistics → docshare` لا العكس (`docshare` لا يستورد
+    `logistics` قط).
 
     **`dedupe=False`**: طلبيةٌ واحدة تخرج لعدّة موردين، وكلٌّ منهم يحتاج
     توكِنه **الخاص** — إعادة استعمال آخر رابطٍ حيّ لنفس (tenant, doc_type, doc_id)

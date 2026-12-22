@@ -87,7 +87,7 @@
 ### الكرت المجمّع: المحدِّد في الجسم لا في العنوان
 `products/group-profile/` و`group-ledger/` و`group-invoices/` تقبل `POST` بمحدِّد في الجسم: `{"category": id}` (مع الأحفاد)، `{"family": id}` (كل البراندات)، أو `{"ids": [...]}`؛ و`group-ledger` يقبل `limit`/`offset`.
 وضع المحدِّد في الجسم لأن `?ids=` في العنوان يتجاوز حدّ nginx 8k لتصنيف جذر.
-هذه الـPOST قراءة في `read_only_post_actions` فيفحصها `core/permissions.py` (`is_read_only_post`) كـGET — «مستعرض» يراها والمسار مقيّد على المحاسب القانوني — ولا يُبطل `store/cache.py`.
+هذه الـPOST قراءة في `read_only_post_actions` فيفحصها `core/permissions.py` (`is_read_only_post`) كـGET — «مستعرض» يراها والمسار مقيّد على المحاسب القانوني — ولا يُبطل `core/store_cache.py`.
 
 ## حالة المخزون والتجديد (T-REORDER)
 قاعدة الحالة في `inventory/stock_status.py` وحدها: الحالة على **المتاح** (الرصيد − المحجوز)، و«نفذ» بلا حد أدنى، والحد الفعّال اليدوي وإلا المقترَح، والخدمة متوفّرة دائماً، و`FILTER_UNDER_MIN` يطابق `out_of_stock` و`low_stock`.

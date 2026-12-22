@@ -24,6 +24,7 @@
 - `core/pagination.py` — ترقيم صفحات opt-in موحّد (`OptionalPageNumberPagination` و`EnforcedPageNumberPagination`).
 - `core/throttles.py` — `ClientIpScopedThrottle`.
 - `core/cache_backends.py` — كاش مقاوم.
+- `core/store_cache.py` — مخبأ كتالوج المتجر: نسخة لكل شركة وإبطالها و`InvalidatesStoreCacheMixin`.
 - `core/dashboard_api.py` — الداشبورد التجاري المعزول بالشركة.
 - `core/activity.py` و`core/activity_views.py` — سجلّ النشاط.
 - `core/date_ranges.py` — المدى الزمني المحلي.

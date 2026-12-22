@@ -405,7 +405,7 @@ FK: system_attachments_TenantID_a7241d19_fk_tenants_TenantID → tenants
 
 ### 5.2 ✅ حارس البذر يرفض كل قاعدة نظيفة *(أُصلح)*
 
-`tenants/management/commands/seed_load_test_data.py` يرفض القاعدة إن وجد شركة لم
+`load_tests/management/commands/seed_load_test_data.py` يرفض القاعدة إن وجد شركة لم
 يصنعها هو:
 
 ```python
@@ -465,7 +465,7 @@ MySQL 8.4.11 · قيود FK المعرَّفة: 550 · المفحوصة: 550
 |---|---|
 | `load_tests/requirements.txt` | locust مثبَّت النسخة، منفصل عن `requirements.txt` الإنتاجي |
 | `load_tests/locustfile.py` | السيناريو المرجّح + ربط كل مستخدم بشركة + فحص العزل |
-| `tenants/management/commands/seed_load_test_data.py` | بذر البيانات الواقعية خلف حارس 5 طبقات (§5.2) |
+| `load_tests/management/commands/seed_load_test_data.py` | بذر البيانات الواقعية خلف حارس 5 طبقات (§5.2) |
 | `accounting/management/commands/audit_fk_orphans.py` | فحص اليتامى قبل فرض FK — أداة قراءة فقط (§5.3) |
 | `load_tests/seed_manifest.json` | يكتبه البذر ويقرأه locust (معرّفات فقط — بلا أسرار). يُولَّد وقت التشغيل |
 | `load_tests/results/` | مخرجات locust (`--csv`/`--html`). تُولَّد وقت التشغيل |

@@ -2,6 +2,7 @@ _tax_period_guards = []
 _serial_requirement_providers = []
 _purchase_line_extensions = {}
 _purchase_line_cost_providers = []
+_import_journey_enrichers = []
 
 
 def register_tax_period_guard(guard) -> None:
@@ -111,3 +112,17 @@ def purchase_line_costs(invoice):
         if costs is not None:
             return costs
     return None
+
+
+def register_import_journey_enricher(enricher) -> None:
+    """سجّل مُثري ملخّص رحلة الاستيراد — يسجّله `import_file` عند الإقلاع (`AppConfig.ready`)."""
+    if not callable(enricher):
+        raise TypeError("import journey enricher must be callable")
+    if enricher not in _import_journey_enrichers:
+        _import_journey_enrichers.append(enricher)
+
+
+def run_import_journey_enrichers(summary, tenant) -> None:
+    """شغّل المُثريات المسجَّلة على `summary` عند كل قراءة للملخّص؛ بلا مسجَّلين يبقى `summary` كما هو."""
+    for enricher in tuple(_import_journey_enrichers):
+        enricher(summary, tenant)

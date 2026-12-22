@@ -306,7 +306,7 @@ def test_a_real_move_is_written_to_the_activity_log(catalog):
 
 def test_bulk_set_category_is_a_write_not_a_read_only_post(catalog):
     """`read_only_post_actions` يعامل الـPOST كأنه GET في حارس الكتابة،
-    و`finalize_response` في `store/cache.py` **يتخطّى** إبطال كاش المتجر له —
+    و`finalize_response` في `core/store_cache.py` **يتخطّى** إبطال كاش المتجر له —
     وهذه نقطة كتابةٌ حقيقية فلا تُذكر هناك."""
     assert "bulk_set_category" not in ProductViewSet.read_only_post_actions
 

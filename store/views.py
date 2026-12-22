@@ -28,10 +28,10 @@ from core.mixins import BaseTenantViewSet
 from core.models import SystemAttachment
 from core.pagination import EnforcedPageNumberPagination
 from core.permissions import TemplateSurfacePermission
+from core.store_cache import InvalidatesStoreCacheMixin, products_version
 from core.tenant_utils import get_tenant
 from docshare.services import is_crawler
 from inventory.models import Product
-from store.cache import InvalidatesStoreCacheMixin, products_version
 from store.models import (
     StoreBrand,
     StoreCategory,
@@ -68,7 +68,7 @@ from tenants.models import Tenant
 PRODUCT_IMAGE_TYPES = ("Product Image", "Image")
 
 #: مدة كاش القائمة. دقيقةٌ تكفي لامتصاص موجة مشاركةٍ على واتساب، وكتابات
-#: النشر تُبطله فوراً عبر `store/cache.py` فلا ينتظر صاحب المتجر انتهاءها.
+#: النشر تُبطله فوراً عبر `core/store_cache.py` فلا ينتظر صاحب المتجر انتهاءها.
 #: **وسقفٌ لظهور/اختفاء الحملات أيضاً** (THA-166 M2): بدء أو انتهاء حملةٍ حدثُ
 #: ساعةٍ لا حدثُ حفظٍ يُبطل الكاش، فهذا الرقم هو أقصى تأخيرٍ ممكن لظهور خصمٍ
 #: جديد أو اختفاء خصمٍ منتهٍ. يجب أن يبقى ≤ 300 (خمس دقائق).

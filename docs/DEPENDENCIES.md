@@ -4,7 +4,7 @@
 > **عند تعارض هذا الملف مع الكود، الكود هو المرجع.**
 >
 > 📌 **هذا الملف لقطة تحليلية مؤرَّخة، لا وثيقة تنقّل.** ما يُنفَّذ منه صار
-> **مفروضاً آلياً** في `.importlinter` (ثلاثة عقود تعمل في CI) — فالعقود هناك هي
+> **مفروضاً آلياً** في `.importlinter` (عقودٌ تعمل في CI) — فالعقود هناك هي
 > الحقيقة الحيّة، وهذا الملف يشرح «لماذا» ويحفظ ترتيب فكّ التشابك. للتنقّل
 > اليومي: `ARCHITECTURE.md` ثم `docs/modules/`.
 >
@@ -24,7 +24,7 @@
 
 **الخلاصة الرقمية:** 531 استيراداً عابراً في الكود عبر 63 زوج (app→app) ·
 647 في الاختبارات · 0 في الـmigrations.
-الحاجز الآلي: `.importlinter` (3 عقود، baseline مسجّل) — انظر §6.
+الحاجز الآلي: `.importlinter` (عقودٌ تعمل في CI، baseline مسجّل) — انظر §6.
 
 ---
 
@@ -218,7 +218,7 @@
 
 - **الأداة:** `import-linter==2.16` — مثبَّتةٌ في `requirements.txt` بلا مدى: نسخة 2.16 ترفض وحداتٍ غيرَ موجودةٍ مذكورةً في عقود `.importlinter` (2.13 كان يتجاهلها بصمت)، فالتثبيتُ يمنع انقلابَ `lint-imports` بلا تغييرِ كودٍ حين يسحب الـCI نسخةً أحدث.
   (لا يوجد `requirements.local.txt` في المستودع — متجاهَل في git حسب ترويسة requirements.txt).
-- **الإعداد:** `.importlinter` في جذر المشروع — 3 عقود، كلها على الاستيراد
+- **الإعداد:** `.importlinter` في جذر المشروع — العقود التالية، كلها على الاستيراد
   **المباشر** فقط (`allow_indirect_imports = True`):
   1. `no-cross-app-internals` — داخليات (serializers/views/signals/admin/urls)
      ليست واجهات عامة. baseline: كان **6 انتهاكات** (§3 بنود 6، 8، 9) —
@@ -231,6 +231,12 @@
      و`partners.signals` المرحَّل؛ الباقي قراءات وFKs موثّقة).
   3. `inventory-independent-of-sales-logistics` — الاتجاه المعكوس لا يتمدد.
      baseline: **8 وحدات** (§3 بنود 7، 13).
+  4. `inventory-independent-of-store` — `inventory` لا يستورد `store` (اتجاه معكوس).
+     كاش كتالوج المتجر انتقل إلى `core/store_cache.py` فلا يعرف `inventory` تطبيق `store`؛ بلا أي استثناء.
+  5. `logistics-independent-of-import-file` — `logistics` لا يستورد `import_file`
+     (اتجاه معكوس). خطّاف `register_import_journey_enricher` في `core/hooks.py` يسجّله `import_file/hooks.py`؛ بلا أي استثناء.
+  6. `tenants-independent-of-sales-partners` — `tenants` لا يستورد `sales` أو
+     `partners` (اتجاه معكوس). أمر بذر بيانات الحمل انتقل إلى `load_tests`؛ الاستثناءات لـ`tenants.tests.*` وحدها.
 - **التغطية:** `root_packages` ومصادر العقدين 1 و2 تضمّ كل apps المشروع. `platform_ops`
   و`import_file` كانا خارجها حتى 2026-09-17 — فكان «3 kept» لا يحرسهما أصلاً. أُدخلا
   بـbaseline سطرٍ واحد: `platform_ops.services.subscription_billing -> sales.serializers` (فوترة اشتراك
@@ -244,7 +250,7 @@
 - **CI:** يوجد `.github/workflows/ci.yml` — أُضيفت خطوة `lint-imports` في job
   الـbackend قبل pytest (تثبيت الأداة يتم أصلاً عبر `pip install -r requirements.txt`).
 - **التشغيل محلياً:** `lint-imports` من جذر المشروع (تحليل ثابت — لا يحتاج
-  إعدادات Django ولا قاعدة بيانات). النتيجة المتوقعة: `Contracts: 3 kept, 0 broken`.
+  إعدادات Django ولا قاعدة بيانات). النتيجة المتوقعة: كل العقود `kept` و`0 broken`.
   على ويندوز قد لا يكون مجلّد `Scripts` لتثبيت المستخدم على `PATH` فلا يُعرف الأمر؛
   البديل بلا PATH:
   `python -c "import sys; from importlinter.cli import lint_imports_command; sys.exit(lint_imports_command())"`.

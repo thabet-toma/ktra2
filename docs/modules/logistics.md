@@ -112,12 +112,12 @@
 - `purchase-invoices/import-from-clearance/` بحرّاس الإنشاء والصلاحية والخطة والاستيراد (تخليص شركة أخرى 404)؛ و`recalculate-landed-cost/` مع `auto_repost` ذرّي أو 409؛ و`duplicate/` لا ينسخ الدولية 400؛ و`check-supplier-invoice-number/` تحذير لا قيد (`logistics/views/invoices.py` — `PurchaseInvoiceViewSet.recalculate_landed_cost`).
 - `purchase-invoices/returns/` بلا `{pk}` (الأصل في الجسم) (`logistics/views/invoices.py` — `PurchaseInvoiceViewSet.create_return`).
 - `supplier-payments/{pk}/allocate-accruals/` و`deallocate-accrual/` و`allocate/` و`deallocate/` ربط بلا قيد؛ و`goods-returns/` بلا PUT/PATCH ومرشّحاه رقمان (`logistics/views/payments.py` — `SupplierPaymentViewSet.allocate_accruals`).
-- `purchase-settings/current/` يرفض خارج choices 400؛ و`import-journey/` يُثرى بـ`import_file` كسولاً مرخّصاً؛ ومرفقات `purchase-invoices/{pk}/attachments/` تُحفظ فوراً وتُرفق بعد الترحيل (`logistics/views/reports.py` — `ImportJourneyViewSet.list`).
+- `purchase-settings/current/` يرفض خارج choices 400؛ و`import-journey/` ينادي `core/hooks.py` (`run_import_journey_enrichers`) فيُثريه `import_file/hooks.py` (`import_journey_enricher`) للشركة المرخّصة وحدها؛ ومرفقات `purchase-invoices/{pk}/attachments/` تُحفظ فوراً وتُرفق بعد الترحيل (`logistics/views/reports.py` — `ImportJourneyViewSet.list`).
 
 ## الاعتماديات
 **يعتمد على:** `tenants`؛ `accounting` (models وservices: `post_journal`, `unpost_document`, `validate_fiscal_period`, `next_document_number`, `get_exchange_rate`, `create_audit_log`)؛ `sales` (models فقط بلا داخليات `sales.serializers`/`partners.serializers`)؛ `partners`؛ `inventory`؛ `core`. رسالة استحقاق الشيك في `core/payments.py` (`CHEQUE_DUE_DATE_REQUIRED`).
 **يعتمد عليه:** `sales/services/`، `accounting/services.py`، `inventory/services.py`، `partners/views.py`، `after_sales` (اختبارات)، و`import_file` (وحدة مرخّصة أحادية الاتجاه).
-**الاستثناء المعاكس:** `logistics/views/reports.py` (`ImportJourneyViewSet.list`) يستورد `import_file.services` (`attach_file_progress`) كسولاً داخل حارس الترخيص فيُثري `file_progress` للشركة المرخّصة وحدها؛ التفصيل في `docs/modules/import_file.md`.
+**الإثراء عبر خطّاف:** `logistics/views/reports.py` (`ImportJourneyViewSet.list`) ينادي `core/hooks.py` (`run_import_journey_enrichers`) بلا شرط؛ و`import_file/hooks.py` (`import_journey_enricher`) يفحص الترخيص أولاً ويستورد `attach_file_progress` كسولاً داخل الدالّة، ويسجّله `ImportFileConfig.ready()`، فيُثري `file_progress` للشركة المرخّصة وحدها؛ التفصيل في `docs/modules/import_file.md`.
 
 ## قواعد لا يجوز كسرها
 1. **كل انتقال مرحلة عبر `advance_deal_stage`** لا `.update(stage=…)` حتى في الإشارات؛ `logistics/domain/stages.py` (`advance_deal_stage`). (التفصيل: docs/history/modules/logistics.md §1)
