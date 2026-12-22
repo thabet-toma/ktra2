@@ -19,7 +19,7 @@ const displayError = (cause: unknown): string =>
 
 /**
  * نافذةُ الدخول: مطابقةٌ لـ`MEETING_CHECK_IN_EARLY_WINDOW_MINUTES` في
- * `platform_ops/services.py`.
+ * `platform_ops/services/_remainder.py`.
  *
  * **وهي هنا تلميحٌ لا قفل.** الحسابُ يجري بساعة المتصفّح، وساعةُ جهازٍ مغلوطةٌ
  * بساعةٍ واحدةٍ تكفي لإطفاء الزرّ على موظّفٍ داخلَ النافذة فعلاً — فيُحرَم من

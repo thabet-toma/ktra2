@@ -14,7 +14,7 @@ export interface HealthStatusMeta {
 }
 
 /**
- * درجتا الصحّة كما يبنيهما `platform_ops/services.py` (`calculate_two_health_scores`)
+ * درجتا الصحّة كما يبنيهما `platform_ops/services/_remainder.py` (`calculate_two_health_scores`)
  * — **بأسماء مفاتيحه حرفيّاً**. السطحان (`/api/my-agent/` و`/api/platform/ops/…/health/`)
  * يعيدان هذا الشكل نفسَه من الدالّة نفسِها، فالنوع هنا مرّةً واحدةً لا مرّتين.
  *

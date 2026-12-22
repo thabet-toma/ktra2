@@ -24,7 +24,7 @@ const STATUS_CHOICES = [
   ...APPLICANT_STATUS_OPTIONS,
 ];
 
-/** مرآةُ `APPLICANT_REPLY_CLOSED_STATUSES` في `platform_ops/services.py` — الخادمُ
+/** مرآةُ `APPLICANT_REPLY_CLOSED_STATUSES` في `platform_ops/services/applicant_followup.py` — الخادمُ
  *  يستثنيها فعلاً، وهذه تجعل العددَ المعروضَ يطابق ما سيُرسَل لا يخالفه. */
 const CLOSED_STATUSES = new Set(["hired", "rejected"]);
 

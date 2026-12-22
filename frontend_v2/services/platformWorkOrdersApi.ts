@@ -28,7 +28,7 @@ export type WorkOrderSource = "channel" | "staff" | "admin";
 export type WorkOrderStatus =
   | "received" | "screening" | "data_entry" | "review" | "approval" | "closed" | "waiting_customer" | "cancelled";
 
-/** مرآةُ `WORK_ORDER_TRANSITIONS` في `platform_ops/services.py` — للعرض فقط، الخادمُ هو الحَكَم. */
+/** مرآةُ `WORK_ORDER_TRANSITIONS` في `platform_ops/services/_remainder.py` — للعرض فقط، الخادمُ هو الحَكَم. */
 export const WORK_ORDER_TRANSITIONS: Record<WorkOrderStatus, WorkOrderStatus[]> = {
   received: ["screening"],
   screening: ["data_entry", "waiting_customer"],

@@ -16,7 +16,7 @@ from django.test import SimpleTestCase
 from platform_ops.models import Engagement, WorkOrder, WorkOrderDeliverable
 
 ROOT = Path(__file__).resolve().parents[2]
-SERVICES = ROOT / "platform_ops" / "services.py"
+SERVICES = ROOT / "platform_ops" / "services" / "_remainder.py"
 LABELS = ROOT / "frontend_v2" / "utils" / "pilotExclusions.ts"
 
 #: الرموزُ التي لها choices خادميّة، مع تسميتها هناك.

@@ -3,7 +3,7 @@
  * (`PilotAxesTable`) ولقائمة تصنيف الردّ (`WorkOrdersPanel`).
  *
  * يُرجع الخادمُ في `axes[محور].exclusions` رموزاً ثابتة
- * (`platform_ops/services.py`، `calculate_employee_pilot_performance`)، وكان
+ * (`platform_ops/services/_remainder.py`، `calculate_employee_pilot_performance`)، وكان
  * الجدولُ يطبعها كما هي: «onboarding، waiting_customer، transferred_before_due».
  * والرموزُ من ثلاث مفرداتٍ خادميّة لا واحدة، فالأسماءُ منقولةٌ من تسمياتها هناك:
  *

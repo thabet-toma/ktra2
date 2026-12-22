@@ -17,7 +17,7 @@
    على المحركات التي تدعم قفل الصف وحدها (SQLite تقفل الجدول كله فيتشابك الخيطان).
 """
 import ast
-import inspect
+from pathlib import Path
 import threading
 
 from django.contrib.auth import get_user_model
@@ -576,7 +576,7 @@ class ConcurrencyLockOrderTest(TransactionTestCase):
         )
 
 
-#: ترتيبُ الأقفال المعلَن في رأس `platform_ops/services.py`.
+#: ترتيبُ الأقفال المعلَن في رأس `platform_ops/services/`.
 DECLARED_LOCK_ORDER = (
     "Tenant",
     "ServiceSubscriptionPolicy",
@@ -661,7 +661,10 @@ class LockOrderSourceGuardTest(SimpleTestCase):
     def test_every_service_function_locks_in_the_declared_order(self):
         from platform_ops import services
 
-        violations = find_lock_order_violations(inspect.getsource(services))
+        service_dir = Path(services.__file__).parent
+        violations = []
+        for path in sorted(service_dir.glob("*.py")):
+            violations.extend(find_lock_order_violations(path.read_text(encoding="utf-8")))
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_the_guard_actually_catches_an_inverted_order(self):

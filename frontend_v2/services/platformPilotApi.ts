@@ -200,7 +200,7 @@ export const WALLET_LINE_STATUS_LABEL: Record<WalletLineStatus, string> = {
   reversed: "معكوس",
 };
 
-/** مرآةُ `_WALLET_ALLOWED_TRANSITIONS` في `platform_ops/services.py` — للعرض فقط، الخادمُ هو الحَكَم. */
+/** مرآةُ `_WALLET_ALLOWED_TRANSITIONS` في `platform_ops/services/_remainder.py` — للعرض فقط، الخادمُ هو الحَكَم. */
 export const WALLET_LINE_NEXT_STATUS: Partial<Record<WalletLineStatus, WalletLineStatus>> = {
   pending: "eligible",
   eligible: "approved",
