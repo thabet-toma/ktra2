@@ -270,12 +270,13 @@ forbidden_modules =
     import_file
 
 # ─────────────────────────────────────────────────────────────────────────────
-# العقد 6 — الاتجاه المعاكس: tenants لا يعتمد على sales أو partners
-# أمر بذر بيانات الحمل انتقل إلى load_tests، وtenants قاعدة العزل بلا اعتماد عليهما.
+# العقد 6 — الاتجاه المعاكس: tenants لا يعتمد على sales أو partners أو inventory
+# أمر بذر بيانات الحمل انتقل إلى load_tests، وباذر الشركة الجديدة خطّافٌ يسجّله
+# inventory؛ فtenants قاعدة العزل بلا اعتماد على الثلاثة.
 # ─────────────────────────────────────────────────────────────────────────────
 
 [importlinter:contract:tenants-independent-of-sales-partners]
-name = tenants لا يستورد sales أو partners (اتجاه معكوس)
+name = tenants لا يستورد sales أو partners أو inventory (اتجاه معكوس)
 type = forbidden
 source_modules =
     tenants
@@ -283,8 +284,43 @@ allow_indirect_imports = True
 forbidden_modules =
     sales
     partners
+    inventory
 # الاستثناء للاختبارات وحدها لأنها تستورد النماذج/الخدمات لتؤكّد العزل والتأسيس — مثل عقد inventory.
 ignore_imports =
+    tenants.tests.* -> inventory.models
     tenants.tests.* -> partners.models
     tenants.tests.* -> sales.models
     tenants.tests.* -> sales.services
+
+# ─────────────────────────────────────────────────────────────────────────────
+# العقد 7 — الاتجاه المعكوس: core لا يعتمد على bridge أو device_registry
+# دور المرآة وفحص IMEI وبحث الأجهزة خطّافات يسجّلها التطبيق الأعلى عند الإقلاع.
+# ─────────────────────────────────────────────────────────────────────────────
+
+[importlinter:contract:core-independent-of-bridge-device-registry]
+name = core لا يستورد bridge أو device_registry (اتجاه معكوس)
+type = forbidden
+source_modules =
+    core
+allow_indirect_imports = True
+forbidden_modules =
+    bridge
+    device_registry
+# الاختبارات تستورد النماذج لإعداد بياناتها أو تأكيدها — كما في عقد inventory.
+ignore_imports =
+    core.tests.* -> bridge.models
+    core.tests.* -> device_registry.models
+
+# ─────────────────────────────────────────────────────────────────────────────
+# العقد 8 — الاتجاه المعكوس: hr.notify لا يعتمد على bridge
+# كتابة الإشعارات خطّاف يسجّله bridge عند الإقلاع؛ hr/auth_api خارج هذا العقد.
+# ─────────────────────────────────────────────────────────────────────────────
+
+[importlinter:contract:hr-notify-independent-of-bridge]
+name = hr.notify لا يستورد bridge (اتجاه معكوس)
+type = forbidden
+source_modules =
+    hr.notify
+allow_indirect_imports = True
+forbidden_modules =
+    bridge

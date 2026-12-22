@@ -9,6 +9,7 @@
 """
 from datetime import date, time, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.test import override_settings
@@ -454,6 +455,54 @@ class NotificationTest(RequestsTestBase):
             f"{REQUESTS}{row['id']}/approve/", {}, format="json", **self.headers())
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(FirestoreMirrorDoc.objects.count(), 0)
+
+    def test_a_notification_row_has_every_field_and_the_company(self):
+        row = self.make_leave_request()
+        FirestoreMirrorDoc.objects.all().delete()
+        response = self.client.post(
+            f"{REQUESTS}{row['id']}/approve/", {"note": "موافق"},
+            format="json", **self.headers())
+        self.assertEqual(response.status_code, 200, response.content)
+
+        docs = list(FirestoreMirrorDoc.objects.filter(path__startswith="notifications/"))
+        self.assertEqual(len(docs), 1)
+        doc = docs[0]
+        self.assertRegex(doc.path, r"^notifications/[0-9a-f]{32}$")
+        self.assertEqual(doc.tenant_id, self.tenant.pk)
+        self.assertEqual(list(doc.data.keys()), [
+            "userId", "title", "message", "type", "targetView", "targetPath",
+            "isRead", "createdAt",
+        ])
+        self.assertEqual(doc.data["userId"], str(self.worker_user.pk))
+        self.assertEqual(doc.data["title"], "تمت الموافقة على طلبك")
+        self.assertEqual(doc.data["message"], "وافقت الإدارة على طلب إجازة. — موافق")
+        self.assertEqual(doc.data["type"], "hr_request_decided")
+        self.assertEqual(doc.data["targetView"], "hr-requests")
+        self.assertEqual(doc.data["targetPath"], "/hr/requests")
+        self.assertIs(doc.data["isRead"], False)
+        self.assertIsInstance(doc.data["createdAt"], str)
+
+    def test_a_failed_notification_write_is_logged_and_the_action_succeeds(self):
+        row = self.make_leave_request()
+        FirestoreMirrorDoc.objects.all().delete()
+        with patch(
+            "bridge.models.FirestoreMirrorDoc.objects.create",
+            side_effect=RuntimeError("mirror unavailable"),
+        ), self.assertLogs("hr.notify", level="ERROR") as captured:
+            response = self.client.post(
+                f"{REQUESTS}{row['id']}/approve/", {"note": "موافق"},
+                format="json", **self.headers())
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["status"], EmployeeRequest.STATUS_APPROVED)
+        self.assertEqual(
+            FirestoreMirrorDoc.objects.filter(path__startswith="notifications/").count(),
+            0,
+        )
+        self.assertTrue(
+            any("hr.notify failed" in message for message in captured.output),
+            captured.output,
+        )
 
 
 class AdvanceTest(RequestsTestBase):

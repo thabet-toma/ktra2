@@ -40,7 +40,7 @@
 
 ## دوال الـservices العامة
 **`tenants/services.py`**
-- `create_company` — إقلاع شركة كاملة (إعدادات، دفاتر حسب القالب، الشجرة، فرع، مستودع، فترات مالية، عضوية مدير، ورخصة وحدة القالب).
+- `create_company` — إقلاع شركة كاملة (إعدادات، دفاتر حسب القالب، الشجرة، فرع، مستودع، فترات مالية، عضوية مدير، ورخصة وحدة القالب)؛ المستودع وأصناف خدمات القالب عبر باذر `inventory/hooks.py` المسجَّل في `core/hooks.py` (`run_new_company_seeders`).
 - `switch_company_template` — يبدّل `tenant.template` ذرّياً ويزرع الناقص فقط بلا نزع ويسجّل `TEMPLATE_SWITCH`.
 - `ensure_operational_accounts` — يضمن الحسابات التشغيلية من بذرة القالب؛ `ensure_operational_account` المفردة تنشئ الحساب ولو غاب أبوه.
 - `ensure_base_currencies` — يزرع ILS/USD ويعيد الأساسية.
@@ -64,7 +64,7 @@
 - `handover-requests/` — مدير المكتب ينشئ للدفتر المُدار ويرفض 403 إن كان الدفتر موقوفاً أو انتهى اشتراك مكتبه؛ والقائمة تُري المكتب ما أرسله والعميل ما ورده؛ `accept/` للعميل المدعوّ وحده ويسقط `managed_by` ذرّياً بلا مساس بوصول المكتب.
 
 ## الاعتماديات
-**يعتمد على:** `accounting` (models `Account`/`Currency` + `create_fiscal_year`)؛ `inventory` (استيراد مؤجل في `create_company` لـ`Product` و`Warehouse`)؛ `core` (`require_perm`, `invalidate_tenant_cache`, `TenantModule`, `invalidate_module_cache`, `SupportAccessGrant`)؛ `accountant_portal` (استيراد مؤجل في `core/tenant_utils.py`). `tenants/models.py` بلا اعتماد على apps أخرى فيُستورد من الجميع بلا دورة.
+**يعتمد على:** `accounting` (models `Account`/`Currency` + `create_fiscal_year`)؛ `core` (`require_perm`, `invalidate_tenant_cache`, `TenantModule`, `invalidate_module_cache`, `SupportAccessGrant`، و`core/hooks.py` (`run_new_company_seeders`) لبذر المستودع الرئيسي وأصناف خدمات القالب عبر `inventory/hooks.py` فلا يستورد `tenants` `inventory`)؛ `accountant_portal` (استيراد مؤجل في `core/tenant_utils.py`). `tenants/models.py` بلا اعتماد على apps أخرى فيُستورد من الجميع بلا دورة.
 **يعتمد عليه:** كل app: `sales`, `logistics`, `accounting`, `inventory`, `partners`, `hr`, `realestate`, `after_sales`, `bridge`, `device_registry`, `accountant_portal`, `core`.
 
 ## قواعد لا يجوز كسرها
@@ -90,7 +90,7 @@
 14. `ui_mode` تفضيل عرض لا صلاحية: لا يمنح وصولاً ولا يحجب مساراً ولا يُستشار خادمياً؛ كتابته ذاتية على عضوية المستدعي في الشركة المحلولة وحدها، ورفض `viewer` 403 مقبول ومعالَج في الواجهة. `tenants/views.py` (`set_ui_mode`).
 15. القناع الحيّ طرحيّ لا إضافي: لإخفاء شاشة جوهرية عن قالب أضِف بادئة مسارها إلى `TEMPLATE_HIDDEN_PATH_PREFIXES`، ولا تُدرجها في `MODULES` (`core/modules.py`). ومسار يصرّح بـ`permission_classes` لا يرث `DEFAULT_PERMISSION_CLASSES`، فيضع `TemplateSurfacePermission` في قائمته صراحةً أو يستعمل `ApiAuthAndUser` الذي يحمله. `tenants/company_templates.py` (`TEMPLATE_HIDDEN_PATH_PREFIXES`).
 16. تبديل القالب لا ينزع شيئاً: `switch_company_template` تزرع الناقص من بذرة الجديد فوق الموجود — لا حذف ولا `is_active=False` ولا إعادة تسمية حساب بكود مشترك — والقناع يخفي الشاشات بلا محو صف؛ واستدعِ `invalidate_tenant_cache()` بعد أي تعديل يدوي على `tenant.template` خارجها وإلا قرأ القناع القديم. `tenants/services.py` (`switch_company_template`).
-17. خدمات القالب تُزرع من مفتاح `services` في `create_company` وحدها لا في `switch_company_template`. ولا قالب مسجّل يحملها اليوم (`services=None` للثلاثة)؛ و`ACCOUNTING_FIRM_SERVICES` بيانات كتالوج تقرؤها الاختبارات منذ #291. `tenants/company_templates.py` (`COMPANY_TEMPLATES`).
+17. خدمات القالب تُزرع من مفتاح `services` في `create_company` وحدها لا في `switch_company_template`، عبر باذر `inventory/hooks.py` (`seed_new_company`) المسجَّل في `core/hooks.py`؛ بلا باذرٍ مسجَّل يرفع `run_new_company_seeders` `RuntimeError` فتتراجع المعاملة كلها. ولا قالب مسجّل يحملها اليوم (`services=None` للثلاثة)؛ و`ACCOUNTING_FIRM_SERVICES` بيانات كتالوج تقرؤها الاختبارات منذ #291. `tenants/company_templates.py` (`COMPANY_TEMPLATES`).
 18. ترخيص وحدة القالب يُزرع في `create_company` وحدها من `_TEMPLATE_MODULE_LICENCES`: قالب `accounting_office` يأخذ وحدة `accounting_office`، وبلا صفّ `TenantModule` ترد `/api/accounting-office/` 404. والتبديل عبر `switch_company_template` لا يمنح ترخيصاً رجعياً. `tenants/services.py` (`create_company`).
 19. السجل مكرر في `tenants/company_templates.py` و`frontend_v2/utils/companyTemplates.ts` (ومعه اتّحاد النوع `CompanyTemplateKey`) ويجب تطابقهما؛ قالب بايثون وحده لا يظهر لأن الشاشات الثلاث `FirstCompanyOnboarding` و`CompanyManagementModal` و`CompanySwitcher` تقرأ السجل الأمامي، وفي كلٍّ منها نسختها من `TEMPLATE_ICONS` فتُسجَّل الأيقونة في الثلاث وإلا سقطت إلى `Building2`؛ والعرفان مختلفان عمداً: kebab-case في بايثون وPascalCase في الواجهة. `tenants/company_templates.py` (`COMPANY_TEMPLATES`).
 20. أمر النقل `python manage.py switch_company_template --tenant-id N --template KEY` معاينة افتراضاً بلا كتابة، و`--apply` ينادي `switch_company_template` نفسها. `tenants/management/commands/switch_company_template.py` (`Command`).

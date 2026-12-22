@@ -16,6 +16,7 @@
 - `core/reports_api.py` — نقاط التقارير وكاشها.
 - `core/replenishment.py` — تجديد المخزون والتنبّؤ.
 - `core/scan.py` — T-SCAN حلّال «ما في يدي؟».
+- `core/hooks.py` — سجلّات الخطّافات التي تسجّلها التطبيقات العليا في `AppConfig.ready()`: حارس الفترة الضريبية، ومتطلّب الرقم التسلسلي، وامتداد سطر فاتورة الشراء، ودور المرآة، وكتابة إشعارات HR، وIMEI وبحث الأجهزة، وباذر الشركة الجديدة، وتكلفة بنود الشراء، وإثراء رحلة الاستيراد.
 - `core/payments.py` — الدفع المشترك.
 - `core/active_guard.py` — حارس «غير نشط».
 - `core/concurrency.py` — التزامن المتفائل.
@@ -129,8 +130,8 @@
 7. كل رفع يمرّ عبر `upload_media_file`، وصفّ `TenantAsset` يُملأ من ردّ Cloudinary، وفشل تسجيله لا يُسقط الرفع. وحدّ تخزين الشركة يُفحص قبل الرفع، وتجاوزه يردّ 400 بلا نداء Cloudinary. ولا يُسجَّل `bytes=0` لرابطٍ مكسور. وفشل الجلب يُترجم: 401/403 وسائر أخطاء المخزن ⇒ 502 `StorageRefused`، و404 ⇒ 404، والمهلة ⇒ 504 `StorageUnreachable`، ولا يُكتب الرابط في السجلّ. و`REGISTRY` يشمل كل عمود يحمل رابطاً؛ `core/media_views.py` (`upload_media_file`).
 8. كل مسار تحت `/api/platform/` محروس بـ`IsPlatformAdmin` بلا استثناء (`PlatformRouter` للجذر) ويحرسه اختبار؛ و`PlatformAuditLog` append-only عبر `record_platform_event` بكتالوج مغلق (`PLATFORM_EVENTS`) وفشل كتابة السجلّ يُرجع الفعل نفسه إلا مع `record_platform_event_safely`، وحفظة بلا فرق لا تكتب حدثاً، وفعل السوبر أدمن بالشركة في `ActivityLog` و`AccountingAuditLog` معاً؛ `core/platform_admin_api.py` (`IsPlatformAdmin`).
 9. «اليوم» = `timezone.localdate()` لا `date.today()`، وللمدى المحلي `local_day_start` بديلاً عن `__date`؛ يحرسه `core/tests/test_docs_freshness.py`؛ `core/date_ranges.py` (`local_day_start`).
-10. حلّال المسح يُرتّب بالشكل ولا يُصفّي: `guess_kind` (Luhn للـIMEI وEAN-13 للباركود) لافتة لا مصفاة، والقاعدتان من `device_registry.models` و`inventory.serials` لا نسخة ثالثة؛ `core/scan.py` (`guess_kind`).
-11. كل مصدر في المسح بصلاحيته ومن لا يملك شيئاً يُرفض 403: المنتجات والوحدات بـ`inventory.item.view` والأجهزة والكفالة والصيانة بترخيص وحدتها ثم صلاحيتها، ويعود `scope`؛ `core/scan.py` (`resolve_scan`).
+10. حلّال المسح يُرتّب بالشكل ولا يُصفّي: `guess_kind` (Luhn للـIMEI وEAN-13 للباركود) لافتة لا مصفاة؛ Luhn يُنادى عبر `core/hooks.py` (`imei_is_valid`) ويسجّله `device_registry/hooks.py` فلا يستورده `core`، وEAN-13 من `inventory.serials` لا نسخة ثالثة؛ `core/scan.py` (`guess_kind`).
+11. كل مصدر في المسح بصلاحيته ومن لا يملك شيئاً يُرفض 403: المنتجات والوحدات بـ`inventory.item.view` والأجهزة والكفالة والصيانة بترخيص وحدتها ثم صلاحيتها، ويعود `scope`؛ وبحث الأجهزة يُنادى عبر `core/hooks.py` (`scan_devices`) بعد فحص `scope["devices"]` ويسجّله `device_registry/hooks.py`؛ `core/scan.py` (`resolve_scan`).
 12. المعجم مصدر خادمي وحيد: لا يُكتب مصطلح أو كلمة قالب محسومة خارج `core/terminology.py` (`term`)، ويُسلَّم `terms` على `/api/permissions/me/`. ويحرسه `core/tests/test_terminology_guard.py` على العبارات المركّبة خارج `ALLOWLIST`، ولا يفحص الكلمة المفردة ولا أوصاف النشاط المخزّنة ولا `verbose_name` في الهجرات.
 13. بيان الشريط عرض لا تصريح: `shell_manifest` قد يذكر شاشة يرفضها القناع (`TEMPLATE_HIDDEN_VIEWS`) أو وحدة غير مرخّصة فتقصيها الواجهة (`filterShellGroups`) بلا نسخة مقنَّعة خادمية؛ `general` بلا بيان فيبقى `Sidebar.tsx`؛ و`TemplateSurfacePermission` يخفي مسارات القالب بـ404 بلا اشتراط `X-Tenant-Id`؛ `core/shell_manifest.py` (`shell_manifest`).
 14. رسالة الحدّ تدلّ على المخرج: `plan_limit` يعرض رسالة الخادم وزرّ «عرض خطّتي»، والحارس (`PlanLimitReachedGuard`) مركّب في `AppLayout` وفي قشرة مكتب المحاسب معاً، ولكل قشرة وجهتها: `/settings#my-plan` في الرئيسة، و`/pricing` عبر `onViewPlan` في قشرة المكتب لأن الأولى لا تُصيَّر لحسابه. وحدود المكتب هي المفروضة على دفاتر زبائنه (`_billing_tenant`)؛ `core/plans.py` (`enforce_limits`).

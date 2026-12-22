@@ -8,6 +8,7 @@
 """
 import datetime
 import io
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import User
@@ -85,6 +86,15 @@ def test_create_company_rejects_blank_name(creator):
     with pytest.raises(ValidationError):
         create_company("   ", creator)
     assert Tenant.objects.count() == 0
+
+
+def test_company_creation_fails_without_a_seeder_and_leaves_no_tenant(creator):
+    before = Tenant.objects.count()
+    with patch("core.hooks._new_company_seeders", []):
+        with pytest.raises(RuntimeError, match="new-company seeder"):
+            create_company("شركة بلا باذر", creator)
+    assert Tenant.objects.count() == before
+    assert not Tenant.objects.filter(CompanyName="شركة بلا باذر").exists()
 
 
 def test_stocktake_book_type_is_labeled_and_serializable(creator):

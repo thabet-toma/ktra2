@@ -99,7 +99,7 @@
 ### الإجازات والطلبات والموافقات (M5)
 رصيد الإجازة محسوب من دفتره لا مخزَّن في عمود (`hr/leave.py` (`leave_balance`))؛ المعادلة والحجز في القاعدة 20.
 آلة حالات واحدة لأربعة أنواع في `hr/requests.py` (`build_steps` · `submit` · `approve` · `reject` · `cancel`) ومساراتها `leave-types/` · `holidays/` · `leave-adjustments/` · `approval-rules/` · `requests/` · `advances/` (`hr/requests_api.py`)؛ القواعد في 20 و21.
-الإشعارات خادمية في `hr/notify.py` (`request_submitted` · `request_decided`) عبر مرآة `bridge`، لا تُسقط الفعل، وتطابق `frontend_v2/types/notification.ts`.
+الإشعارات خادمية في `hr/notify.py` (`request_submitted` · `request_decided`) عبر `core/hooks.py` (`write_notification`) الذي ينفّذه `bridge/hooks.py` (`write_notification`) ويسجّله `BridgeConfig.ready()`، فلا يستورد `hr/notify.py` `bridge`؛ لا تُسقط الفعل، وتطابق `frontend_v2/types/notification.ts`.
 
 ### العقود (M6) — مصدر أرقام الراتب
 سؤال واحد لكل من يحتاج رقماً: `effective_terms` في `hr/contracts.py`؛ العقد النشط يتقدّم وحقول `Employee` تبقى fallback بلا هجرة هدّامة؛ بنود العقد مبالغ ثابتة (`ContractComponent`) بلا لغة صيغ.
@@ -115,7 +115,7 @@
 تقرير رابع `hr-leave-balances` في `core/reports/hr_attendance.py`.
 
 ## الاعتماديات
-**يعتمد على:** `accounting` عبر services (`post_journal` · `resolve_default_cash_account` · `unpost_document`) ونماذج `Account`/`JournalLine` للقراءة و`allocate_child_account_code` (`hr/payroll.py`)؛ `tenants` (`ensure_operational_account` لحساب 5201)؛ `core` (`BaseTenantViewSet` · `get_tenant` · `require_perm` · `require_module` · `enforce_limits` · `TenantScopedPrimaryKeyRelatedField`)؛ `accountant_portal` (`LegalAccountantRoutePermission`)؛ `bridge` (`FirestoreMirrorDoc` في `hr/auth_api.py`).
+**يعتمد على:** `accounting` عبر services (`post_journal` · `resolve_default_cash_account` · `unpost_document`) ونماذج `Account`/`JournalLine` للقراءة و`allocate_child_account_code` (`hr/payroll.py`)؛ `tenants` (`ensure_operational_account` لحساب 5201)؛ `core` (`BaseTenantViewSet` · `get_tenant` · `require_perm` · `require_module` · `enforce_limits` · `TenantScopedPrimaryKeyRelatedField` · `core/hooks.py` (`write_notification`))؛ `accountant_portal` (`LegalAccountantRoutePermission`)؛ `bridge` (`FirestoreMirrorDoc` في `hr/auth_api.py` وحده؛ `hr/notify.py` يكتب عبر `core.hooks`).
 **يعتمد عليه:** `core/reports/hr.py` و`core/reports/hr_attendance.py` يقرآن نماذج `hr`؛ واجهة `frontend_v2` تستهلك `/api/hr/`.
 
 ## قواعد لا يجوز كسرها

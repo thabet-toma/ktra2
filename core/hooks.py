@@ -126,3 +126,111 @@ def run_import_journey_enrichers(summary, tenant) -> None:
     """شغّل المُثريات المسجَّلة على `summary` عند كل قراءة للملخّص؛ بلا مسجَّلين يبقى `summary` كما هو."""
     for enricher in tuple(_import_journey_enrichers):
         enricher(summary, tenant)
+
+
+_mirror_role_providers = []
+_notification_writers = []
+_imei_validators = []
+_scan_device_providers = []
+_new_company_seeders = []
+
+
+def register_mirror_role_provider(provider) -> None:
+    """سجّل مزوّد دور المرآة — `provider(user) -> دورٌ نصّي مقصوص | None`.
+
+    يسجّله `bridge` عند الإقلاع (`BridgeConfig.ready`)، فيقرأ `core.user_roles`
+    الدور بلا استيراد `bridge`. بلا مسجَّلٍ يبقى دور التطبيق `employee`.
+    """
+    if not callable(provider):
+        raise TypeError("mirror role provider must be callable")
+    if provider not in _mirror_role_providers:
+        _mirror_role_providers.append(provider)
+
+
+def mirror_role_for(user):
+    """أول دورٍ غير `None` من مزوّدي المرآة المسجَّلين؛ بلا مسجَّلٍ يعيد `None`."""
+    for provider in tuple(_mirror_role_providers):
+        role = provider(user)
+        if role is not None:
+            return role
+    return None
+
+
+def register_notification_writer(writer) -> None:
+    """سجّل كاتب الإشعارات — `writer(*, tenant_id, collection, data)`.
+
+    يسجّله `bridge` عند الإقلاع (`BridgeConfig.ready`)، فتكتب `hr.notify` عبره
+    بلا استيراد `bridge`. بلا مسجَّلٍ يرفع `write_notification` `RuntimeError`.
+    """
+    if not callable(writer):
+        raise TypeError("notification writer must be callable")
+    if writer not in _notification_writers:
+        _notification_writers.append(writer)
+
+
+def write_notification(*, tenant_id, collection, data) -> None:
+    """اكتب إشعاراً عبر أول كاتبٍ مسجَّلٍ وحده؛ بلا مسجَّلٍ يرفع `RuntimeError` (لا إسقاط صامت)."""
+    if not _notification_writers:
+        raise RuntimeError("No notification writer is registered")
+    _notification_writers[0](
+        tenant_id=tenant_id, collection=collection, data=data,
+    )
+
+
+def register_imei_validator(validator) -> None:
+    """سجّل مدقّق IMEI — `validator(value) -> bool`.
+
+    يسجّله `device_registry` عند الإقلاع (`DeviceRegistryConfig.ready`).
+    بلا مسجَّلٍ يعيد `imei_is_valid` القيمة `False`.
+    """
+    if not callable(validator):
+        raise TypeError("IMEI validator must be callable")
+    if validator not in _imei_validators:
+        _imei_validators.append(validator)
+
+
+def imei_is_valid(value) -> bool:
+    """يدقّق IMEI عبر أول مدقّقٍ مسجَّلٍ وحده؛ بلا مسجَّلٍ يعيد `False`."""
+    for validator in tuple(_imei_validators):
+        return bool(validator(value))
+    return False
+
+
+def register_scan_device_provider(provider) -> None:
+    """سجّل مزوّد بحث الأجهزة — `provider(tenant_id, term, limit) -> list[dict]`.
+
+    يسجّله `device_registry` عند الإقلاع (`DeviceRegistryConfig.ready`).
+    بلا مسجَّلٍ يعيد `scan_devices` القائمة الفارغة `[]`.
+    """
+    if not callable(provider):
+        raise TypeError("scan device provider must be callable")
+    if provider not in _scan_device_providers:
+        _scan_device_providers.append(provider)
+
+
+def scan_devices(tenant_id, term, limit) -> list:
+    """أجهزة الشركة المطابقة عبر أول مزوّدٍ مسجَّلٍ وحده؛ بلا مسجَّلٍ يعيد `[]`."""
+    for provider in tuple(_scan_device_providers):
+        return provider(tenant_id, term, limit)
+    return []
+
+
+def register_new_company_seeder(seeder) -> None:
+    """سجّل باذر الشركة الجديدة — `seeder(*, tenant, services, account_map)`.
+
+    يسجّله `inventory` عند الإقلاع (`InventoryConfig.ready`)، ويناديه
+    `run_new_company_seeders` داخل معاملة إنشاء الشركة. بلا مسجَّلٍ يرفع
+    `RuntimeError` فتتراجع المعاملة كلها (لا تخطٍّ صامت).
+    """
+    if not callable(seeder):
+        raise TypeError("new company seeder must be callable")
+    if seeder not in _new_company_seeders:
+        _new_company_seeders.append(seeder)
+
+
+def run_new_company_seeders(*, tenant, services, account_map) -> None:
+    """شغّل باذري الشركة الجديدة؛ بلا باذرٍ مسجَّل يرفع `RuntimeError`."""
+    if not _new_company_seeders:
+        raise RuntimeError("No new-company seeder is registered")
+    for seeder in tuple(_new_company_seeders):
+        seeder(tenant=tenant, services=services, account_map=account_map)

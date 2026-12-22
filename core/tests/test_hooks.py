@@ -109,3 +109,158 @@ class ImportJourneyEnricherRegistryTest(TestCase):
             with self.assertNumQueries(0):
                 run_import_journey_enrichers(summary, None)
         self.assertEqual(summary, expected)
+
+
+class MirrorRoleProviderRegistryTest(TestCase):
+    def test_non_callable_provider_is_rejected(self):
+        from core.hooks import register_mirror_role_provider
+
+        with patch("core.hooks._mirror_role_providers", []):
+            with self.assertRaisesRegex(
+                TypeError, "mirror role provider must be callable",
+            ):
+                register_mirror_role_provider("not callable")
+
+    def test_registration_is_idempotent(self):
+        from core.hooks import mirror_role_for, register_mirror_role_provider
+
+        def provider(user):
+            return "manager"
+
+        with patch("core.hooks._mirror_role_providers", []) as registry:
+            register_mirror_role_provider(provider)
+            register_mirror_role_provider(provider)
+            self.assertEqual(registry, [provider])
+            self.assertEqual(mirror_role_for("user"), "manager")
+
+    def test_empty_registry_returns_none(self):
+        from core.hooks import mirror_role_for
+
+        with patch("core.hooks._mirror_role_providers", []):
+            self.assertIsNone(mirror_role_for("user"))
+
+
+class NotificationWriterRegistryTest(TestCase):
+    def test_non_callable_writer_is_rejected(self):
+        from core.hooks import register_notification_writer
+
+        with patch("core.hooks._notification_writers", []):
+            with self.assertRaisesRegex(
+                TypeError, "notification writer must be callable",
+            ):
+                register_notification_writer("not callable")
+
+    def test_registration_is_idempotent(self):
+        from core.hooks import register_notification_writer, write_notification
+
+        def writer(*, tenant_id, collection, data):
+            pass
+
+        with patch("core.hooks._notification_writers", []) as registry:
+            register_notification_writer(writer)
+            register_notification_writer(writer)
+            self.assertEqual(registry, [writer])
+            write_notification(tenant_id=7, collection="notifications", data={"x": 1})
+
+    def test_empty_registry_raises_a_clear_runtime_error(self):
+        from core.hooks import write_notification
+
+        with patch("core.hooks._notification_writers", []):
+            with self.assertRaisesRegex(RuntimeError, "notification writer"):
+                write_notification(
+                    tenant_id=7, collection="notifications", data={"x": 1},
+                )
+
+
+class ImeiValidatorRegistryTest(TestCase):
+    def test_non_callable_validator_is_rejected(self):
+        from core.hooks import register_imei_validator
+
+        with patch("core.hooks._imei_validators", []):
+            with self.assertRaisesRegex(
+                TypeError, "IMEI validator must be callable",
+            ):
+                register_imei_validator("not callable")
+
+    def test_registration_is_idempotent(self):
+        from core.hooks import imei_is_valid, register_imei_validator
+
+        def validator(value):
+            return True
+
+        with patch("core.hooks._imei_validators", []) as registry:
+            register_imei_validator(validator)
+            register_imei_validator(validator)
+            self.assertEqual(registry, [validator])
+            self.assertTrue(imei_is_valid("356938035643809"))
+
+    def test_empty_registry_returns_false(self):
+        from core.hooks import imei_is_valid
+
+        with patch("core.hooks._imei_validators", []):
+            self.assertIs(imei_is_valid("356938035643809"), False)
+
+
+class ScanDeviceProviderRegistryTest(TestCase):
+    def test_non_callable_provider_is_rejected(self):
+        from core.hooks import register_scan_device_provider
+
+        with patch("core.hooks._scan_device_providers", []):
+            with self.assertRaisesRegex(
+                TypeError, "scan device provider must be callable",
+            ):
+                register_scan_device_provider("not callable")
+
+    def test_registration_is_idempotent(self):
+        from core.hooks import register_scan_device_provider, scan_devices
+
+        def provider(tenant_id, term, limit):
+            return [{"id": 1}]
+
+        with patch("core.hooks._scan_device_providers", []) as registry:
+            register_scan_device_provider(provider)
+            register_scan_device_provider(provider)
+            self.assertEqual(registry, [provider])
+            self.assertEqual(scan_devices(7, "SN-1", 5), [{"id": 1}])
+
+    def test_empty_registry_returns_empty_list(self):
+        from core.hooks import scan_devices
+
+        with patch("core.hooks._scan_device_providers", []):
+            self.assertEqual(scan_devices(7, "SN-1", 5), [])
+
+
+class NewCompanySeederRegistryTest(TestCase):
+    def test_non_callable_seeder_is_rejected(self):
+        from core.hooks import register_new_company_seeder
+
+        with patch("core.hooks._new_company_seeders", []):
+            with self.assertRaisesRegex(
+                TypeError, "new company seeder must be callable",
+            ):
+                register_new_company_seeder("not callable")
+
+    def test_registration_is_idempotent(self):
+        from core.hooks import register_new_company_seeder, run_new_company_seeders
+
+        calls = []
+
+        def seeder(*, tenant, services, account_map):
+            calls.append((tenant, services, account_map))
+
+        with patch("core.hooks._new_company_seeders", []):
+            register_new_company_seeder(seeder)
+            register_new_company_seeder(seeder)
+            run_new_company_seeders(
+                tenant="t", services=["s"], account_map={"4102": "acc"},
+            )
+            self.assertEqual(calls, [("t", ["s"], {"4102": "acc"})])
+
+    def test_empty_registry_raises_a_clear_runtime_error(self):
+        from core.hooks import run_new_company_seeders
+
+        with patch("core.hooks._new_company_seeders", []):
+            with self.assertRaisesRegex(RuntimeError, "new-company seeder"):
+                run_new_company_seeders(
+                    tenant="t", services=[], account_map={},
+                )

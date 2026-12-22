@@ -20,9 +20,11 @@
 أيّاً منها لا يفتح الحقل أصلاً (403)، ومن يملك بعضها يرى ما يحقّ له وحده — ولا
 يُقال له إن هناك ما لا يراه.
 
-هذا الملف يسكن في `core` لأنه الطبقة الوحيدة المسموح لها بمعرفة كل الوحدات:
-`inventory` ممنوع من استيراد `sales`/`logistics` (`.importlinter`)، و`after_sales`
-يستورد `inventory` فعكسُه دورة. كل استيراداته كسولة داخل الدوال كنمط المستودع.
+هذا الملف يسكن في `core` لأنه يجمع مصادر من وحداتٍ لا يجوز لبعضها أن يعرف
+بعضاً: `inventory` ممنوع من استيراد `sales`/`logistics` (`.importlinter`)،
+و`after_sales` يستورد `inventory` فعكسُه دورة. والأجهزة الحسّاسة تأتيه عبر
+`core/hooks.py` (`scan_devices` و`imei_is_valid`) لا باستيراد. كل استيراداته
+كسولة داخل الدوال كنمط المستودع.
 """
 from __future__ import annotations
 
@@ -62,7 +64,7 @@ def guess_kind(term: str) -> str:
     و`inventory.serials` يملكانهما ومُختبَرتان، ونسخةٌ ثانية من قاعدةٍ هي خطأ
     مستقبليّ ينتظر أن يتباعد طرفاه.
     """
-    from device_registry.models import imei_is_valid
+    from core.hooks import imei_is_valid
     from inventory.serials import is_valid_ean13
 
     term = (term or "").strip()
@@ -212,27 +214,9 @@ def _devices(tenant_id: int, term: str, scope: dict) -> list[dict]:
     """أجهزة الزبائن المسجَّلة — بالسيريال أو الـIMEI، وكلاهما يُطابَق تماماً."""
     if not scope["devices"] or not term:
         return []
-    from device_registry.models import SensitiveDevice
+    from core.hooks import scan_devices
 
-    return [
-        {
-            "id": device.pk,
-            "model_name": device.model_name,
-            "serial_number": device.serial_number,
-            "imei": device.imei,
-            "status": device.status,
-            "status_display": device.get_status_display(),
-            "customer_name": device.customer_name,
-            "customer_phone": device.customer_phone,
-            "registered_at": (
-                device.created_at.isoformat() if device.created_at else None
-            ),
-        }
-        for device in SensitiveDevice.objects
-        .filter(tenant_id=tenant_id)
-        .filter(Q(serial_number=term) | Q(imei=term))
-        .order_by("-created_at")[:EXACT_LIMIT]
-    ]
+    return scan_devices(tenant_id, term, EXACT_LIMIT)
 
 
 def _product_row(product, *, matched_on: str) -> dict:

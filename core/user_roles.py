@@ -29,7 +29,7 @@ def django_user_app_role(user: AbstractUser | None) -> str:
     from django.contrib.auth import get_user_model
     from core.tenant_utils import get_tenant
     from tenants.models import UserCompanyMembership
-    from bridge.models import FirestoreMirrorDoc
+    from core.hooks import mirror_role_for
 
     User = get_user_model()
     if not user or not user.is_authenticated:
@@ -45,9 +45,9 @@ def django_user_app_role(user: AbstractUser | None) -> str:
             return membership.role
 
     role = "employee"
-    doc = FirestoreMirrorDoc.objects.filter(path=f"users/{user.pk}").first()
-    if doc and isinstance(doc.data, dict) and doc.data.get("role"):
-        role = str(doc.data["role"]).strip()
+    mirrored_role = mirror_role_for(user)
+    if mirrored_role is not None:
+        role = mirrored_role
 
     payload_role = str(role).lower()
     if not getattr(user, "is_active", False):

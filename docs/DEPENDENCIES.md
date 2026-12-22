@@ -236,7 +236,11 @@
   5. `logistics-independent-of-import-file` — `logistics` لا يستورد `import_file`
      (اتجاه معكوس). خطّاف `register_import_journey_enricher` في `core/hooks.py` يسجّله `import_file/hooks.py`؛ بلا أي استثناء.
   6. `tenants-independent-of-sales-partners` — `tenants` لا يستورد `sales` أو
-     `partners` (اتجاه معكوس). أمر بذر بيانات الحمل انتقل إلى `load_tests`؛ الاستثناءات لـ`tenants.tests.*` وحدها.
+     `partners` أو `inventory` (اتجاه معكوس). أمر بذر بيانات الحمل انتقل إلى `load_tests`؛ وبذر المستودع الرئيسي وأصناف خدمات القالب انتقل إلى `inventory/hooks.py` (`seed_new_company`) الذي يسجّله `InventoryConfig.ready()` ويناديه `tenants/services.py` عبر `core/hooks.py` (`run_new_company_seeders`)؛ الاستثناءات لـ`tenants.tests.*` وحدها (ومنها `tenants.tests.* -> inventory.models`).
+  7. `core-independent-of-bridge-device-registry` — `core` لا يستورد `bridge` أو
+     `device_registry` (اتجاه معكوس). دور المرآة يُقرأ عبر `core/hooks.py` (`mirror_role_for`) ويسجّل `bridge/hooks.py` (`mirror_role_provider`) في `BridgeConfig.ready()`؛ وIMEI وبحث الأجهزة عبر `core/hooks.py` (`imei_is_valid` · `scan_devices`) ويسجّلهما `device_registry/hooks.py` (`imei_validator` · `scan_device_provider`) في `DeviceRegistryConfig.ready()`، مع بقاء فحص `scope["devices"]` في `core/scan.py` قبل النداء. الاستثناءات للاختبارات وحدها: `core.tests.* -> bridge.models` و`core.tests.* -> device_registry.models`. العقد يرى الاستيراد وحده، ويبقى مرجعٌ نصّي سابق إلى `device_registry.SensitiveDevice` في `core/management/commands/backfill_tenant_assets.py` (`REGISTRY`) يُحَلّ بـ`apps.get_model`.
+  8. `hr-notify-independent-of-bridge` — `hr.notify` لا يستورد `bridge`
+     (اتجاه معكوس). إشعارات الموارد البشرية تُكتب عبر `core/hooks.py` (`write_notification`) ويسجّل `bridge/hooks.py` (`write_notification`) الكاتب في `BridgeConfig.ready()`؛ بلا استثناءات (`hr/auth_api.py` خارج هذا العقد).
 - **التغطية:** `root_packages` ومصادر العقدين 1 و2 تضمّ كل apps المشروع. `platform_ops`
   و`import_file` كانا خارجها حتى 2026-09-17 — فكان «3 kept» لا يحرسهما أصلاً. أُدخلا
   بـbaseline سطرٍ واحد: `platform_ops.services.subscription_billing -> sales.serializers` (فوترة اشتراك

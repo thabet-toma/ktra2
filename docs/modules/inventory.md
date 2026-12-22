@@ -13,6 +13,7 @@
 - `inventory/serials.py` — الأرقام التسلسلية (`effective_serial_mode`، `consume_sales_serials`، `release_purchase_serials`، `_serial_row`).
 - `inventory/views.py` و`inventory/serializers.py` — `ProductViewSet`، `ProductLookupViewSet`، `StocktakeViewSet`، `ProductSerializer`، `ProductLookupSerializer`، `CategorySerializer`.
 - `inventory/urls.py` و`inventory/agent_api.py` — `/api/inventory/` و`/api/agent/products/`؛ `inventory/management/commands/` — `check_fifo_layers.py`، `rebuild_fifo_layers.py`، `repair_zeroed_avg_cost.py`، `sync_avg_cost_from_layers.py`، `migrate_supplier_sku_from_name_en.py`.
+- `inventory/hooks.py` — جسور `core/hooks.py`: باذر الشركة الجديدة (`seed_new_company`: المستودع الرئيسي وأصناف خدمات القالب) ويسجّله `InventoryConfig.ready()`.
 - الواجهة (`frontend_v2/`): `components/items/ItemsManagement.tsx` و`GroupedItemsTable.tsx` و`ItemForm.tsx`؛ `components/inventory/StocktakePage.tsx` و`NewStocktakeModal.tsx` و`StocktakeScopeProducts.tsx` و`StockLevelsPage.tsx`؛ `components/shared/ProductCardModal.tsx`؛ `utils/` (`categoryTree.ts`، `familyGrouping.ts`، `itemSimpleFields.ts`، `productMerge.ts`)؛ `services/inventoryApi.ts`.
 
 ## الـModels

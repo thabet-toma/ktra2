@@ -3,7 +3,8 @@
 جرسُ الإشعارات في الواجهة يقرأ مجموعة `notifications` في مرآة `bridge`
 (`FirestoreMirrorDoc`)، وكان كلُّ ما يكتب فيها متصفّحاً: مُجدولاتٌ تعمل ما دام
 أحدٌ فاتحاً التطبيق. وهذا لا يكفي هنا — الطلب يُقدَّم فيجب أن يصل مَن يعتمده
-ولو كان تطبيقه مغلقاً، فالكتابة صارت من الخادم لحظةَ الحدث.
+ولو كان تطبيقه مغلقاً، فالكتابة صارت من الخادم لحظةَ الحدث عبر `core.hooks`
+(`write_notification`) الذي يسجّله `bridge/hooks.py`.
 
 **ولا يُسقِط الإشعارُ الفعلَ الأصلي مهما فشل** (نفس عقد `core/activity.py`):
 موافقةٌ نجحت ثم تعذّر إشعارها موافقةٌ نجحت. كل شيء داخل savepoint وكل استثناء
@@ -15,7 +16,6 @@
 from __future__ import annotations
 
 import logging
-import uuid
 
 from django.db import transaction
 from django.utils import timezone
@@ -35,13 +35,13 @@ TYPE_CONTRACT_EXPIRING = 'hr_contract_expiring'
 
 def _write(tenant_id, *, user_id, title, message, kind, target_view='', target_path=''):
     """يكتب وثيقة إشعار واحدة. لا يرمي أبداً."""
-    from bridge.models import FirestoreMirrorDoc
+    from core.hooks import write_notification
 
     try:
         with transaction.atomic():
-            FirestoreMirrorDoc.objects.create(
-                path=f'{COLLECTION}/{uuid.uuid4().hex}',
+            write_notification(
                 tenant_id=tenant_id,
+                collection=COLLECTION,
                 data={
                     'userId': str(user_id),
                     'title': title,
