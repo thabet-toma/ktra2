@@ -11,7 +11,12 @@ Tenant -> ServiceSubscriptionPolicy -> ServiceUnitCatalog -> PerformanceEvaluati
 staff_tasks (مهامّ الموظفين)، task_files (ملفّ المهمّة)، applicant_meetings (اجتماعات المتقدّمين)،
 eligibility (أهلية الاشتراك)، subscription_policies (سياسات الاشتراك)، subscriptions (دورة حياة الاشتراك)،
 engagements (الارتباطات والموظفون)، subscription_billing (فوترة الاشتراكات)، compensation_policy (سياسة التعويض)،
-wallet (المحفظة وإغلاق الشهر)، و_remainder (وحدة مؤقتة تفرغها SPLIT-3)؛ الاعتماد باتجاهٍ واحد: foundation ثم ما يعتمد عليها.
+wallet (المحفظة وإغلاق الشهر)، activity (النشاط والإشعارات وآخر ظهور)، dashboard (الشذوذات ولوحة العمليات)،
+work_orders (أوامر العمل وتسليماتها)، integration_keys (مفاتيح القنوات واستقبال الطلبات)، performance (المقاييس والأداء)،
+evaluation_policy (سياسة تقييم الأداء)، pilot_performance (أداء الـpilot)، daily_rating (التقييم اليومي وصحّة الخدمة)،
+health_checks (فحص صحة الدفاتر)، acquisition (اكتساب العميل)، capacity (الطاقة والمستهدفات)، employee_profile (ملفّ الموظف وأهدافه)،
+service_units (كتالوج وحدات الخدمة)، usage_ledger (دفتر الاستخدام)، profitability (ربحية العميل)، champions (أبطال KTRA)،
+platform_meetings (اجتماعات المنصّة)، employee_queue (طابور الموظف)؛ الاعتماد باتجاهٍ واحد: foundation ثم ما يعتمد عليها.
 """
 
 from django.utils import timezone
@@ -239,7 +244,27 @@ from .wallet import (
     get_employee_wallet_summary,
 )
 
-from ._remainder import (
+from .activity import (
+    log_platform_activity,
+    create_platform_notification,
+    _platform_operations_managers,
+    notify_quota_exceeded,
+    notify_sla_breach,
+    get_employee_last_active,
+    is_recently_active,
+    _log_operation_event,
+)
+
+from .dashboard import (
+    ANOMALY_CRITICAL_DELAY,
+    ANOMALY_OVERLOADED,
+    ANOMALY_ABSENT_WITH_WORK,
+    ANOMALY_LOW_SCORE,
+    detect_platform_anomalies,
+    get_platform_dashboard_summary,
+)
+
+from .work_orders import (
     DEFAULT_WORK_ORDER_SLA_POLICY,
     WORK_ORDER_TRANSITIONS,
     WAITING_CUSTOMER_ENTRY_STATUSES,
@@ -252,12 +277,21 @@ from ._remainder import (
     add_work_order_comment,
     list_work_order_comments,
     calculate_work_order_sla,
+    WorkOrderDocumentLinkError,
+    change_work_order_priority,
+    WORK_ORDER_PRIORITY_RANK,
+)
+
+from .integration_keys import (
     hash_integration_token,
     generate_integration_key,
     rotate_integration_key,
     revoke_integration_key,
     authenticate_integration_key,
     receive_channel_work_order,
+)
+
+from .performance import (
     AXIS_KPI_RESULTS,
     AXIS_QUALITY,
     AXIS_CUSTOMER_RATING,
@@ -291,6 +325,9 @@ from ._remainder import (
     rank_employees_performance,
     _make_json_safe,
     capture_performance_snapshot,
+)
+
+from .evaluation_policy import (
     _validate_pilot_weights,
     _evaluation_policy_event_details,
     _log_evaluation_policy_event,
@@ -302,6 +339,9 @@ from ._remainder import (
     update_performance_evaluation_policy_draft,
     preview_performance_evaluation_policy,
     activate_performance_evaluation_policy,
+)
+
+from .pilot_performance import (
     month_date_bounds,
     PRESENCE_HEARTBEAT_GRACE_SECONDS,
     PRESENCE_MAX_SECONDS_PER_BEAT,
@@ -310,19 +350,9 @@ from ._remainder import (
     calculate_employee_pilot_performance,
     _pilot_policy_dict,
     capture_pilot_performance_snapshot,
-    ANOMALY_CRITICAL_DELAY,
-    ANOMALY_OVERLOADED,
-    ANOMALY_ABSENT_WITH_WORK,
-    ANOMALY_LOW_SCORE,
-    log_platform_activity,
-    create_platform_notification,
-    _platform_operations_managers,
-    notify_quota_exceeded,
-    notify_sla_breach,
-    get_employee_last_active,
-    is_recently_active,
-    detect_platform_anomalies,
-    get_platform_dashboard_summary,
+)
+
+from .daily_rating import (
     RATING_TOKEN_LIFETIME,
     RATING_HEALTH_MIN_SAMPLE,
     MY_BOOKS_ACTIVITY_PAGE_CAP,
@@ -339,14 +369,12 @@ from ._remainder import (
     _human_readable_activity_description,
     get_my_books_tab_data,
     calculate_two_health_scores,
+)
+
+from .health_checks import (
     HealthCheckError,
     HealthCheckConflict,
-    AcquisitionError,
-    AcquisitionConflict,
     HEALTH_CHECK_ITEM_CATALOG,
-    CAPACITY_LOAD_UNITS,
-    DEFAULT_CAPACITY_LOAD_UNITS,
-    _log_operation_event,
     _compute_auto_health_evidence,
     create_health_check_draft,
     ALLOWED_HEALTH_CHECK_UPDATE_FIELDS,
@@ -359,9 +387,20 @@ from ._remainder import (
     _HEALTH_ITEM_WORK_ORDER_KIND,
     convert_health_check_item_to_work_order,
     compare_health_baseline,
+)
+
+from .acquisition import (
+    AcquisitionError,
+    AcquisitionConflict,
+    get_customer_acquisition,
+    set_customer_acquisition,
+)
+
+from .capacity import (
+    CAPACITY_LOAD_UNITS,
+    DEFAULT_CAPACITY_LOAD_UNITS,
     _tenant_load_units_map,
     _tenant_load_units,
-    signed_usage_units,
     _would_exceed_capacity,
     employee_capacity_snapshot,
     MONTHLY_UNITS_TARGET_LOOKBACK_MONTHS,
@@ -369,34 +408,42 @@ from ._remainder import (
     _monthly_units_samples,
     _complete_months_before,
     suggest_monthly_units_targets,
+    list_assignment_candidates,
+)
+
+from .employee_profile import (
     set_employee_targets,
     set_employee_profile_card,
-    list_assignment_candidates,
-    get_customer_acquisition,
-    set_customer_acquisition,
+)
+
+from .service_units import (
+    signed_usage_units,
     ServiceUnitCatalogError,
     ServiceUnitCatalogConflict,
-    WorkOrderDocumentLinkError,
-    UsageLedgerError,
     _catalog_event_details,
     _log_catalog_event,
     get_active_service_unit_catalog,
     _require_active_service_unit_catalog,
-    _observe_document_line_count,
-    _ledger_chargeable_total,
     create_service_unit_catalog_draft,
     clone_service_unit_catalog_to_draft,
     _validate_catalog_entry_decimal,
     update_service_unit_catalog_entries,
     activate_service_unit_catalog,
+)
+
+from .usage_ledger import (
+    UsageLedgerError,
+    _observe_document_line_count,
+    _ledger_chargeable_total,
     link_work_order_document,
     _classify_usage_flags,
     _apply_usage_event_to_quota,
     generate_usage_events_for_deliverable,
     approve_work_order_deliverable_with_usage,
     reverse_usage_event,
-    change_work_order_priority,
-    WORK_ORDER_PRIORITY_RANK,
+)
+
+from .profitability import (
     PROFITABILITY_PROFITABLE,
     PROFITABILITY_WATCH,
     PROFITABILITY_REPRICE,
@@ -416,6 +463,9 @@ from ._remainder import (
     _chargeable_units_in_month,
     build_plan_fit_suggestions,
     compute_customer_profitability,
+)
+
+from .champions import (
     CHAMPION_CATEGORY_QUALITY,
     CHAMPION_CATEGORY_SLA,
     CHAMPION_CATEGORY_SATISFACTION,
@@ -430,6 +480,9 @@ from ._remainder import (
     request_performance_review,
     resolve_performance_review,
     recapture_performance_after_accepted_review,
+)
+
+from .platform_meetings import (
     MEETING_CHECK_IN_EARLY_WINDOW_MINUTES,
     create_platform_meeting,
     update_platform_meeting,
@@ -438,6 +491,9 @@ from ._remainder import (
     check_in_to_meeting,
     submit_meeting_excuse,
     decide_meeting_excuse,
+)
+
+from .employee_queue import (
     list_employee_engaged_companies,
     list_employee_work_order_queue,
 )

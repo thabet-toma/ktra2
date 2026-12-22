@@ -16,7 +16,7 @@ from django.test import SimpleTestCase
 from platform_ops.models import Engagement, WorkOrder, WorkOrderDeliverable
 
 ROOT = Path(__file__).resolve().parents[2]
-SERVICES = ROOT / "platform_ops" / "services" / "_remainder.py"
+SERVICES = ROOT / "platform_ops" / "services" / "pilot_performance.py"
 LABELS = ROOT / "frontend_v2" / "utils" / "pilotExclusions.ts"
 
 #: الرموزُ التي لها choices خادميّة، مع تسميتها هناك.
@@ -43,7 +43,7 @@ class PilotExclusionLabelsTest(SimpleTestCase):
         """كلُّ رمزٍ في قوائم `"exclusions": [...]` — من المصدر لا نسخةً هنا."""
         source = SERVICES.read_text(encoding="utf-8")
         lists = re.findall(r'"exclusions":\s*\[([^\]]*)\]', source)
-        self.assertGreaterEqual(len(lists), 4, "قراءةُ قوائم الاستبعاد لم تعد تطابق `services.py`.")
+        self.assertGreaterEqual(len(lists), 4, "قراءةُ قوائم الاستبعاد لم تعد تطابق `pilot_performance.py`.")
         return {code for body in lists for code in re.findall(r'"([a-z_]+)"', body)}
 
     def test_every_exclusion_the_server_sends_has_an_arabic_name(self):

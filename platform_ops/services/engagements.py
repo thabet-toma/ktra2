@@ -28,13 +28,13 @@ from .eligibility import (
     _log_subscription_event,
     is_service_subscription_eligible,
 )
-from ._remainder import (
-    _log_operation_event,
-    latest_approved_baseline,
+from .activity import _log_operation_event
+from .capacity import (
     _tenant_load_units,
     _would_exceed_capacity,
     employee_capacity_snapshot,
 )
+from .health_checks import latest_approved_baseline
 
 @transaction.atomic
 def record_agent_granted_membership(
@@ -49,7 +49,7 @@ def record_agent_granted_membership(
     تُشتق الشركة والموظف الفاعل والمستخدم المتأثر مباشرة من (engagement + membership)
     تحت قفل لمنع أي تناقض بين المعاملات.
 
-    ترتيب القفل: PlatformEmployee -> Engagement — كما يعلنه رأسُ الملفّ.
+    ترتيب القفل: PlatformEmployee -> Engagement — كما يعلنه رأسُ الحزمة.
     ويُقرأ `employee_id` بلا قفلٍ أوّلاً ليُقفَل الموظفُ قبل الارتباط: لو قُفل
     الارتباطُ أوّلاً لصار هذا المسارُ يأخذ (Engagement ثمّ PlatformEmployee)
     بينما يأخذ `assign_platform_employee` عكسَهما — وهو تشابكٌ ABBA تكشفه

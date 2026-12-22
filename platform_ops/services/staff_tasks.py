@@ -14,7 +14,7 @@ from ..models import (
     PlatformWorkspaceNote,
 )
 from .foundation import PlatformTaskError
-from ._remainder import (
+from .activity import (
     log_platform_activity,
     create_platform_notification,
 )

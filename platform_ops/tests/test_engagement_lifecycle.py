@@ -17,8 +17,8 @@
    على المحركات التي تدعم قفل الصف وحدها (SQLite تقفل الجدول كله فيتشابك الخيطان).
 """
 import ast
-from pathlib import Path
 import threading
+from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
@@ -576,7 +576,7 @@ class ConcurrencyLockOrderTest(TransactionTestCase):
         )
 
 
-#: ترتيبُ الأقفال المعلَن في رأس `platform_ops/services/`.
+#: ترتيبُ الأقفال المعلَن في رأس `platform_ops/services/__init__.py`.
 DECLARED_LOCK_ORDER = (
     "Tenant",
     "ServiceSubscriptionPolicy",
@@ -654,7 +654,7 @@ def find_lock_order_violations(source: str) -> list[str]:
 class LockOrderSourceGuardTest(SimpleTestCase):
     """حارسُ ترتيبِ الأقفال — التشابكُ ABBA لا تكشفه SQLite ولا اختبارٌ سلوكيّ.
 
-    ترتيبُ الأقفال عقدٌ معلَنٌ في رأس `services.py`؛ ونقضُه لا يظهر إلا على MySQL
+    ترتيبُ الأقفال عقدٌ معلَنٌ في رأس `platform_ops/services/__init__.py`؛ ونقضُه لا يظهر إلا على MySQL
     تحت حِملٍ متزامن، حيث تُسقط القاعدةُ إحدى المعاملتين. فيُحرَس ساكناً.
     """
 
@@ -664,7 +664,10 @@ class LockOrderSourceGuardTest(SimpleTestCase):
         service_dir = Path(services.__file__).parent
         violations = []
         for path in sorted(service_dir.glob("*.py")):
-            violations.extend(find_lock_order_violations(path.read_text(encoding="utf-8")))
+            violations.extend(
+                f"{path.name}: {violation}"
+                for violation in find_lock_order_violations(path.read_text(encoding="utf-8"))
+            )
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_the_guard_actually_catches_an_inverted_order(self):

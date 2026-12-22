@@ -31,7 +31,7 @@ from .engagements import (
     resume_engagement,
     deactivate_service_subscription,
 )
-from ._remainder import _require_active_service_unit_catalog
+from .service_units import _require_active_service_unit_catalog
 
 def _default_scheduled_cancellation_date(subscription) -> datetime.date:
     """نهاية الدورة الحالية أو التجربة — بلا prorating في الـpilot (قرار §1)."""

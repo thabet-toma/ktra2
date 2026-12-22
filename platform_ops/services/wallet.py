@@ -31,12 +31,12 @@ from .compensation_policy import (
     get_active_employee_compensation_policy,
     get_default_compensation_policy_dict,
 )
-from ._remainder import (
+from .evaluation_policy import (
     get_active_performance_evaluation_policy,
     get_default_pilot_policy_dict,
-    capture_pilot_performance_snapshot,
-    log_platform_activity,
 )
+from .pilot_performance import capture_pilot_performance_snapshot
+from .activity import log_platform_activity
 
 # ==============================================================================
 # التذكرة 210-D (تابع): المحفظة، عمولة الاكتساب، وإغلاق الشهر (§٧)
@@ -239,7 +239,7 @@ def close_compensation_month(
     # **ترتيبُ الأقفال يُحترم هنا يدويّاً لأنّ الحارسَ الساكن لا يراه:**
     # `capture_pilot_performance_snapshot` تقفل `PlatformEmployee` (رتبة ١٠) وهي
     # تُنادى بعد إنشاء صفّ `MonthlyCompensationClose` (رتبة ١٥) — أي قفلٌ أدنى بعد
-    # أعلى، نقضٌ للعقد المعلَن في رأس الملف. و`LockOrderSourceGuardTest` يفحص كلَّ
+    # أعلى، نقضٌ للعقد المعلَن في رأس الحزمة. و`LockOrderSourceGuardTest` يفحص كلَّ
     # دالّةٍ **على حدة** بتحليلٍ ساكن، فقفلٌ داخل دالّةٍ مُناداةٍ لا يظهر له أصلاً
     # ولا يكسر البوّابة — فالحفاظُ عليه واجبٌ بالقراءة لا بالاختبار. تُقفل صفوفُ
     # الموظفين أوّلاً بترتيب `pk` ثابتٍ (يمنع تشابكَ ABBA بين إغلاقَين متزامنَين)

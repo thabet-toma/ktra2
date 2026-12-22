@@ -10,7 +10,7 @@ import type { TwoHealthScores } from "../utils/agentBooks";
 
 /**
  * أسماءُ الحقول أدناه **مأخوذةٌ من حمولة الخادم حرفيّاً**
- * (`platform_ops/services/_remainder.py` (`get_my_books_tab_data`) و`platform_ops/views.py`
+ * (`platform_ops/services/daily_rating.py` (`get_my_books_tab_data`) و`platform_ops/views.py`
  * (`TenantAgentBooksViewSet`)). و`tsc` هنا لا يفحص خصائصَ JSX ولا شكلَ ما يعود من
  * الشبكة، فحقلٌ مخترَعٌ يُصيَّر فراغاً بلا شكوى — وهذا ما حدث في التسليم الأوّل.
  */

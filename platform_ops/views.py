@@ -2899,7 +2899,7 @@ class DailyRatingViewSet(viewsets.ModelViewSet):
         return Response({
             "token": raw_token,
             # بناءُ الرابط في الخدمة لا هنا: النقطةُ تُسلّم ما تحسبه الخدمة (عقدُ الوحدة
-            # في رأس `services.py`)، وأساسُه إعدادٌ صريحٌ لا ترويسةُ `Host`.
+            # في رأس `platform_ops/services/`)، وأساسُه إعدادٌ صريحٌ لا ترويسةُ `Host`.
             "public_url": rating_public_url(raw_token),
             "api_path": reverse("tenant-public-rating", kwargs={"token": raw_token}),
             "expires_at": token_obj.expires_at.isoformat(),

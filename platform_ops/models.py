@@ -2640,7 +2640,7 @@ class CompanyHealthCheck(models.Model):
 class CompanyHealthCheckItem(models.Model):
     """بند واحد داخل فحص صحة الشركة — دليل، مصدر، مسؤول، وموعد لكل بند.
 
-    `code` من كتالوجٍ ثابتٍ في الكود (`platform_ops.services.HEALTH_CHECK_ITEM_CATALOG`)
+    `code` من كتالوجٍ ثابتٍ في الكود (`platform_ops.services.health_checks.HEALTH_CHECK_ITEM_CATALOG`)
     لا من إدخال حرّ. فرادة (check, code) **غير مشروطة**.
     """
 
@@ -3854,7 +3854,7 @@ class PlatformTask(models.Model):
 
     استثناءٌ متعمَّدٌ من قاعدة `tenant FK` كنظيرتها `PlatformEmployee`: هذه مهامُّ
     فريق كترا الداخليّ لا مهامَّ موظّفي شركةٍ زبون. الحالةُ **مشتقّةٌ من الإسنادات**
-    لا حقلاً يُكتَب مباشرةً (`services.py` هو من يضبطها)، ولا توجد حالةُ `REJECTED`
+    لا حقلاً يُكتَب مباشرةً (`platform_ops/services/staff_tasks.py` هو من يضبطها)، ولا توجد حالةُ `REJECTED`
     نهائيّةً هنا بقرار المالك الصريح: الرفضُ يعيد المهمّةَ مفتوحة، فإمّا إسنادٌ
     يعود `RETURNED` (مُسندة) أو يُحذَف (مجمَع) — لا طريقَ يقفل المهمّةَ بالرفض.
     """
