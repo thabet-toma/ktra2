@@ -1,498 +1,167 @@
 # core — الطبقة المشتركة
 
 ## الغرض
-
-ليس دومين أعمال، بل **البنية التي تقف تحت كل الدومينات**: عزل الشركة، الصلاحيات،
-الترقيم، الكاش، التقارير، الوحدات المرخّصة، حدود الخطط، الداشبورد، والمساعد الذكي.
-وهو أيضاً موطن `settings.py` و`urls.py` الجذر.
-
-**لماذا يهمّك حتى لو كانت مهمتك في app آخر:** كل ViewSet في المشروع يرث حلّ الشركة
-والصلاحيات من هنا. أي تسريب بيانات بين الشركات سببه مخالفة قاعدة من هذا الملف.
+`core` بنية تحت الدومينات: العزل والصلاحيات والترقيم والكاش والتقارير والوحدات والخطط وأسعارها والداشبورد والمساعد الذكي؛ وموطن `settings.py` و`urls.py`.
+كل ViewSet يرث حلّ الشركة والصلاحيات من هنا؛ والتاريخ في `docs/history/modules/core.md`.
 
 ## أهم الملفات
-
-| الملف | الغرض |
-|---|---|
-| `core/tenant_utils.py` | حلّ الشركة والفرع من الطلب — **نقطة العزل الوحيدة** |
-| `core/mixins.py` | `BaseTenantViewSet` — الفلترة التلقائية بالشركة · `DocumentAttachmentsMixin` — `attachments/` و`attachments/<id>/` لمستندٍ في `SystemAttachment` (جدولُه في `attachment_table`)، مُنطاقةً بالشركة والمستند معاً وتُحفظ فوراً ولو كان مرحّلاً |
-| `core/access.py` | كتالوج الصلاحيات ومصفوفة الأدوار والإنفاذ |
-| `core/permissions.py` · `core/permissions_api.py` | منتج الصلاحية لـDRF + نقطة `/api/permissions/me/` |
-| `core/terminology.py` | **ISSUE #82 — المعجم**: قاموس تسميةٍ مسطّح (`doc.*`، `line.item`، `nav.*`، `action.*`، `empty.shell`) يتبدّل بقالب الشركة — `term(tenant, key)`، يُسلَّم على حمولة `/api/permissions/me/` (`terms`) |
-| `core/shell_manifest.py` | **ISSUE #83 — بيان الواجهة**: شريطٌ لكل قالب — بياناتٌ لا شجرة مكوّنات (مجموعاتٌ وترتيبها بمفاتيح المعجم، شاشة البداية، الإجراء الأول، نصّ الحالة الفارغة). `shell_manifest(template_key)` تعيد `None` لـ`general`؛ يُسلَّم على حمولة `/api/permissions/me/` (`shell`) — عرضٌ لا تصريح، القناع لا يُمَسّ |
-| `core/modules.py` | أي وحدة مرخّصة مفعّلة لأي شركة |
-| `core/plans.py` | حدود الخطط (عدد الفواتير/المستخدمين…) وعمر الاشتراك (`subscription_expiry`) **وسعرُها** (211-L): `PLAN_PRICING_DEFAULTS` و`PLAN_LABELS` و`PUBLIC_PLAN_ORDER` و`DATA_ENTRY_ADDON`، و`public_plan_rows()` التي تبني صفحةَ الأسعار من `PLAN_DEFAULTS` و`MODULES` **قراءةً لا نسخاً** |
-| `frontend_v2/components/PricingPage.tsx` (211-N) | صفحةُ الأسعار العامّة على `/pricing` — **مسجَّلةٌ في `index.tsx`** قائمةً بذاتها خارجَ شجرة المزوّدات كصفحة المتجر، فزائرٌ يقرأ السعرَ قبل التسجيل لا ينتظر إقلاعَ مساحةِ عمل. بطاقاتٌ وجدولُ مقارنةٍ كامل، **كلُّ رقمٍ فيها من الحمولة**. وجدولُ المقارنة على نمط دفترة (212-F): **أقسامٌ بعنوانٍ** مشتقّةٌ من بادئة مفتاح الحدّ، ورأسٌ وعمودٌ أوّلُ لاصقان داخل حاويةٍ مسقوفةِ الارتفاع، وإبرازُ عمودِ الخطّة المُوصى بها، و`✕` للغير متاح لا شرطة |
-| `frontend_v2/utils/planPricingDisplay.ts` (212-F) | `buildPlanComparisonSections` تقسّم صفوفَ المقارنة بأقسامٍ من **بادئة المفتاح** (`sales.invoices` ← «الفواتير والمستندات») عبر `LIMIT_SECTION_LABELS_BY_PREFIX`؛ وبادئةٌ لم تُسمَّ بعدُ تسقط في «مزايا أخرى» **ولا تُحذَف** — ويحرس `core/tests/test_plan_matrix_ui.py` أنّ كلَّ بادئةٍ في `LIMITS` مسمّاةٌ فعلاً |
-| `frontend_v2/components/MyPlanCard.tsx` (211-O) | «خطّتي» قسماً في `SettingsPage.tsx` بمعرّف `my-plan`: خطّةُ الشركة وسعرُها، و**شريطُ استهلاكٍ لكلّ حدّ** («١٨٠ من ٢٠٠ فاتورة · يتبقّى ٢٠») من `/api/my-plan/usage/`، وزرُّ ترقيةٍ إلى `/pricing`. **والحدُّ المعروضُ هو الفعّالُ لا افتراضُ الخطّة**: السعرُ وحدَه من الحمولة العامّة لأنّه سعرُ الخطّة لا سعرُ الشركة |
-| `core/plan_usage_api.py` | نقطةُ «خطّتي» المصادَقة: حدودُ **شركةِ الطالب** الفعّالةُ واستهلاكُها، لأيّ عضوٍ فيها. ثالثةُ ثلاثٍ عمداً — العامّةُ بلا مصادقةٍ في `public_pricing.py`، وكلُّ الشركات خلفَ `IsPlatformAdmin` في `platform_admin_api.py`، وهذه شركةٌ واحدةٌ لعضوٍ فيها. دسُّها في أيٍّ منهما يجعل حدَّ الصلاحيّة في ذلك الملفّ غيرَ صحيحٍ في سطرٍ واحدٍ منه |
-| `frontend_v2/utils/barWidth.ts` | سُلَّمُ عرض شريط التقدّم أصنافاً حرفيّةً بخطوة ٥٪ — كان في `TeamTargetBars.tsx` وحدَه (210) فصار مشتركاً حين لزم شريطٌ ثانٍ. القاعدتان: لا `style` سطريّاً، و**صنفٌ مبنيٌّ وقتَ التشغيل لا يراه ماسحُ Tailwind** فيبقى الشريطُ بعرض صفرٍ بلا خطأٍ في أيّ مكان |
-| `frontend_v2/components/PlanLimitReachedGuard.tsx` (211-P) | «بلغتَ حدَّ خطّتك» حواراً يحمل رسالةَ الخادم حرفيّاً **وطريقاً فعليّاً** إلى «خطّتي». مركَّبٌ في `AppLayout.tsx` — قشرةِ التطبيق الرئيس — وفي قشرة مكتب المحاسب |
-| `frontend_v2/utils/planPricingDisplay.ts` (211-N) | دوالٌّ خالصةٌ لصفوف المقارنة وصياغةِ الحدّ الثلاثيّ المعاني، يفحصها `npm test` — لا منطقَ في `useMemo` لا يراه شيء |
-| `core/public_pricing.py` (211-M) | نقطةُ الأسعار العامّة `AllowAny` وحدَها في ملفٍّ مستقلّ — نفسُ حجّة `store/views.py` و`docshare/views.py`: كلُّ كود `AllowAny` يُقرأ كاملاً في جلسةٍ واحدة فلا يختبئ بابٌ مفتوحٌ بين مئات الأسطر المصادَقة |
-| `core/pagination.py` | منتجا الترقيم — الإلزامي والاختياري |
-| `core/reports/` | **حزمة** — إطار التقارير + 8 وحدات دومين |
-| `core/reports_api.py` | نقطتا الفهرس والتشغيل + كاش التقارير |
-| `core/replenishment.py` | محرّك تجديد المخزون: معدّل الصرف اليومي، مهلة التوريد المرصودة، مخزون الأمان، الحدّان المقترَحان، وقرار «النوع». يسكن هنا لأنه يقرأ `inventory` و`sales` و`logistics` معاً. يحمل أيضاً (#32) السلسلة الأسبوعية وتنبّؤ هولت (`holt_forecast`, `weekly_demand_series`) — يكتبهما `management/commands/recompute_demand_forecast.py` في `inventory.ProductDemandForecast`. و(#33) فرعٌ داخل `_product_row` يقرأ هذا التنبّؤ لكل منتجٍ وضعُه `Product.reorder_mode == "auto"` — لا بانٍ ثانٍ؛ `manual` (الافتراضي) بلا تغيير حرفاً. و(#34) `ReplenishmentParams`/`replenishment_params` مُحمِّلٌ واحد لسبعة مقابضَ من `logistics.PurchaseSettings` (α/β/عمق السلسلة/سقف الاتجاه/عامل الأمان + المهلة الافتراضية وفترة المراجعة القائمتان)، تصل إلى `holt_forecast` و`weekly_demand_series` و`_product_row`؛ و`_moq_map` يرفع كميةً مقترحة دون `inventory.SupplierProduct.min_order_qty` إليه ويُؤشِّر السطر |
-| `core/scan.py` | **T-SCAN** — حلّال «ما الذي في يدي؟»: نصٌّ واحد ← وحدة مُرقَّمة أو جهاز حسّاس أو منتج، ونقطته `/api/scan/` |
-| `core/payments.py` | منطق الدفع المشترك بين المبيعات والمشتريات |
-| `core/active_guard.py` | **حارس «غير نشط» (T3)** — `assert_active_for_posting(partner=, products=, action=, document_label=)` يرفع `ValidationError` عربياً يسمّي كل صنفٍ (مرّةً واحدة، والخدمة صنف) وكل طرفٍ موقوف. مصدرٌ واحدٌ للبيع واللوجستيات، بلا استيراد نماذج (duck-typing) ولا كتابة. مواضع الاستدعاء وما أُعفي منها في `modules/sales.md` و`modules/logistics.md` |
-| `core/concurrency.py` | **التزامن المتفائل**: `OptimisticConcurrencyMixin` يوضع **أولاً** في قواعد الـViewSet — `update` يفحص `If-Match` (`precondition_failed` → 412 `stale_document` قبل أيّ كتابة) و`finalize_response` يحقن `ETag` في retrieve/create/update/partial_update؛ `etag_for`/`parse_if_match` خالصتان. التوكن من `updated_at` فلا عمود جديد. يستعمله `SalesInvoiceViewSet` و`CustomerPaymentViewSet` و`DeliveryOrderViewSet` (الأخيرة تعرّف `update` بنفسها فتستدعي `precondition_failed` صراحةً) |
-| `core/posted_text.py` | **نصوص المستند المرحَّل**: `POSTED_TEXT_FIELDS` قائمةٌ **صريحة** لكل نموذج (الملاحظة؛ وسبب الإشعار؛ ورقم فاتورة المورد لفاتورة الشراء) تُعدَّل بعد الترحيل وحدها — حقلٌ جديدٌ على النموذج يبقى مقفلاً حتى يُضاف هنا عمداً. `PostedTextEditMixin` يربطها بمسار PUT/PATCH القائم لسند الصرف والقبض والإشعار وفاتورتي البيع والشراء ودفعة الصفقة/الوكيل، و`save_posted_text` لمساري دفعات التخليص والإرسالية؛ الحفظ `update()` على الأعمدة المسموحة وحدها، ووصف القيد المشتقّ منها يتبعها (`accounting.services.rewrite_journal_texts`)، وكلُّ تعديلٍ في سجلّ النشاط قبل/بعد. وأيّ حقلٍ آخر على المرحَّل ⇒ `POSTED_DOC_WARNING` مع `locked_fields` |
-| `core/api_defaults.py` | إعدادات المصادقة الموحّدة + `PagePartnerBalanceMixin` + `CountedQuantityField` (كميةُ العدّ: الغياب ليس قيمة و`null` تمسح — مشتركٌ بين `inventory` وسطح عدّ `docshare` في `core` لأن الأخير لا يستورد `serializers` تطبيقٍ آخر). صنفُ المصادقة منذ #168 هو `hr.authentication.DeviceTokenAuthentication` (مفتاحٌ لكلّ جهاز) لا `rest_framework`'s القياسيّ — والترويسةُ `Authorization: Token <مفتاح>` لم تتغيّر، فالمواضعُ التي تُعلن الصنف بُدِّلت **استيراداً لا منطقاً** |
-| `core/throttles.py` (K3) | `ClientIpScopedThrottle` — نطاقٌ مسمّىً بوضعين يقرّرهما `DRF_NUM_PROXIES`: **مضبوط** ⇒ هويّة DRF من العنوان رقم `NUM_PROXIES` من **آخر** `X-Forwarded-For` (عنوان الوكيل الأخير، فلا يلفّقه العميل، ولكلّ عميلٍ دلوُه)؛ **غير مضبوط** ⇒ `REMOTE_ADDR` وحده، لأن DRF حينها يتّخذ كامل الترويسة هويّةً قابلةً للتلفيق — وخلف وكيلٍ عكسيٍّ يصير دلوٌ واحدٌ للجميع (تشدّدٌ آمن لا انفلات). انتقل من `employee_ops` لأن `docshare` لا يجوز أن يستورد وحدةً معزولة، ويُعاد تصديره من `employee_ops/throttles.py` و`platform_ops/throttles.py` فلا يتغيّر مستوردٌ قائم؛ ويستعمله سطحُ عدّ الجرد العامّ (`StocktakeCountView`) بسقفَي قراءة/كتابة |
-| `core/cache_backends.py` | خلفية كاش لا تُسقط الطلب عند تعثّر نظام الملفات |
-| `core/dashboard_api.py` | تجميع الداشبورد خادمياً (كاش مفتاحه الشركة) |
-| `core/activity.py` · `core/activity_views.py` | سجلّ النشاط — الكتابة والقراءة. الإنشاء والحذف والتعديل تُسجَّل **بمحتواها** (بندٌ أُضيف/حُذف بكميته وسعره، وقيمةٌ تغيّرت من/إلى) عبر `build_document_snapshot_changes` و`build_line_changes` |
-| `core/date_ranges.py` | **المدى الزمني المحلّي** — البديل الوحيد لـ`__date` على أعمدة `DateTimeField`. انظر «قواعد عابرة للنظام §8» في `ARCHITECTURE.md` |
-| `core/assistant_*.py` · `core/ollama_assistant.py` | المساعد الذكي وأدواته |
-| `core/platform_admin_api.py` | لوحة السوبر أدمن (شركات/أعضاء/إيقاف) |
-| `core/platform_audit.py` | الكتابة الوحيدة إلى `PlatformAuditLog` + كتالوج أحداثه وخطورتها (`PLATFORM_EVENTS`) |
-| `core/support_access.py` | **إذن دخول فريق كترا إلى شركة (SA-2)**: دورة `SupportAccessGrant` (طلب ← موافقة/رفض ← ساري ← منتهٍ/مسحوب، ودخولٌ طارئ)، والإنفاذ `enforce_support_access` المنادى من `_validate_user_tenant_access`، والمحظورات الثابتة، وإشعار الشركة بالبريد |
-| `core/usage.py` | **حجم استعمال الشركات (SA-3)**: سِجلّ عدّادات `USAGE_COUNTERS` (قيود مرحّلة وحركات مخزون = «حركات»، والفواتير والسندات والعروض والطلبيات والإشعارات والصفقات والشحنات = «مستندات») بـ`apps.get_model`؛ استعلامٌ مجمَّع لكل عدّاد مهما كثرت الشركات، ونتيجة المنصة في الكاش عشر دقائق — لا مجدول مهامّ في المشروع لتحديث لقطةٍ مخزّنة |
-| `core/support_access_api.py` | جهة الشركة من الإذن: القائمة والموافقة والرفض والسحب — لمن يملك `admin.members.manage` في شركته وحدها |
-| `frontend_v2/components/superadmin/console/` (SA-5..8) | **لوحة المنصة**: `SuperAdminConsole.tsx` عرضٌ واحد لكل `/super-admin/*` يختار قسمه من المسار (`parseConsolePath`): نظرة عامة · الشركات · صفحة الشركة · الخطط والأسعار · طلبات الدخول للدعم · توثيق المحاسبين · سجل التدقيق · مديرو المنصة · صحة النظام (`HealthSection.tsx`)، و«إنشاء شركة لعميل» نافذةٌ في الشركات (`CreateCompanyDialog.tsx`). الحسابات الخالصة (الإيراد المتوقَّع = الفعّالة × سعر خطتها، وفلترة الشركات) في `utils/platformConsole.ts` |
-| `frontend_v2/utils/supportSession.ts` · `components/layout/SupportSessionBanner.tsx` · `components/settings/SupportAccessPage.tsx` | **جلسة الدعم في الواجهة (SA-7/8)**: «دخول الشركة» يحفظ الجلسة والشركة السابقة ثم يُحمِّل؛ `CompanyContext` يحلّ الشركة غير العضو من `platform/companies/<id>/`؛ شريطٌ أحمر بالنطاق والمهلة وزرّ خروج، ويصير «انتهى الإذن» عند رمز `support_access_required`. وجهة الشركة `/settings/support-access` (رابط البريد نفسه) + تنبيه أعلى التطبيق لمن يملك القرار |
-| `core/media_views.py` | **نقطة الرفع الوحيدة** إلى Cloudinary + سجلّ بايتاتها |
-| `core/settings.py` | الإعدادات — الكاش، الحدود، الأمان، قاعدة البيانات |
+- `core/tenant_utils.py` — حلّ الشركة والفرع؛ العزل الوحيد.
+- `core/mixins.py` — `BaseTenantViewSet` و`DocumentAttachmentsMixin`.
+- `core/access.py` — الصلاحيات والأدوار والإنفاذ.
+- `core/permissions.py` و`core/permissions_api.py` — صلاحيات DRF و`/api/permissions/me/`.
+- `core/modules.py` — ترخيص الوحدات.
+- `core/plans.py` — حدود الخطط وأسعارها وعمر الاشتراك.
+- `core/public_pricing.py` و`core/plan_usage_api.py` — الأسعار العامة و«خطّتي».
+- `core/reports/` — حزمة التقارير: `core/reports/_framework.py` ووحدات الدومين.
+- `core/reports_api.py` — نقاط التقارير وكاشها.
+- `core/replenishment.py` — تجديد المخزون والتنبّؤ.
+- `core/scan.py` — T-SCAN حلّال «ما في يدي؟».
+- `core/payments.py` — الدفع المشترك.
+- `core/active_guard.py` — حارس «غير نشط».
+- `core/concurrency.py` — التزامن المتفائل.
+- `core/posted_text.py` — نصوص المستند المرحّل.
+- `core/api_defaults.py` — مصادقة ومكوّنات مشتركة.
+- `core/pagination.py` — ترقيم صفحات opt-in موحّد (`OptionalPageNumberPagination` و`EnforcedPageNumberPagination`).
+- `core/throttles.py` — `ClientIpScopedThrottle`.
+- `core/cache_backends.py` — كاش مقاوم.
+- `core/dashboard_api.py` — الداشبورد التجاري المعزول بالشركة.
+- `core/activity.py` و`core/activity_views.py` — سجلّ النشاط.
+- `core/date_ranges.py` — المدى الزمني المحلي.
+- `core/assistant_views.py` و`core/assistant_tools.py` و`core/ollama_assistant.py` — المساعد وأدواته.
+- `core/platform_admin_api.py` — لوحة السوبر أدمن.
+- `core/platform_audit.py` — الكتابة الوحيدة إلى `PlatformAuditLog`.
+- `core/support_access.py` و`core/support_access_api.py` — إذن دخول فريق كترا وإنفاذه.
+- `core/usage.py` — استعمال الشركات.
+- `core/media_views.py` — الرفع والجلب الوحيدان إلى Cloudinary وسجلّ البايتات.
+- `core/management/commands/backfill_tenant_assets.py` — استرجاع `TenantAsset`.
+- `core/management/commands/recompute_demand_forecast.py` — كتابة تنبّؤ هولت.
+- `core/settings.py` و`core/urls.py` — الإعدادات وجذر المسارات.
+- `frontend_v2/components/PricingPage.tsx` و`frontend_v2/utils/planPricingDisplay.ts` و`frontend_v2/components/MyPlanCard.tsx` — الأسعار و«خطّتي» وحارس الحدّ.
+- `frontend_v2/components/PlanLimitReachedGuard.tsx` — حارس «بلغتَ حدَّ خطّتك»: حوار يحمل رسالة الخادم حرفياً وزرّ «عرض خطّتي».
+- `frontend_v2/components/superadmin/console/` و`frontend_v2/components/superadmin/PlatformCompanyPanel.tsx` — لوحة المنصة.
+- `frontend_v2/utils/supportSession.ts` و`frontend_v2/components/layout/SupportSessionBanner.tsx` و`frontend_v2/components/settings/SupportAccessPage.tsx` — جلسة الدعم.
 
 ## الـModels
-
-`core` بلا نماذج دومين تقريباً. في `core/models.py`: `SystemAttachment` (مرفقات
-موحّدة) و`TenantAsset` (سجلّ بايتات الملفات المرفوعة) و`PlatformAuditLog` (سجلّ
-تدقيق المنصة، append-only — انظر «قرار سطح التدقيق») و`SupportAccessGrant` (إذن دخول
-فريق كترا إلى شركة، SA-2 — `core/support_access.py`) ودروس المساعد. النماذج
-المركزية للعزل تسكن في `tenants`.
+`core/models.py` (المركزية للعزل في `tenants`):
+- `SystemAttachment` — مرفقات موحّدة (`related_table`/`related_id` + `tenant`)؛ `managed=True`.
+- `ActivityLog` — سجلّ نشاط؛ `is_view` للعرض؛ يُكتب عبر `log_activity`.
+- `TenantModule` — ترخيص وحدة؛ فريد `(tenant, module_key)`.
+- `TenantLimit` — تجاوز حدّ خطة؛ `max_value=NULL` = «بلا حدّ» لا «غير مضبوط».
+- `PlanPricing` — تجاوز سعر خطة؛ `plan_key` فريد؛ الحذف استعادة.
+- `AssistantLesson` — درس سلوكي عام بلا شركة؛ `is_active=False` فلا يُحقن إلا بتفعيل يدوي.
+- `DevelopmentNote` — ملاحظة تطوير؛ `completed_at` عند `done`؛ `images` JSON.
+- `DevelopmentNoteComment` — ردّ على ملاحظة تطوير.
+- `TenantAsset` — بايتات المرفوعات (`public_id` فريد، `bytes` من Cloudinary)؛ `tenant=NULL` أصول المنصة ومكتب المحاسبة.
+- `ActivityLogPartner` — ربط الحدث بالجهات؛ فريد `(activity, partner)`.
+- `PlatformAuditLog` — تدقيق المنصة append-only؛ `tenant`/`target_user` بـ`SET_NULL` ولقطتا اسم.
+- `SupportAccessGrant` — إذن دخول فريق كترا (خمس حالات، `is_emergency`, `expires_at`)؛ شخصيّ لـ`requested_by`.
 
 ### الوسائط وقياس التخزين — `core/media_views.py`
-
-`upload_media_file` هي **نقطة الاختناق الوحيدة** لكل رفوعات المنصة إلى Cloudinary
-(مستهلكاها: النقطة العامة `/api/media/upload/`، ومسار مستندات مكتب المحاسبة القديم الذي أُزيل في `#291`)، فحدُّ الحجم والمصادقة وصياغة الفشل نسخةٌ
-واحدة — والقياس كذلك:
-
-- **حدّ المساحة (SA-4) يُفحص قبل الرفع:** `check_limit(tenant, "company.storage_mb", additional=bytes_to_mb(size))`
-  من `core/plans.py` — مجموع `TenantAsset.bytes` بالميغابايت (مقرَّباً لأعلى) + الملف الجديد؛
-  التجاوز 400 بلا نداءٍ لـCloudinary. الافتراضات: Basic ‏2 غ.ب · Pro ‏10 · Enterprise ‏50،
-  وتنبيه الاقتراب من الحدّ هو `near_limit_rows` القائم (80%). أصول المنصة (`tenant=None`) خارج الحدّ.
-- الملف يُرفع إلى مجلّد شركته `{folder}/t{TenantID}` متى مُرّرت `tenant`.
-- يُكتب سطر `TenantAsset` بـ`bytes` و`public_id` **من ردّ Cloudinary نفسه** — بلا
-  نداء شبكي إضافي. استهلاك شركة = `SUM(bytes) GROUP BY tenant`، لا سؤال للمزوّد.
-- `destroy_cloudinary_asset` يمحو السطر بـ`public_id` بعد حذفٍ ناجح.
-- `tenant = NULL` حالةٌ صريحة لا خطأ: أصول المنصة (صور ملاحظات التطوير، عبر
-  `scope=platform` لسوبر أدمن حصراً) ومستندات مكتب المحاسبة لا تتبع شركةً بعينها،
-  فتظهر في «غير منسوب» بدل أن تُحمَّل على شركةٍ لا تراها.
-
-#### التمريرُ نزولاً — `stream_stored_asset`
-
-كما أنّ الرفعَ نقطةٌ واحدة، فالجلبُ نقطةٌ واحدة. `stream_stored_asset` تجلب أصلاً
-من التخزين وتمرّر بايتاته إلى العميل — تستعملها نقطتا تحميل السيرة الذاتية
-(`employee_ops` و`platform_ops`)، وكانتا قبلها نسختين متطابقتين حرفيّاً.
-
-**وفشلُ المزوّد يُروى لا يُبتلَع**: كان `except RequestException` واحدٌ يردّ
-**خمسمئة** على كلّ شيء ولا يكتب في السجلّ حرفاً — فمنعُ تسليم PDF في إعدادات حساب
-التخزين بدا عطبَ منصّة. الآن:
-
-| ردُّ المزوّد | ردُّنا | المعنى للقارئ |
-|---|---|---|
-| ‏401 / 403 | **502** `StorageRefused` | التخزينُ رفض التسليم — إعدادُ حسابٍ لا عطبُ سجلّ |
-| ‏404 | **404** | الملفُّ لم يعد في التخزين (واردةٌ بعد كنس المرفوضين) |
-| مهلة / انقطاع | **504** `StorageUnreachable` | تُعاد المحاولة |
-
-ويُسجَّل الفشلُ ERROR بحالة المزوّد وترويسة `x-cld-error` ومعرّف الصاحب
-و`public_id` — **لا الرابط**، ولا نصُّ استثناء `requests` (يحمل الرابطَ كاملاً)
-بل نوعُه وحدَه. والاتصالُ يُغلق في كلّ مسار خطأ، و`Content-Length` يُمرَّر متى كانت
-البايتاتُ غيرَ مرمَّزة.
-
-#### الاسترجاع الأثري — `core/management/commands/backfill_tenant_assets.py`
-
-السجلّ يُكتب لحظة الرفع، فما رُفع **قبله** بلا صفّ. الأمر يجرد روابط Cloudinary
-من القاعدة — وهي وحدها تحمل الشركة، لأن الأصل عند المزوّد لا يحملها — ويسأل
-Admin API عن الأحجام، ثم يكتب الناقص بـ`source='backfill'`. يُشغَّل مرّة بعد
-النشر (`--yes`؛ بدونه عرضٌ فقط)، وإعادته آمنة: المسجَّل يُتخطّى **قبل** النداء
-الشبكي فلا يكلّف حصّة.
-
-- **سجلّ الأسطح في `REGISTRY`**: أي عمودٍ جديد يحمل رابط ملف يُضاف إليه، وإلا
-  بقيت بايتاته خارج القياس بلا أن يشتكي شيء. الأسطح الحالية: `SystemAttachment`
-  (وفيها صور المنتجات) · `Partner.image_path` · `TenantSettings.logo_url` ·
-  `SensitiveDevice.photo_url` · `ReviewQuery.attachment_url` ·
-  `PracticeDocument.url` · دفعات وشحنات اللوجستيات ·
-  `SupplierQuotation.attachments` · `ServiceOrder.photos` ·
-  `DevelopmentNote.images`.
-- **لا يُكتب رقمٌ لم يُقَس**: بلا اعتماد Cloudinary يرفض الأمر الكتابةَ من أوّله
-  (والعرض المجرَّد يكمل جرد القاعدة ويقول ما ينقصه)، ورابطٌ لا أصل خلفه عند
-  المزوّد يُبلَّغ عنه مكسوراً ولا يُكتب له `bytes=0` — صفرٌ سببه نداءٌ فاشل يبدو
-  مقيساً وهو ليس كذلك.
-- الأحجام تُطلب بدفعات ١٠٠ معرّف (`resources_by_ids`)، والمحذوف ناعماً يُحسب:
-  ملفه ما زال عند المزوّد مدفوع الثمن.
-- **«غير منسوب» هنا غيره في اللوحة**: في تقرير هذا الأمر هو `usage()` ناقص مجموع
-  السجلّ (بايتاتٌ لا يذكرها أي صفّ)، وفي اللوحة هو مجموع صفوف `tenant = NULL`
-  (أصول المنصة ومكتب المحاسبة). سؤالان مختلفان باسمٍ واحد، فلا يُقارَنان.
+`stream_stored_asset` الجلب؛ `TenantAsset` يسجّل `bytes` من رد Cloudinary، و`tenant=None` خارج الحد.
+- `backfill_tenant_assets` يسرد أسطح الروابط ولا يُكتب حجم لم يُقَس.
+الحكم في القاعدة 7.
 
 ### سعر الخطة (211-L · 211-M)
-
-**السعرُ نفسُ نمطِ الحدّ حرفيّاً**: الافتراضُ في الكود (`PLAN_PRICING_DEFAULTS` —
-الأساسية 60 ₪ · المتقدمة 100 ₪ · المتخصصة 200 ₪)، وجدولُ `PlanPricing` يحمل
-**الفروقَ وحدَها** فيضبطها السوبر أدمن بلا هجرة. وحذفُ الصفّ **استعادةٌ لا
-تصفير**: المساواةُ بالافتراض تحذف السطر بدل كتابة نسخةٍ منه، وإلاّ تجمّد السعرُ
-عند قيمةٍ قديمةٍ حين يتغيّر افتراضُ الكود.
-
-- **`Tenant.SubscriptionPlan` يبقى نصّاً** — تحويلُه إلى مفتاحٍ أجنبيٍّ هجرةُ
-  بياناتٍ عابرةٌ لثلاثةَ عشرَ تطبيقاً بلا مكسب.
-- **التجريبيّةُ بلا سعر**: غائبةٌ عن `PLAN_PRICING_DEFAULTS` و`PUBLIC_PLAN_ORDER`
-  معاً. سعرٌ صفريٌّ كان سيجعلها تبدو **مجّانيّةً معروضة** لا مخفيّة.
-- **خدمة الإدخال 300 ₪** إضافةً فوق أيّ خطّة (٣٠٠ عمليّةٍ متضمَّنة). وسعرُ
-  العمليّة الزائدة `None` **بانتظار قرار المالك** — لا يُخترَع رقمٌ، والواجهة
-  تُخفي السطرَ بدل طباعة «0 ₪».
+`PLAN_PRICING_DEFAULTS` (60/100/200 ₪) الافتراض.
+`Tenant.SubscriptionPlan` نصّ.
+الحكم في القاعدة 3.1.
 
 ### الخطة التجريبية وعمر الاشتراك
-
-أربع خطط في `PLAN_DEFAULTS` (`core/plans.py`): **Trial** بحدود Pro، ثم Basic وPro
-وEnterprise. القيد على التجربة **عمرُها لا مزاياها** — تجربةٌ بحدود الأساسية تُخفي
-نصف النظام عمّن جاء يقرّر.
-
-- العمر حقلٌ على الشركة لا على الخطة: `Tenant.subscription_ends_at`، و**NULL =
-  بلا انتهاء**. الآلية نفسها تخدم تجربةً بأربعة عشر يوماً واشتراكاً سنوياً.
-- `subscription_expiry(tenant)` مصدر الحقيقة الواحد لـ«هل انتهى / كم بقي»: يقرأه
-  حارس الكتابة (`core/permissions.py`)، وكرت الشركة في لوحة المنصة، و`TenantSerializer`
-  للشريط داخل التطبيق. التاريخ **شامل**: `days_left == 0` آخرُ يوم عمل، والانتهاء
-  في اليوم التالي.
-- **الانتهاء ليس إيقافاً**: الإيقاف الإداري (`Status='Suspended'`) يمنع الدخول
-  كلّه في `get_tenant`، أما الانتهاء فيمنع الكتابة وحدها ويترك القراءة والطباعة
-  والتصدير — منعُ الزبون من بياناته يُفقده سبب التجديد.
-- `TRIAL_PERIOD_DAYS` (14) يُملأ تلقائياً حين يحوّل السوبر أدمن شركةً إلى Trial
-  بلا تاريخ؛ ولا يُلمس تاريخٌ موجود. `EXPIRY_WARNING_DAYS` (7) نافذة الشريط
-  التنبيهي في `AppLayout`.
+`PLAN_DEFAULTS`: Trial بحدود Pro ثم Basic وPro وEnterprise؛ القيد عمر التجربة لا مزاياها.
+`TRIAL_PERIOD_DAYS` (14) طول التجربة الافتراضي يُملأ به تاريخ انتهاء Trial، و`EXPIRY_WARNING_DAYS` (7) نافذة `expiring_soon`.
+الحكم في القاعدة 34.
 
 ### لوحة المنصة — التجميع بعدد استعلامات ثابت
-
-`platform_dashboard` في `core/platform_admin_api.py` يبني جدول الشركات كاملاً
-(الخطة · المقاعد · التخزين · الفروع · المستندات · آخر دخول · آخر نشاط · القرب من
-الحدّ) و**عدد استعلاماته لا يتبع عدد الشركات**: كل عمود قاموسٌ من استعلامٍ مجمَّع
-واحد، لا نداء لكل صفّ.
-
-- `core/plans.py` (`bulk_usage`) توأم `current_usage` المجمَّع — استعلام لكل مصدر
-  عدّ بدل استعلامٍ لكل شركة لكل حدّ. النافذة الشهرية هي نفسها (`created_at`).
-  و**«مصدر» لا «حدّ»**: الحدُّ المركَّبُ يُعلِن مكوّناتِه في `LimitSpec.sums`
-  فيُشتقُّ منها جمعاً، فجدولٌ يطلبه حدّان يُستعلَم عنه مرّةً واحدةً في النداء. كان
-  «إجمالي الفواتير» يُعيد عدَّ جدولَي البيع والشراء وقد عُدّا لحدَّيهما ⇒ استعلامان
-  زائدان من ثلاثةَ عشرَ في كلّ قراءة (١٣ ← ١١، وبطاقة «خطّتي» ١٦ ← ١٤)، ومعنى
-  المجموع مكتوبٌ **مرّتين** فيتباعدان. يحرسه
-  `core/tests/test_plan_limits.py` (`CompositeLimitsAreDerivedNotRecountedTest`):
-  الطريقان على رقمٍ واحد، ومفتاحٌ في `sums` لا حدَّ له يسقط هنا لا بـ`KeyError`
-  على نقطة إنشاءٍ حقيقيّة.
-- `core/plans.py` (`limit_rows`) تقرأ `bulk_usage` لشركةٍ واحدة لا `current_usage`
-  في حلقةٍ على الحدود — وإلّا فُقدَ توحيدُ المصادر على أكثر الصفوف قراءةً.
-- `core/plans.py` (`bulk_overrides`) تجاوزات كل الشركات في استعلام واحد، بلا كاش:
-  كاش `tenant_overrides` لشركةٍ تُقرأ مراراً، واللوحة تقرأ الكلّ مرةً.
-- `core/plans.py` (`near_limit_rows`) حسابٌ خالص بلا قاعدة بيانات، مرتَّب بالأقرب
-  إلى حدّه أولاً. «بلا حدّ» لا يقترب أبداً.
-- عمود المستندات نافذته **الشهر الجاري** — نافذة الحدّ نفسها، كي يعني «قريب من
-  الحدّ» ما يقوله العمود المجاور له.
-- `storage` أعلى الحمولة: إجمالي السجلّ و«غير المنسوب» (`tenant = NULL`). إجمالي
-  Cloudinary نفسه **لا يُطلب هنا** — بلا نداء خارجي على تحميل الصفحة.
-- **الشاشتان** (SA-5/SA-6): `frontend_v2/components/superadmin/console/OverviewSection.tsx`
-  تقرأ الكروت (بلا نشاط ٣٠ يوماً · أعلى استهلاك للتخزين · قريبة من حدّ الخطة) و**تسمّي
-  الشركات المعنيّة** خمساً ثم «+N» كلٌّ رابطٌ لصفحتها، و`console/CompaniesSection.tsx`
-  تقرأ الجدول بأعمدة القياس مع شارة كهرمانية تحمل اسم أسوأ حدٍّ في الصفّ.
-  البايتات عبر `utils/formatBytes` والتواريخ عبر `utils/formatDate` حصراً.
-- **اللفظ لا يعني رقمين**: `unattributed_bytes` يظهر أسفل الجدول باسم «تخزين
-  مرفوع لا يخصّ شركة بعينها» — لا «غير منسوب»، فتلك محجوزة لتقرير
-  `backfill_tenant_assets` (كمّية أخرى، أعلاه). ويُخفى السطر عند الصفر. وعنوان
-  عمود المستندات «المستندات هذا الشهر» يحمل نافذته معه، وإلا قُرئ إجمالاً تاريخياً.
-- **بلا اعتماد Cloudinary لا بايتات**: السجلّ يبقى فارغاً وعمود التخزين «—» لكل
-  شركة. حالةٌ صحيحة لا عطل — والشاشة تُظهر الفراغ صراحةً بدل صفرٍ يبدو مقيساً.
-- **النداء الممنوع**: `limit_rows` أو `current_usage` داخل حلقةٍ على الشركات —
-  قيست ٥١٩ استعلاماً لخمسين شركة مقابل ١٩ ثابتة. يحرسه
-  `core/tests/test_platform_admin.py` بمقارنة جولة ٥ شركات بجولة ٥٠.
+- عمود المستندات شهر الحدّ و`storage` بلا نداء Cloudinary، و`unattributed_bytes` باسم «تخزين مرفوع لا يخصّ شركة بعينها» لا «غير منسوب».
+الحكم في القاعدة 30.
 
 ### كرت الشركة الواحدة وسجلّ أحداثها
-
-`platform_company_detail` (GET) يحمل — فوق البيانات والأعضاء — `branches`
-و`storage_bytes` و`last_activity_at`: ثلاثة استعلاماتٍ مقيّدة بشركةٍ واحدة، فلا
-مسألة N+1 هنا. و`platform_company_activity`
-(`GET /api/platform/companies/<pk>/activity/`) يعيد **آخر ١٠٠ حدث**
-(`COMPANY_ACTIVITY_LIMIT`) بلا ترقيم صفحات؛ السجلّ الكامل مكانه صفحة النشاط داخل
-الشركة نفسها.
-
-- `is_view=True` مستبعدٌ من الاثنين: فتحُ مستندٍ ليس فعلاً عليه، وتركُه يُغرق
-  المئة بتصفّحٍ فيختفي القرار الإداري الذي جاء القارئ يبحث عنه.
-- **قرار سطح التدقيق**: `ActivityLog` هو سجلّ أحداث الشركة الذي تقرأه هي، و
-  `AccountingAuditLog` يبقى سجلّ التدقيق المالي/الترخيصي. ما فعله سوبر أدمن المنصة
-  بالشركة (تغيير حدّ · تغيير خطة · تغيير حالة) يُكتب في **الاثنين**: التدقيق المالي
-  كما كان، وحدثٌ في سجلّها كي يظهر في حكايتها بدل أن يبقى فعلُ الإدارة وحده غير
-  مرئي لها. `metadata.event_code` هو مفتاح التمييز (`LIMIT_CHANGED` · `PLAN_CHANGED`
-  · `STATUS_CHANGED` · `MODULE_TOGGLED`) ومعه القيمة السابقة والجديدة.
-- **والسجلّ الثالث — `PlatformAuditLog` (SA-1)** — هو سجلّ **المنصة** لا الشركة:
-  كل فعلٍ إداريٍّ للسوبر أدمن (بشركةٍ أو بدونها: منح/سحب سوبر أدمن، أسعار الخطط،
-  إيقاف حساب، الأعضاء، التوثيق) ومحاولات الدخول الفاشلة. وُجد لأن السجلّين أعلاه
-  يلزمهما `tenant`، فكانت الأفعال العابرة للشركات تُكتب في `logger.info` وحده.
-  **append-only** (الحفظ الثاني والحذف و`update()`/`delete()` الجماعيّان ترفع
-  `PermissionError`)، والكتابة عبر `core/platform_audit.py` (`record_platform_event`)
-  وحدها بكتالوج أحداثٍ مغلق (`PLATFORM_EVENTS`) — **حاظرة داخل معاملة الفعل**
-  (فعلٌ بلا أثر يفشل)، إلا `record_platform_event_safely` لتسجيل الدخول.
-- حفظةٌ بلا فرق لا تكتب حدثاً — إعادة إرسال نفس الخطة ليست قراراً. وتغيير الاسم
-  أو `import_enabled` بلا حدث: تصحيحٌ إداري لا يغيّر ما للشركة من حقوق.
-- **الشاشة** `frontend_v2/components/superadmin/console/CompanyPage.tsx` (SA-6) صفحة
-  الشركة الكاملة بتبويباتٍ في الرابط (`?tab=`): ملخص · الاستخدام · الخطة والاشتراك ·
-  الوحدات · الحدود والتخزين · الأعضاء والفروع · الدخول والدعم · السجل. أقسام الإعدادات
-  والوحدات والحدود والأعضاء والفروع و«آخر الحركات» هي نفسها في
-  `superadmin/PlatformCompanyPanel.tsx` مرسومةً مضمَّنة (`embedded` + `tab`) — نسخةٌ
-  واحدة من منطق التحكّم. «الفروع» قراءةٌ (تُنشأ وتُعدَّل من داخل الشركة).
-- **«آخر الحركات» تُجلب عند فتح تبويب «السجل» وحده** (أو أول بسطٍ للقسم في النافذة
-  القديمة): مئةُ صفٍّ لا يطلبها من جاء يبدّل خطة. الطيّ والبسط بعدها بلا نداء، والإخفاق يُعاد منه بزرّ «إعادة المحاولة» —
-  لا حالةَ خطأٍ بلا مخرج.
-- شكل الحركة الواحدة (شارة الإجراء · تعريب نوع المستند · صيغة الوقت) مصدره
-  `frontend_v2/components/activity/activityMeta.tsx` نفسه الذي يخدم سجلّ المستند
-  والصفحة العامة — لا صيغة ثالثة تخصّ لوحة المنصة. وأنواع أفعال السوبر أدمن
-  (`tenant` · `tenant_module` · `tenant_limit`) مضافةٌ إلى `ENTITY_LABELS` هناك،
-  وإلا طُبع مفتاحها الإنجليزي في شاشة عربية.
+`platform_company_detail` يحمل `branches` و`storage_bytes` و`last_activity_at`، و`platform_company_activity` آخر ١٠٠ حدث، و`is_view=True` مستبعد. `ActivityLog` سجلّ الشركة و`AccountingAuditLog` التدقيق المالي و`PlatformAuditLog` سجلّ المنصة.
+- `CompanyPage.tsx` تبويبات في `?tab=` تستخدم `PlatformCompanyPanel.tsx`، وآخر الحركات تُجلب عند فتح السجل وحده وشكلها من `activityMeta.tsx` (`ENTITY_LABELS`).
+الحكم في القاعدة 8.
 
 ## دوال الـservices العامة
-
-```python
-# core/tenant_utils.py — العزل
-get_tenant(request, *, raise_on_missing=False)   # X-Tenant-Id ← user.tenant_id ← شركة وحيدة
-get_branch(request)                              # X-Branch-Id، يرفض فرع شركة أخرى
-
-# core/plans.py — حدود الخطط (القراءة المجمَّعة للوحة المنصة)
-bulk_usage(keys=None, tenant_ids=None) -> dict   # {key: {tenant_id: استهلاك}}
-bulk_overrides(tenant_ids=None) -> dict          # {tenant_id: {key: max_value}}
-near_limit_rows(plan, overrides, usage) -> list  # الأقرب إلى حدّه أولاً، بلا استعلام
-
-# core/access.py — الصلاحيات
-user_has_perm(user, tenant, key) -> bool
-require_perm(request, key, tenant=None)          # يرفع 403
-@requires_perm(key)                              # مزخرِف على الـaction
-user_ui_mode(user, tenant) -> str                # وضع عرض الواجهة للعضوية — تفضيل عرض لا صلاحية؛ بلا عضوية ⇒ 'advanced'
-
-# core/reports/_framework.py — التقارير
-register(spec: ReportSpec)                       # تسجيل تقرير جديد
-run_report(key, tenant_id, params) -> dict       # أعمدة + صفوف + إجماليات
-report_catalog() -> list                         # الفهرس مجمَّعاً بالفئات
-ReportSpec.columns_for(tenant_id, params)        # أعمدة تُحسب عند التشغيل (عمود لكل يوم)
-ReportSpec.hint                                  # سطرٌ يشرح حبيبة التقرير فوق الجدول — الشاشة تعرضه ولا تعرف التقارير بمفاتيحها
-ReportSpec.notice(tenant_id, params) -> str|None # تنبيهٌ اختياري فوق الجدول (#34: أرقام قديمة) — لا يُعيد الحساب أبداً
-ReportSpec.drill(tenant_id, params) + drill_keys # فتح صفّ مجمَّع على الأسطر التي كوّنته
-run_drill(key, tenant_id, params) -> dict        # أسطر التفصيل + مجموعها للمقارنة برقم الصفّ
-
-# core/payments.py — الدفع المشترك
-validate_payment(ctx) · post_payment(...) · document_payment_summary(total, paid)
-CHEQUE_DUE_DATE_REQUIRED            # رسالة شرط استحقاق الشيك — سندا القبض والصرف معاً
-
-# core/terminology.py — المعجم (ISSUE #82)
-term(tenant, key) -> str            # مصطلحٌ واحد؛ مفتاح/قالب غائب يسقط للافتراضي بلا رمي
-terms_payload(tenant) -> dict       # القاموس كاملاً بعد قناع القالب — يُسلَّم على /api/permissions/me
-```
+- `core/tenant_utils.py`: `get_tenant` (ترويسة الشركة ← شركة المستخدم ← الوحيدة) · `get_branch` (X-Branch-Id، يرفض فرع شركة أخرى).
+- `core/access.py`: `user_has_perm` · `require_perm` · `@requires_perm` · `user_ui_mode` — الصلاحيات ووضع العرض.
+- `core/plans.py`: `plan_price` · `public_plan_rows` · `subscription_expiry` · `current_usage`/`bulk_usage`/`bulk_overrides`/`limit_rows`/`tenant_usage_rows`/`near_limit_rows` · `check_limit`/`enforce_limits` · `limit_exceeded_message` — الأسعار والحدود.
+- `core/reports/_framework.py`: `register` · `run_report` · `report_catalog` · `run_drill` · `ReportSpec` — التقارير وتشغيلها.
+- `core/payments.py`: `validate_payment` · `post_payment` · `document_payment_summary` · `CHEQUE_DUE_DATE_REQUIRED`.
+- `core/terminology.py`: `term` مصطلح القالب (`template`) و`terms_payload` قاموسه؛ و`template` يبدّل المعجم والقناع.
+- `core/shell_manifest.py`: `shell_manifest` — بيان الشريط (`None` لـ`general`).
+- `core/platform_audit.py`: `record_platform_event` و`record_platform_event_safely`.
+- `core/support_access.py`: `enforce_support_access` — إنفاذ الإذن.
+- `core/media_views.py`: `upload_media_file` · `stream_stored_asset` · `destroy_cloudinary_asset` — الرفع والجلب والحذف.
+- `core/scan.py`: `resolve_scan` · `scan_scope` — حلّ النصّ ونطاقه.
 
 ## أهم الـAPI endpoints
-
-الفهرس الكامل في `docs/API_INDEX.md` — مولَّد، وعدد النقاط يُقرأ من الملف نفسه.
-
-| المسار | الغرض |
-|---|---|
-| `/api/reports/` · `/api/reports/<key>/` | فهرس التقارير وتشغيلها |
-| `/api/reports/<key>/drill/` | الأسطر التي كوّنت صفّاً مجمَّعاً (للتقارير المُعلِنة `drill`) |
-| `/api/reports/stock-replenishment/` | «ماذا أطلب وكم» — من `core/replenishment.py`. بمستوى المنتج أو النوع، وتنقيبٍ يفتح صفّ النوع على منتجاته. يفتح على أربعة أعمدة فقط (`columns_for`)؛ `?details=1` يكشف الباقي — غير مربوطٍ بـ«الوضع السهل» |
-| `/api/permissions/me/` | حمولة الإقلاع الواحدة: الدور · الصلاحيات · الوحدات المرخّصة · `ui_mode` · `terms` (ISSUE #82 — المعجم) — **كلّها للعرض فقط، لا تحمي endpoint** |
-| `/api/scan/?q=` | التعرّف على رقم: باركود · سيريال · IMEI · رمز منتج · جزء اسم — بلا أن يختار المستخدم النوع |
-| `/api/dashboard/` | تجميع الداشبورد |
-| `/api/pricing/plans/` (211-M) | **بلا مصادقةٍ وبلا شركة**: الخطط المعروضة بأسعارها وحدودها ووحداتها، وإضافةُ خدمة الإدخال. لا مفتاحَ يخصّ شركةً — زائرٌ مجهولٌ يقرؤها قبل التسجيل |
-| `/api/platform/plan-pricing/` (211-L) | قراءةُ أسعار الخطط وضبطُها من السوبر أدمن؛ قيمةٌ مساويةٌ للافتراض **تحذف التجاوز** |
-| `/api/platform/audit-log/` (SA-1) | سجلّ تدقيق المنصة، قراءة فقط، 50 في الصفحة، فلاتر `tenant`·`action`·`severity`·`actor`·`date_from`/`date_to`·`q`، ومعه كتالوج الأحداث |
-| `/api/platform/companies/<pk>/support-access/` (SA-2) | أذونات الدخول لشركة (GET)؛ POST `{reason, scope, hours}` طلبٌ، أو `{reason, emergency: true}` دخولٌ طارئ فوريّ لأربع ساعات |
-| `/api/platform/support-access/` · `<id>/end/` (SA-2) | كل الأذونات (`?status=pending\|active`)، وإنهاء إذنٍ ساري أو إلغاء طلبٍ معلّق |
-| `/api/support-access/` · `<id>/approve\|reject\|revoke/` (SA-2) | **جهة الشركة**: طلبات فريق كترا وسجلّها، والقرار. الموافقة تقصّر المدة وتخفّض النطاق ولا ترفعهما |
-| `/api/platform/usage/` · `companies/<pk>/usage/` (SA-3) | حركات ومستندات كل شركة (الكل وهذا الشهر وآخر تاريخ) ومستخدموها النشطون خلال 30 يوماً، مع `computed_at` و`counter_catalog`؛ المنصة من الكاش (`?refresh=1` يعيد الحساب)، والشركة الواحدة محسوبةٌ الآن |
-| `/api/platform/companies/` (SA-9) | GET خيارات النموذج (القوالب بلا `client_book`، الخطط، مدة التجربة)؛ POST ينشئ شركةً لعميل عبر `tenants.services.create_company` **نفسها** والمالك مديرها، ويُسجَّل `COMPANY_CREATED` ويُبلَّغ المالك ببريد. المالك **حسابٌ مسجَّل** — بريدٌ بلا حساب يُرفض `owner_not_registered` (لا نظام دعوات حسابات عامّ في المنتج) |
-| `/api/platform/health/` (SA-9) | لقطة صحة عند الطلب: استجابة القاعدة وحجمها وأكبر جداولها (MySQL) · الهجرات المعلّقة · الكاش · آخر نسخة احتياطية من مجلّد `KTRA_BACKUP_DIR` إن ضُبط (اسم الملف لا مساره، «متأخرة» بعد 26 ساعة) · التخزين · أثقل خمس شركات · الدخول الفاشل 24 ساعة. لا CPU/RAM |
-| `/api/platform/…` | لوحة السوبر أدمن |
+الفهرس في `docs/API_INDEX.md`؛ غير البديهي:
+- `/api/reports/<key>/drill/` بلا كاش وبحارس التشغيل (`_authorize`)، و`/api/reports/stock-replenishment/` بأربعة أعمدة و`?details=1` يكشف الباقي.
+- `/api/permissions/me/` (`template` · `modules` · `terms` · `shell`) للعرض فقط لا تحمي endpoint.
+- `/api/scan/?q=` بلا نوع؛ 403 لمن لا مصدر له ويعيد `scope`.
+- `/api/pricing/plans/` بلا مصادقة ولا شركة؛ `/api/platform/plan-pricing/` للسوبر أدمن وقيمة الافتراض تحذف التجاوز.
+- `/api/my-plan/usage/` لكل عضو: الحدّ الفعّال وعزله بـ`get_tenant`.
+- `/api/platform/…` محروسة بـ`IsPlatformAdmin`: `audit-log/` قراءة فقط 50/صفحة؛ `usage/` الكل من الكاش (`?refresh=1`) والشركة الآن؛ `companies/<pk>/support-access/` POST `{reason, scope, hours}` أو طارئ `{reason, emergency: true}`؛ `companies/` POST عبر `create_company` بمالك مسجّل وإلا `owner_not_registered`؛ `health/` لقطة (بلا CPU/RAM، «متأخرة» بعد 26 ساعة).
+- `/api/support-access/` جهة الشركة: الموافقة تقصّر المدة وتخفّض النطاق فقط.
 
 ## الاعتماديات
-
 **يعتمد على:** `tenants` (النماذج المركزية) · `accounting` (قراءات التقارير).
 **يعتمد عليه:** كل الـapps — عبر `get_tenant` و`BaseTenantViewSet` و`require_perm`.
 
 ## قواعد لا يجوز كسرها
+النصّ الكامل لكل قاعدة وقصّتها في `docs/history/modules/core.md` تحت الرقم نفسه؛ ومصادر 24..34 في رأسه.
 
-1. **`get_queryset` بلا فلتر شركة = تسريب بيانات.** عند غياب الشركة أعِد `.none()`
-   لا queryset غير مفلتر.
-2. **أعلام الصلاحيات في الواجهة للعرض فقط** — إخفاء زر ليس حماية؛ الإنفاذ خادمي
-   بـ`require_perm`. وينطبق ذلك على `ui_mode` من باب أولى: **وضع عرض لا يدخل أي
-   قرار خادمي** — لا يُقرأ في قيدٍ ولا في حركة مخزون ولا في حارس صلاحية.
-3. **الوحدة المرخّصة غير المفعّلة ترد 404 لا 403** (`core/modules.py`) — 403 يكشف
-   وجود الوحدة.
-3.1. **صفحةُ الأسعار العامّة تُقرأ من `PLAN_DEFAULTS` و`MODULES` لا من نسخةٍ
-   يدويّة** (`core/plans.py` — `public_plan_rows`). نسخةٌ ثانيةٌ من الجدول تفترق
-   عن الأصل في أوّل تعديل، فتُعلَن للعميل حدودٌ **لا يفرضها الخادم** — وعدٌ في
-   صفحةِ بيع لا يُنفَّذ في الكود.
-3.1.1. **النقطةُ العامّةُ تُعلن `authentication_classes = []` لا `AllowAny`
-   وحدَها** (`core/public_pricing.py`، ونفسُ قاعدة `store` و`docshare`
-   و`public_hiring`). المصادقةُ تسبق الصلاحيّة، واللائحةُ الافتراضيّة تبدأ
-   بـ`DeviceTokenAuthentication`: فتوكنٌ قديمٌ باقٍ في `localStorage` تُرسله
-   الواجهةُ مع كلّ طلبٍ يُرَدّ **401 على صفحة أسعارٍ عامّة**، ولا يفتحها إلاّ من
-   مسح تخزينَ متصفّحه.
-3.2. **تجاوزاتُ السعر تُقرأ مرّةً واحدةً للطلب لا مرّةً لكلّ خطّة**
-   (`plan_price(plan, overrides)`). النقطةُ **عامّةٌ بلا مصادقة**، وكاشُ Redis
-   مضبوطٌ بـ`IGNORE_EXCEPTIONS` فانقطاعُه يُسقط القراءةَ إلى القاعدة صامتاً:
-   قراءةٌ داخل الحلقة تصير استعلاماً لكلّ خطّةٍ **لكلّ زائر**. ويحرسه
-   `assertNumQueries` مطلقاً — موازنةُ طلبٍ بطلبٍ لعدد الخطط نفسِه لا تستطيع
-   السقوط.
-4. **الكاش مُسرِّع لا مصدر حقيقة** — تعثّره لا يُسقط طلباً أبداً
-   (`core/cache_backends.py`)، وكل مفتاح كاش يحمل الشركة.
-4.1. **كاشُ «الشركة الواحدة» يُتحقَّق منه بالهويّة لا بالعدد**
-   (`core/tenant_utils.py` — `_resolve_the_only_tenant`). `get_tenant` يحلّ الشركةَ
-   تلقائياً حين لا يوجد إلا واحدة ويحتفظ بها في متغيّرٍ على مستوى العملية؛ وكان
-   الحارسُ `count() == 1` وحدَه — **والعدُّ لا يقول أيَّ شركةٍ هي**: تُحذف الوحيدةُ
-   وتُنشأ غيرُها فيبقى العددُ واحداً ويظلّ الكاشُ يسلّم الكائنَ القديم، فيُكتب كلُّ
-   ما بعدها لشركةٍ لم تعد موجودة (`core.activity.log_activity` أوّلُ الضحايا: صفُّ
-   `ActivityLog` بمفتاحٍ أجنبيٍّ معلَّق). فالتحقّقُ الآن يُعيد الصفَّ نفسَه لا عدَّه،
-   ومرّةً واحدةً في الطلب (عَلَمٌ على `request`) فلا يزيد عدد الاستعلامات.
-5. **تقرير جديد = `ReportSpec` واحد** يُسجَّل في وحدة الدومين المناسبة داخل
-   `core/reports/` — لا تلمس `core/reports_api.py`.
-6. **سقف صفوف التقرير يُقصّ بعد حساب الإجماليات** — الإجمالي يُحسب على الصفوف
-   كاملةً، فالمعروض ينقص والمجموع لا يكذب.
-6.1. **أعمدة التقرير الديناميكي تُقرأ من ناتج التشغيل لا من الفهرس.** التقرير
-   الذي يُعلن `columns_for` (كشف الساعات: عمود لكل يوم) لا يستطيع الفهرس أن
-   يَعِد بأعمدته — يُطلب بلا مستأجرٍ ولا فترة — فيُعلن أعمدة ملخّصه الثابتة
-   وحدها. كل مستهلك (الشاشة العامة، CSV، Excel، الطباعة) يقرأ
-   `ReportResultDto.columns`.
-6.1.1. **التنقيب يُبنى من مجموعة التقرير نفسها لا من مجموعة ثانية.** التقرير
-   المُعلِن `drill` يجب أن يشتقّ صفوفه المجمَّعة وأسطر تفصيلها من دالّة فلترةٍ
-   واحدة (`core/reports/inventory.py` — `_stock_dimension_queryset` نموذجاً)،
-   وإلا انحرف مجموعُ التفصيل عن رقم الصفّ عند أول فلتر يُنسى في أحدهما — وهو
-   بالضبط ما جاء التنقيب ليُثبت عدمَه. ونقطة التنقيب تمرّ بحارس التشغيل نفسه
-   (`core/reports_api.py` — `_authorize`) فلا يكون بابها أوسع من بابه، وبلا كاش:
-   التنقيب فعلُ تحقّقٍ من رقمٍ ظهر للتوّ.
-6.3. **الفعل الذي يغيّر أرقام تقرير يجب أن يُبطل كاشه.** الكاش 60 ثانية
-   (`REPORT_CACHE_SECONDS`) والكاش ملفّي لا Redis، فلا حذفَ بنمط مفتاح: النسخة
-   تدخل في كل مفتاح (`core/reports_api.py` — `_report_cache_version`) وتُزاد
-   بـ`invalidate_tenant_reports`. بدونه كان «تثبيت الحدود المقترَحة» يُعيد
-   التقرير من الكاش بأرقامه القديمة فيبدو الزرّ معطّلاً ويُضغط ثانيةً وثالثة.
-6.4. **حساب طرفٍ ليس نقداً — ولا في تقرير.** `core/reports/treasury.py`
-   (`_cash_movements`) يختار حسابات الخزينة بفرعين: السلالة المعيارية
-   (`1101`/`1102`/`1110`) **تعريفٌ**، والمطابقة بالاسم (`صندوق`/`بنك`)
-   **تخمين** — و`accounting/api.py` (`sync_partner_accounting`) يسمّي حساب
-   الطرف باسم صاحبه، فزبونٌ اسمه «صندوق التوفير» كانت ذمّته تُعرَض حركةَ خزينة
-   تنفخ التقرير بالمدينين. الفرع الثاني وحده يمرّ بـ`accounting/services.py`
-   (`_without_partner_accounts`) — القاعدة نفسها التي يستعملها سلّم حلّ الصندوق،
-   دالّةً واحدة لا نسختين. **ولا `is_active=True` هنا عمداً**: السلّم يختار أين
-   يذهب مالٌ جديد فالمعطَّل ممنوع عليه، والتقرير يعرض ما جرى فعلاً فحركةُ صندوقٍ
-   عُطّل الشهر الماضي مرحّلةٌ حقيقية، وإخفاؤها يفكّ التقرير عن الأستاذ بصمت.
-6.2. **مُدخل التقرير المرفوض 400 برسالته لا 500.** تقريرٌ يحرس فترته يرفع
-   `ValidationError` فتعود رسالته كما كتبها (`core/reports_api.py`) — «تعذّر
-   توليد التقرير» عن خطأٍ يصلحه المستخدم بنفسه رسالةُ عطلٍ كاذبة.
-7. **كل رفع ملف يمرّ بـ`core/media_views.py` (`upload_media_file`).** رفعٌ مباشر
-   إلى Cloudinary من أي مكان آخر يعني بايتاتٍ لا يعرف أحدٌ صاحبها — والقياس لا
-   يُسترجَع بعد الرفع. وفشل كتابة السجلّ **لا يُسقط** رفعاً نجح.
-8. **كل مسار تحت `/api/platform/` محروسٌ بـ`IsPlatformAdmin`** — بلا استثناء
-   يُتذكَّر، وجذر الراوتر منها (`PlatformRouter`): الحارس هو الجدار الوحيد بين
-   هذه النقاط وتسريبٍ عابر للشركات. يمرّ اختبارٌ على المسارات كما يجمعها
-   `core/urls.py` نفسه، فنقطةٌ جديدة بلا حارس تُحمَّر البوابة.
-9. **«اليوم» = `timezone.localdate()` دائماً — لا `date.today()`.** الأولى تاريخ
-   العمل بحسب `TIME_ZONE` (`Asia/Hebron`)، والثانية تاريخ نظام الخادم. خلطهما
-   كان يؤرّخ مستندات ما بعد منتصف الليل بيوم أمس. يحرسه
-   `core/tests/test_docs_freshness.py`.
-
-10. **حلّال المسح يُرتّب بالشكل ولا يُصفّي به** (`core/scan.py`). `guess_kind`
-   يقرأ بنية النصّ (Luhn للـIMEI، خانة تحقّق EAN-13 للباركود) ليعطي الواجهة
-   لافتةً — ولا يُقصر البحث على ذلك النوع أبداً: رقم الوحدة في متجر هواتف **هو**
-   الـIMEI، وباركودٌ داخلي قد يجتاز خانة التحقّق بالمصادفة، فحلّالٌ يصفّي بالشكل
-   يقول «غير مسجَّل» عن وحدةٍ في المخزن. والقاعدتان مُعادُ استعمالُهما من
-   `device_registry.models` و`inventory.serials` — لا نسخة ثالثة.
-11. **كل مصدرٍ في المسح بصلاحيته، ومن لا يملك شيئاً يُرفض بـ403.** المنتجات
-   والوحدات بـ`inventory.item.view`، والأجهزة الحسّاسة والكفالة وأوامر الصيانة
-   بترخيص وحدتها **ثم** صلاحيتها. ردٌّ فارغ لمن لا يحقّ له يُقرأ «الرقم غير
-   مسجَّل» وهو مسجَّل — فالرفض الصريح أصدق. و`scope` يعود مع الردّ كي ترسم
-   الواجهة أزرارها بما هو متاح فعلاً.
-12. **المعجم مصدرٌ خادميٌّ وحيد (ISSUE #82) — لا نسخة ثانية من اسم مصطلح.**
-   `core/terminology.py` (`term`/`terms_payload`) يُسلَّم على حمولة
-   `/api/permissions/me/` نفسها (`terms`) — القرار 8 في #46: لا آلية ثالثة.
-   مفتاح نوع المستند (`sales_invoice`) لا يُمسّ أبداً، اسمه وحده يُقرأ من هنا؛
-   والكلمات المحسومة في #48 («فاتورة أتعاب» و«خدمة» بدل «منتج» في قوالب
-   المكتب) لا تُكتب حرفياً في أي شاشة أو serializer آخر. يحرسه
-   `core/tests/test_terminology_guard.py` بمسحٍ شامل لشجرة الإنتاج
-   (`.py`/`.ts`/`.tsx`، مستثنياً `tests/`/`e2e/`/`migrations/`/`docs/`) عن
-   **العبارات المركّبة** (كلمتان فأكثر) **التي تحمل تجاوزاً فعلياً بين
-   قالبين** — مشتقّةً من `core.terminology` نفسها لا مكتوبة يدوياً؛ الكلمات
-   المفردة («منتج»/«خدمة») مستثناة عمداً (تتكرران في سياقاتٍ لا علاقة لها
-   بالمعجم، مثل «خدمة ما بعد البيع»). أي تطابقٍ خارج `ALLOWLIST` الصريحة
-   (بسببٍ مكتوب لكل مدخل: تعليق، أو أوصاف سجلّ نشاط تاريخية، أو دالّة صرفة
-   بتغيير توقيعٍ خارج النطاق) يُسقط الحارس أحمر. لا يشمل هذا المعجم أوصاف
-   سجلّ النشاط المخزَّنة (`core/activity.py`) ولا `verbose_name` في الهجرات.
-13. **بيان الشريط (ISSUE #83) عرضٌ لا تصريح — لا يعيد تعريف القناع.**
-   `core/shell_manifest.py` قد يذكر شاشةً يرفضها القناع الحيّ القائم
-   (`TEMPLATE_HIDDEN_VIEWS` في `frontend_v2/utils/viewPermissions.ts`) أو
-   وحدةً غير مرخّصة أو شاشةً لم تُبنَ بعد (`UNBUILT_VIEWS`) — الواجهة
-   (`frontend_v2/utils/shellManifest.ts` — `filterShellGroups`/`resolveManifestView`)
-   تُقصيها قبل أي رسم، ولا نسخة مقنَّعة موازية تُبنى خادمياً لهذا الغرض.
-   `general` بلا بيان (`shell_manifest` تعيد `None`) — الشريط اليدوي في
-   `Sidebar.tsx` يبقى حرفياً.
-
-- **رسالةُ الحدّ تدلّ على المخرج** (211-P): `enforce_limits` يرفع 400 بجسمٍ فيه
-  `plan_limit`، وكان يظهر toast يقول «رقِّ الخطة» **بلا وجهة**. صار
-  `handleResponseError` يُطلق حدثاً (نمطُ `emitSessionExpired` نفسُه) يلتقطه حارسٌ
-  يعرض الرسالةَ كما أرسلها الخادمُ وزرَّ «عرض خطّتي».
-  **والحارسُ يسكن `AppLayout` لا قشرةَ مكتب المحاسب وحدَها**: نقاطُ الإنشاء التي
-  ترفع الحدَّ (فواتير · منتجات · أطراف · أعضاء) كلُّها تُصيَّر في القشرة الرئيسة،
-  فحارسٌ في المكتب وحدَه بابٌ بلا طارق لجمهور الحدّ كلِّه.
-  **ولكلّ قشرةٍ وجهتُها**: `onViewPlan` تُحقَن من المكتب لأنّ تلك القشرة تتنقّل
-  بـ`pushState` وتقرأ المسارَ على `popstate` وحدَه فلا تسمع `navigate`، ولأنّ
-  `App.tsx` تُرجعها **باكراً** لحساب المحاسب فمسارُ `/settings` لا يُصيَّر له
-  أصلاً. وبطاقةُ «خطّتي» مركَّبةٌ في `OfficeSettingsPage` كذلك — وحدودُ المكتب
-  هي المفروضةُ على دفاتر زبائنه (`_billing_tenant`)، فهي خطّتُه التي بلغت حدَّها.
-- **زرُّ «ابدأ بهذه الخطّة» يقود إلى الهبوط لا إلى `/signup`**: `PUBLIC_AUTH_ROUTES`
-  في `frontend_v2/utils/publicAuthRoutes.ts` **فارغةٌ عمداً** (ISSUE #55 — إغلاقُ
-  باب التسجيل المنفصل بقرار المالك) ويحرس فراغَها اختبار. فتحُ الباب من صفحة
-  الأسعار قرارٌ للمالك لا انحرافٌ تنفيذيّ.
-
-- **رسالةُ المنع تدلّ على بابٍ يملكه قارئُها** (`core/plans.py` —
-  `limit_exceeded_message`): ليست سطرَ سجلّ، بل تظهر منذ 211-P في حوارٍ كامل
-  أمام من مُنع من الإنشاء وهي آخرُ ما يقرؤه قبل أن يتوقّف. كانت تقول «ارفع الحدّ
-  **من لوحة المنصة**» — وتلك شاشةُ كترا نفسِها خلفَ `IsPlatformAdmin` لا يفتحها
-  زبونٌ أبداً: يبحث عنها في حسابه فلا يجدها فيقرأ العجزَ عيباً في فهمه. وكانت
-  تسمّي الخطّةَ بمفتاحها الإنجليزيّ (`Basic`) وهو معروضٌ له «الأساسية» في صفحة
-  الأسعار وفي «خطّتي»، فيقرأ اسمين لخطّةٍ واحدة. والتجريبيّةُ كانت **غائبةً عن
-  `PLAN_LABELS`** أصلاً لأنّها مستبعدةٌ عمداً من `PLAN_PRICING_DEFAULTS` وحارسُ
-  الأسماء كان يمرّ على المسعَّرة وحدَها — فشركةٌ تجريبيّةٌ تقرأ `Trial` عاريةً.
-  الحارسُ الآن على **`PLAN_DEFAULTS`**: ما يستطيع المحرّكُ فرضَه يستطيع أن
-  يسمّيَه، و`_plan_of` لا تُرجع إلا مفتاحاً منها.
-- **بطاقةُ «خطّتي» تعرض الخطّةَ المفروضة لا حقلَ صفّ الشركة**
-  (`frontend_v2/components/MyPlanCard.tsx`): `_billing_tenant` تُرجع **المكتبَ**
-  لدفترِ زبونٍ مُدار، فحدودُ الدفتر حدودُ خطّةِ المكتب. وقراءةُ الاسم والسعر من
-  `SubscriptionPlan` على الصفّ مع قراءة الحدود من الخادم تُخرج بطاقةً تناقض
-  نفسَها — عنوانُ خطّةٍ وأرقامُ أخرى، بلا خطأٍ في أيّ مكان. المفتاحُ من
-  `usage.plan`.
-- **الحدُّ المعروضُ هو الحدُّ المفروض** (`core/plan_usage_api.py` · `core/plans.py` — `tenant_usage_rows`): بطاقةُ «خطّتي» كانت تقرأ حدودَها من حمولة الأسعار **العامّة**، وتلك تعرف `PLAN_DEFAULTS` وحدَها ولا تعرف الشركةَ أصلاً — فشركةٌ رُفع لها حدٌّ بـ`TenantLimit` ترى رقمَ الخطّة لا رقمَها، ثمّ تُمنَع عند رقمٍ غيرِ الذي قرأته أو تُمنَح فوقه. الصفوفُ الآن إسقاطٌ من `limit_rows` نفسِها التي يقرؤها الفرضُ، **بلا `plan_default` ولا `has_override`**: التجاوزُ اتّفاقٌ بين المنصّة والشركة لا يلزم كشفُه لكلّ عضوٍ ليقرأ «كم بقي لي». و`enforce_limits` يرفع رسالتَه في وجه **أيّ** مستخدم، فمن يُمنَع يحقّ له أن يرى السببَ قبل المنع لا بعده — ولذلك النقطةُ لكلّ عضوٍ لا للمدير وحدَه.
-- **العزلُ هنا ليس `get_queryset`** (`core/plan_usage_api.py`): هذه دالّةٌ لا ViewSet، فعزلُها كلُّه أنّ الشركةَ تُحلّ بـ`get_tenant(request)` الذي يتحقّق من عضويّة المستخدم فيها — لا من معاملٍ في العنوان. ويحرسه اختبارٌ يرسل ترويسةَ شركةٍ أخرى ويتوقّع 403، **مع شركةٍ ثانيةٍ في القاعدة**: بشركةٍ واحدةٍ يحلّها `get_tenant` تلقائيّاً فيمرّ اختبارُ العزل أخضرَ بلا عزلٍ أصلاً.
-
-- **الإشعار المدين/الدائن في الكشف والأعمار** — كشف الطرف يعرض رقمه (`document_number`) ويُرسيه كالسند على ما وُزِّع عليه (`CreditDebitNoteAllocation` والمستحقّات اللوجستية)، وإلا على فاتورته أو مستحقّه المربوط (`_attach_statement_document_links`). وأعمار الذمم (`core/reports/financial.py` — `_open_note_rows`): المسوّي (مدينٌ على دائن، دائنٌ على عميل) بغير الموزَّع منه سالباً — الموزَّع دخل متبقّي مستنداته — والمعاكس موجباً، إلا دائناً على دائنٍ مربوطاً بمستندٍ رفع مستحقّه. وحساب ضريبة المخرجات مصدرٌ واحد للسند والإشعار: `resolve_output_vat_account`.
-- **أعمار الذمم الدائنة تطابق الدفتر** (`core/reports/financial.py` — `_aging`): فواتير الشراء **ومستحقّات التخليص والشحن والنقل غير المسدّدة** (`logistics/domain/party_accruals.py` — `tenant_open_accruals`). كانت من فواتير الشراء وحدها فيغيب دَين المخلّص والوكيل والناقل كلّه. والرصيد المفتوح لمرتجعات الفاتورة المرحّلة يظهر سالباً بتاريخ المرتجع (`logistics/services.py` (`unapplied_purchase_return_credits`)). وسندٌ «تحت الحساب» غير موزَّع لا يُطرح بعد (الجانب المدين يطرح رصيده الدائن) — فرقٌ معروف. و«أرصدة الموردين» (`_partner_balances`) بكل الأنواع الدائنة مع عمود «النوع» (`partners/models.py` — `PARTNER_TYPE_LABELS`) وفلتره.
-- **تقرير «حركة المخزون» (`stock-movements`)** في `core/reports/inventory.py` (`_stock_movements`): يعرض عمود `reference` بالعربية عبر `get_reference_type_display()` (بما فيها `GOODS_RETURN` «مرتجع إرسالية» و`PURCHASE_RETURN` «مرتجع شراء قديم مجمّع») ويدعم فلتر `reference_type` بخيارات `inventory/models.py` (`StockMovement.REFERENCE_TYPES`) مع تجاهل القيم المجهولة.
-- **تقارير مرتجعات الشراء (`core/reports/purchases.py` (`_purchase_invoice_rows`) · `core/reports/purchases.py` (`_goods_return_rows`))**: «مرتجعات الشراء» (`purchase-returns`) صار له أعمدة `_PURCHASE_RETURN_COLUMNS` المستقلة — `return_type` («نوع المرتجع» من `get_return_mode_display()`) و`original_invoice_number` («الفاتورة الأصلية» من `original_invoice` المحمَّل بـ`select_related`) بعد `invoice_number` — وفلتر `return_mode` («نوع المرتجع») بخيارات `PurchaseInvoice.RETURN_MODE_CHOICES` يتجاهل القيمة المجهولة كفلتر `reference_type`؛ و«سجل فواتير الشراء» (`purchase-invoices`) لم يتغيّر عموداً ولا صفاً. و«مرتجعات الإرسالية» (`goods-returns`) يعرض `GoodsReturn` المرحّلة وحدها (المسوّدة والملغاة خارجها) بتاريخ `return_date`: رقم المرتجع وتاريخه ومورده الفعلي (`partner` أو `invoice.partner`) وفاتورة الشراء ورقم فاتورة المورد وسند الاستلام وعدد البنود والكمية وكلفة الاستلام المعكوسة (Σ كمية البند × `clearing_unit_cost`) — بفلترَي الفترة والمورد، وباستعلامٍ واحد ثابت العدد (تجميعٌ بـ`annotate` لا استعلامٌ لكل مرتجع).
+1. `get_queryset` بلا فلتر شركة تسريب؛ وعند غياب الشركة أعِد `.none()`؛ `core/mixins.py` (`BaseTenantViewSet`).
+2. أعلام الصلاحيات و`ui_mode` للواجهة فقط؛ الإنفاذ خادمي بـ`require_perm`، و`ui_mode` لا يقرؤه قيد ولا مخزون ولا حارس؛ `core/access.py` (`require_perm`).
+3. الوحدة المرخّصة غير المفعّلة ترد 404 لا 403 كي لا يُكشف وجودها؛ `core/modules.py` (`require_module`).
+3.1. صفحة الأسعار العامة من `PLAN_DEFAULTS` و`MODULES` لا نسخة يدوية؛ و`PlanPricing` فروق حذفها استعادة لا تصفير، والتجريبية بلا سعر وسعر العمليّة الزائدة `None`؛ `core/plans.py` (`public_plan_rows`).
+3.1.1. النقطة العامة تُعلن `authentication_classes = []` لا `AllowAny` وحدها كي لا يرد توكن قديم 401؛ ونقاط الأسعار ثلاث: العامة، والمنصة خلف `IsPlatformAdmin`، وهذه الشركة لعضوها؛ `core/public_pricing.py` (`public_pricing_plans`).
+3.2. تجاوزات السعر تُقرأ مرة واحدة للطلب لا لكل خطة، ويحرسه `assertNumQueries` مطلقاً؛ `core/plans.py` (`plan_price`).
+4. الكاش مسرّع لا مصدر حقيقة: تعثّره لا يُسقط طلباً أبداً وكل مفتاح كاش يحمل الشركة؛ `core/cache_backends.py` (`ResilientFileBasedCache`).
+4.1. كاش «الشركة الواحدة» بالهوية لا بالعدد: `get_tenant` يحتفظ بالوحيدة، و`count() == 1` لا يحدد أيّ شركة؛ والتحقق يعيد الصف مرة في الطلب؛ `core/tenant_utils.py` (`_resolve_the_only_tenant`).
+5. تقرير جديد = `ReportSpec` واحد يُسجَّل في وحدة الدومين داخل `core/reports/` ولا يُلمس `core/reports_api.py`؛ `core/reports/_framework.py` (`register`).
+6. سقف صفوف التقرير يُقصّ بعد حساب الإجماليات كي لا يكذب المجموع؛ `core/reports/_framework.py` (`run_report`).
+6.1. أعمدة التقرير الديناميكي من ناتج التشغيل لا الفهرس؛ `columns_for` يُعلن ملخصه الثابت وكل مستهلك يقرأ `ReportResultDto.columns`؛ `core/reports/_framework.py` (`ReportSpec`).
+6.1.1. التنقيب من مجموعة التقرير نفسها: صفوفه وتفاصيله من دالة فلترة واحدة، ونقطته بحارس التشغيل وبلا كاش؛ `core/reports/inventory.py` (`_stock_dimension_queryset`), `core/reports_api.py` (`_authorize`).
+6.2. مُدخل التقرير المرفوض 400 برسالته لا 500 (`ValidationError` كما كتبها التقرير)؛ `core/reports_api.py` (`report_run`).
+6.3. الفعل الذي يغيّر أرقام تقرير يُبطل كاشه بزيادة نسخة المفتاح (`invalidate_tenant_reports`؛ كاش 60 ثانية ملفّي بلا حذف بنمط)؛ `core/reports_api.py` (`_report_cache_version`).
+6.4. حساب الطرف ليس نقداً ولا يدخل تقرير الخزينة: حسابات السلالة (`1101`/`1102`/`1110`) تُؤخذ كما هي، وفرع مطابقة الاسم (`صندوق`/`بنك`) وحده يمرّ بـ`_without_partner_accounts`. ولا يُضاف فلتر `is_active=True`، لأن حركة صندوقٍ عُطّل حقيقيةٌ مرحّلة؛ `core/reports/treasury.py` (`_cash_movements`).
+7. كل رفع يمرّ عبر `upload_media_file`، وصفّ `TenantAsset` يُملأ من ردّ Cloudinary، وفشل تسجيله لا يُسقط الرفع. وحدّ تخزين الشركة يُفحص قبل الرفع، وتجاوزه يردّ 400 بلا نداء Cloudinary. ولا يُسجَّل `bytes=0` لرابطٍ مكسور. وفشل الجلب يُترجم: 401/403 وسائر أخطاء المخزن ⇒ 502 `StorageRefused`، و404 ⇒ 404، والمهلة ⇒ 504 `StorageUnreachable`، ولا يُكتب الرابط في السجلّ. و`REGISTRY` يشمل كل عمود يحمل رابطاً؛ `core/media_views.py` (`upload_media_file`).
+8. كل مسار تحت `/api/platform/` محروس بـ`IsPlatformAdmin` بلا استثناء (`PlatformRouter` للجذر) ويحرسه اختبار؛ و`PlatformAuditLog` append-only عبر `record_platform_event` بكتالوج مغلق (`PLATFORM_EVENTS`) وفشل كتابة السجلّ يُرجع الفعل نفسه إلا مع `record_platform_event_safely`، وحفظة بلا فرق لا تكتب حدثاً، وفعل السوبر أدمن بالشركة في `ActivityLog` و`AccountingAuditLog` معاً؛ `core/platform_admin_api.py` (`IsPlatformAdmin`).
+9. «اليوم» = `timezone.localdate()` لا `date.today()`، وللمدى المحلي `local_day_start` بديلاً عن `__date`؛ يحرسه `core/tests/test_docs_freshness.py`؛ `core/date_ranges.py` (`local_day_start`).
+10. حلّال المسح يُرتّب بالشكل ولا يُصفّي: `guess_kind` (Luhn للـIMEI وEAN-13 للباركود) لافتة لا مصفاة، والقاعدتان من `device_registry.models` و`inventory.serials` لا نسخة ثالثة؛ `core/scan.py` (`guess_kind`).
+11. كل مصدر في المسح بصلاحيته ومن لا يملك شيئاً يُرفض 403: المنتجات والوحدات بـ`inventory.item.view` والأجهزة والكفالة والصيانة بترخيص وحدتها ثم صلاحيتها، ويعود `scope`؛ `core/scan.py` (`resolve_scan`).
+12. المعجم مصدر خادمي وحيد: لا يُكتب مصطلح أو كلمة قالب محسومة خارج `core/terminology.py` (`term`)، ويُسلَّم `terms` على `/api/permissions/me/`. ويحرسه `core/tests/test_terminology_guard.py` على العبارات المركّبة خارج `ALLOWLIST`، ولا يفحص الكلمة المفردة ولا أوصاف النشاط المخزّنة ولا `verbose_name` في الهجرات.
+13. بيان الشريط عرض لا تصريح: `shell_manifest` قد يذكر شاشة يرفضها القناع (`TEMPLATE_HIDDEN_VIEWS`) أو وحدة غير مرخّصة فتقصيها الواجهة (`filterShellGroups`) بلا نسخة مقنَّعة خادمية؛ `general` بلا بيان فيبقى `Sidebar.tsx`؛ و`TemplateSurfacePermission` يخفي مسارات القالب بـ404 بلا اشتراط `X-Tenant-Id`؛ `core/shell_manifest.py` (`shell_manifest`).
+14. رسالة الحدّ تدلّ على المخرج: `plan_limit` يعرض رسالة الخادم وزرّ «عرض خطّتي»، والحارس (`PlanLimitReachedGuard`) مركّب في `AppLayout` وفي قشرة مكتب المحاسب معاً، ولكل قشرة وجهتها: `/settings#my-plan` في الرئيسة، و`/pricing` عبر `onViewPlan` في قشرة المكتب لأن الأولى لا تُصيَّر لحسابه. وحدود المكتب هي المفروضة على دفاتر زبائنه (`_billing_tenant`)؛ `core/plans.py` (`enforce_limits`).
+15. زر «ابدأ بهذه الخطّة» يقود إلى الهبوط لا `/signup`؛ `PUBLIC_AUTH_ROUTES` فارغة عمداً ويحرس اختبار فراغها؛ `frontend_v2/utils/publicAuthRoutes.ts` (`PUBLIC_AUTH_ROUTES`).
+16. رسالة المنع تدل على باب يملكه قارئها: `limit_exceeded_message` لا توجّه إلى «لوحة المنصة» خلف `IsPlatformAdmin` ولا تسمّي الخطة بمفتاح إنجليزي، وحارس الأسماء على `PLAN_DEFAULTS` و`_plan_of` لا ترجع إلا مفتاحاً منها؛ `core/plans.py` (`limit_exceeded_message`).
+17. بطاقة «خطّتي» تعرض الخطة المفروضة لا حقل الصف: `_billing_tenant` ترجع مكتب الدفتر المُدار لحدوده، ولا يُقرآن الاسم والسعر من `SubscriptionPlan` مع حدود الخادم، والمفتاح من `usage.plan`؛ `frontend_v2/components/MyPlanCard.tsx` (`MyPlanCard`).
+18. الحد المعروض هو المفروض: `tenant_usage_rows` من `limit_rows` لا من الأسعار العامة (لا تعرف `TenantLimit`)، بلا `plan_default`/`has_override`، والسعر من العامة، ولكل عضو لأن `enforce_limits` يمنع أي مستخدم؛ `core/plans.py` (`tenant_usage_rows`).
+19. عزل «خطّتي» بالعضوية: دالة لا ViewSet فعزلها `get_tenant` لا `get_queryset`؛ يحرسه اختبار ترويسة شركة أخرى 403 مع شركة ثانية في القاعدة؛ `core/plan_usage_api.py` (`my_plan_usage`).
+20. كشف الطرف يعرض رقم الإشعار المدين/الدائن (`document_number`) ويربطه بما وُزِّع عليه (`CreditDebitNoteAllocation` والمستحقّات اللوجستية)، وإلا بفاتورته أو مستحقّه. وفي الأعمار: الإشعار المسوّي (مدينٌ على دائن، أو دائنٌ على عميل) يظهر غير الموزَّع منه وحده سالباً، بعد طرح ما رُدّ نقداً (`refunded_totals`)، لأن الموزَّع دخل متبقّي مستنداته؛ والإشعار المعاكس يظهر موجباً، إلا دائناً على دائنٍ مربوطاً بمستندٍ رفع مستحقّه فلا يظهر. وحساب ضريبة المخرجات للسند والإشعار من `resolve_output_vat_account` وحدها؛ `core/reports/financial.py` (`_open_note_rows`).
+21. أعمار الذمم الدائنة تطابق الدفتر: `_aging` تجمع فواتير الشراء، ومستحقّات التخليص والشحن والنقل غير المسدّدة (`tenant_open_accruals`)، والرصيد **المفتوح** وحده لمرتجعات الفاتورة المرحّلة سالباً بتاريخ المرتجع (`unapplied_purchase_return_credits`)، لا قيمة المرتجع كلّها. وسند المورد «تحت الحساب» غير الموزَّع لا يُطرح، بخلاف الجانب المدين الذي يطرح رصيده الدائن: فرقٌ معروف. وتقرير «أرصدة الموردين» يشمل كل الأنواع الدائنة؛ `core/reports/financial.py` (`_aging`).
+22. تقرير `stock-movements`: `reference` بالعربية عبر `get_reference_type_display()` (منها `GOODS_RETURN` و`PURCHASE_RETURN`) وفلتر `reference_type` يتجاهل المجهول؛ `core/reports/inventory.py` (`_stock_movements`).
+23. «مرتجعات الشراء» بأعمدة مستقلة (`return_type` و`original_invoice_number` بعد `invoice_number`) وفلتر `return_mode` يتجاهل المجهول و`purchase-invoices` لم يتغير؛ و«مرتجعات الإرسالية» (`goods-returns`) تعرض `GoodsReturn` المرحّلة بتاريخ `return_date` بفلترَي الفترة والمورد وباستعلام ثابت، وكلفة الاستلام المعكوسة فيها Σ كمية البند × `clearing_unit_cost`؛ `core/reports/purchases.py` (`_purchase_invoice_rows`).
+24. `DocumentAttachmentsMixin` يخدم `attachments/` عبر `SystemAttachment` (جدوله `attachment_table`) مُنطاقةً بالشركة والمستند معاً، ويحفظ فوراً ولو رُحّل المستند. والكتابة لا تُحرس بصلاحية إلا إن ضبط الـViewSet `attachments_write_perm`، فاضبطه في كل ViewSet جديد؛ `core/mixins.py` (`DocumentAttachmentsMixin`).
+25. نصوص المستند المرحّل قائمة بيضاء: `POSTED_TEXT_FIELDS` يحدد حقول التعديل بعد الترحيل وحقل جديد يبقى مقفلاً حتى يُضاف عمداً، وأي حقل آخر يرد `POSTED_DOC_WARNING` مع `locked_fields`؛ والحفظ على المسموح ووصف القيد يتبع وكل تعديل مسجَّل؛ `core/posted_text.py` (`PostedTextEditMixin`).
+26. `OptimisticConcurrencyMixin` يوضع أولاً في قواعد الـViewSet: إن أُرسلت ترويسة `If-Match` فحصها في `update` وردّ 412 `stale_document` قبل أي كتابة، وبلا الترويسة لا يفحص. والـViewSet الذي يعرّف `update` بنفسه (مثل `DeliveryOrderViewSet`) يستدعي `precondition_failed` صراحةً. والتوكن من `updated_at` بلا عمود جديد؛ `core/concurrency.py` (`OptimisticConcurrencyMixin`).
+27. `assert_active_for_posting` مصدر واحد لحارس «غير نشط» بلا استيراد نماذج ولا كتابة، يرفع `ValidationError` يسمّي كل صنف وطرف موقوف؛ ومواضع الاستدعاء وما أُعفي في `docs/modules/sales.md` و`docs/modules/logistics.md`؛ `core/active_guard.py` (`assert_active_for_posting`).
+28. `DRF_NUM_PROXIES` يقرر نطاق `ClientIpScopedThrottle`: عند ضبطه الهوية من العنوان رقم `NUM_PROXIES` من آخر `X-Forwarded-For`، وعند غيابه `REMOTE_ADDR` وحده؛ `core/throttles.py` (`ClientIpScopedThrottle`).
+29. السوبر أدمن الذي ليس عضواً في الشركة ولا مديراً لمكتبٍ يديرها يلزمه إذن دعمٍ سارٍ باسمه هو. «قراءة فقط» ترفض كل كتابة؛ والنطاق الكامل لا يمنح إدارة الأعضاء ولا الصلاحيات ولا مفاتيح التكامل الضريبي (`SUPPORT_FORBIDDEN_PERMS`)، ولا التصدير ولو قراءةً، ولا قرارات الدعم نفسها (`SUPPORT_BLOCKED_PATH_PARTS`). والموافقة تقصّر المدة وتخفّض النطاق ولا ترفعهما، والطلب المعلّق يسقط بعد `PENDING_TTL` (72 ساعة)، والطارئ 4 ساعات بلا موافقة وبسببٍ إلزامي؛ `core/support_access.py` (`enforce_support_access`).
+30. عدد استعلامات لوحة المنصة لا يتبع عدد الشركات: لا `limit_rows` ولا `current_usage` في حلقة على الشركات، والمصادر المجمّعة واحدة (`LimitSpec.sums`)؛ يحرسه `core/tests/test_platform_admin.py`؛ `core/platform_admin_api.py` (`platform_dashboard`).
+31. الحدّان المقترحان يُحسبان من `ProductDemandForecast` للمنتج `reorder_mode == "auto"` وحده، وبلا صفّ تنبّؤ يعودان صفراً مع سببٍ معلَن؛ و`manual` (الافتراضي) يبقى بحسابه القديم، والتنبّؤ يُعرض له ولا يغيّر حدّيه. و`replenishment_params` المحمّل الوحيد لمقابض `PurchaseSettings`. والكمية المقترحة الموجبة دون `SupplierProduct.min_order_qty` تُرفع إليه ويُؤشَّر السطر، والحدّ من `_moq_map`: حدّ المورّد المفلتر، وإلا أدنى حدود مورّدي المنتج؛ `core/replenishment.py` (`_suggested_levels`).
+32. الأسعار و«خطّتي» بلا رقم مكتوب: كل رقم وحدّ من حمولة الخادم، وكل بادئة حدّ مسمّاة في `LIMIT_SECTION_LABELS_BY_PREFIX` وإلا فـ«مزايا أخرى»؛ و`barWidth.ts` أصناف حرفية لا `style` سطرياً؛ `frontend_v2/utils/planPricingDisplay.ts` (`buildPlanComparisonSections`).
+33. `CountedQuantityField` مشترك بين `inventory` و`docshare`: الغياب ليس قيمة و`null` تمسح؛ والمصادقة `DeviceTokenAuthentication` بمفتاح لكل جهاز وترويسة `Authorization: Token <مفتاح>`؛ `core/api_defaults.py` (`CountedQuantityField`).
+34. انتهاء الاشتراك يمنع الكتابة وحدها لا الدخول: المنتهي يقرأ ويصدّر، بخلاف `Status='Suspended'`. ومصدر الحقيقة `subscription_expiry(tenant)`: `Tenant.subscription_ends_at=NULL` بلا انتهاء، والتاريخ شامل، والدفتر المُدار ينتهي بتاريخ مكتبه (`_billing_tenant`). والـview الذي يستبدل `permission_classes` يستدعي `require_active_subscription` بنفسه؛ `core/plans.py` (`subscription_expiry`).
 
 ## الاختبارات المهمة
-
-| الملف | يحرس |
-|---|---|
-| `core/tests/test_active_guard.py` (T3) | الحارس وحدةً (التسمية، التكرار، دور الطرف، `None`)، ثم كل مسارٍ يستدعيه: ترحيل فاتورة البيع والشراء (محلية/دولية، `pay/`، استلام المسودة) وتأكيد وتحويل طلبيات وعروض البيع والشراء — منتجٌ/طرفٌ/كلاهما، والمسودّة المحفوظة قبل الإيقاف، و`auto_post_error`، وحقول `*_is_active`؛ والمعفى يمرّ فعلاً (مرجع البيع والشراء، تسليم واستلام المرحَّل، سند القبض والصرف، الإشعار، حركة المخزون والتحويل) |
-| `core/tests/test_my_plan_usage.py` | نقطةُ «خطّتي»: كلُّ حدٍّ في `LIMITS` حاضرٌ مفتاحاً بمفتاح، والحدُّ المعروضُ **الفعّالُ** لا افتراضُ الخطّة (تجاوزُ `TenantLimit` يغلبه)، والاستهلاكُ معدودٌ من الجداول لا صفرٌ ثابت، و`plan_default`/`override` **لا تتسرّب**، وعضوُ شركةٍ لا يقرأ أخرى (403 بلا رقمٍ في الجسم)، والمجهولُ لا يقرأ شيئاً، وعددُ الاستعلامات **مطلقٌ (١٥)** بتركيبه مشروحاً — لا صيغةٌ على `len(LIMITS)` تفترض عدّاً واحداً لكلّ حدّ وهي مخالِفةٌ للواقع |
-| `core/tests/test_pricing_frontend_contract.py` (211-N · 211-O · 211-P) | عقدُ واجهة الأسعار: كلُّ مفتاحٍ تقرؤه الصفحاتُ موجودٌ فعلاً في مصدر الخادم، و**لا سعرَ مكتوبٌ حرفيّاً** في الصفحات الثلاث (نصٌّ JSX عارٍ أو رقمٌ ملاصقٌ لـ₪)، والتجريبيّةُ لا تُذكَر، والمسارُ مسجَّلٌ ومربوطٌ من الشريط، و«خطّتي» **مركَّبةٌ فعلاً** بمعرّفها، وحارسُ الحدّ في **القشرة الرئيسة** لا في مكتب المحاسب وحدَه، ومفاتيحُ الحدود المختارةِ للبطاقة موجودةٌ فعلاً في `LIMITS`. وعلى شريط الاستهلاك: مفاتيحُه موجودةٌ فعلاً في `tenant_usage_rows`، ومسارُه مسجَّلٌ في `core/urls.py`، والبطاقةُ تُصيّر صفوفَ **الاستهلاك** لا حدودَ الخطّة العامّة، وعرضُ الشريط صنفُ Tailwind من السُلَّم المشترك **لا `style` سطريّاً** |
-| `core/tests/test_plan_pricing.py` (211-L · 211-M) | السعرُ الافتراضيُّ والتجاوزُ و**الحذفُ يستعيد الافتراضَ لا صفراً**؛ وحدودُ كلّ خطّةٍ في المخرَج العامّ مطابقةٌ لـ`PLAN_DEFAULTS` **مفتاحاً بمفتاح** ووحداتُها لـ`MODULES` (لا نسخةَ يدويّة)؛ والنقطةُ تُفتح **بلا مصادقةٍ إطلاقاً** ولا تحمل مفتاحاً يخصّ شركة؛ و**السعرُ نفسُه يصل الحمولةَ** (لا حدودَه وحدَها) و`extra_operation_price` يصل `null` لا صفراً؛ والصفحةُ كلُّها **استعلامٌ واحد**؛ وأربعةُ جداولِ الخطّة تبقى متّسقةً فلا تختفي خطّةٌ مسعَّرةٌ من العرض بصمت؛ وبابُ السوبر أدمن يُرَدّ لغيره ويرفض السالب |
-| `core/tests/test_docs_freshness.py` | ألا تتعفّن وثائق التنقّل بصمت |
-| `core/tests/test_posted_text_edit.py` | ملاحظة سندٍ مرحَّلٍ وموزَّع تُعدَّل ولا يتغيّر قيده ولا توزيعه (وسجلّ النشاط قبل/بعد والمستخدم)؛ والمبلغ والتاريخ مرفوضان ولو بجانب الملاحظة؛ ووصف قيد سند القبض (أوّله) وفاتورة البيع (ذيله) وسطر مقابل الإشعار يتبع النصّ؛ ودفعات التخليص والإرسالية والوكيل؛ وسند «الزيادة» يبقى أصله بعد تعديل ملاحظته؛ وشركةٌ أخرى 404 |
-| `core/tests/test_terminology.py` | `term`/`terms_payload`: general بلا تغيير، تجاوزات القالب، مفتاح/قالب غائب بلا رمي، الحمولة على `/api/permissions/me` |
-| `core/tests/test_terminology_guard.py` | حارس التسمية — مسحٌ شامل لشجرة الإنتاج، لا عودة نصٍّ حرفيّ خارج `ALLOWLIST` المُعلَّلة، وألا يتعفّن الاستدعاء ولا القائمة |
-| `core/tests/test_shell_manifest.py` | بيان الشريط (#83): `general` بلا بيان، شكل بيان `accounting_firm`/`client_book` (مجموعاته وإجراؤه الأول)، الشاشات غير المبنيّة مذكورة لا مخفيّة، لا مرجع مشترك بين نداءات `shell_manifest`، والحمولة على `/api/permissions/me/` |
-| `core/tests/test_single_tenant_cache.py` | كاشُ الشركة الواحدة: استبدالُ الوحيدةِ لا يُبقي القديمةَ مخدومة، والمحذوفةُ لا تُسلَّم، وشركتان تُوقفان الحلَّ التلقائيّ، والتحقّقُ يبقى استعلاماً واحداً في الطلب |
-| `core/tests/test_cache_resilience.py` | ألا يُسقط تعثّر الكاش الطلبَ |
-| `core/tests/test_global_throttle.py` | حدود المعدّل العامة |
-| `core/tests/test_throttle_guards.py` | الفخُّ الصامت: `DummyCache` يبقى افتراضَ الاختبارات، وكلُّ `throttle_scope` له معدّل (الاسمُ المطبعيّ = `ImproperlyConfigured` عند أوّل طلب)، وكلُّ ملفٍ يؤكّد ردَّ 429 يفرض `LocMemCache` — وإلّا فالعدّاد لا يتراكم والتأكيدُ لا يستطيع السقوط |
-| `core/tests/test_reports.py` | صحة التقارير وثبات عدّ الاستعلامات |
-| `core/tests/test_reports_stock_dimension.py` | تقرير البُعد المتبدّل: مجموع التنقيب = رقم الصفّ على كل صفّ في كل محور |
-| `core/tests/test_reports_stock_movements.py` | تقرير حركة المخزون: تسمية المستندات بالعربية (`GOODS_RETURN` و`PURCHASE_RETURN`) وفلتر `reference_type` وعزل الشركة |
-| `core/tests/test_reports_purchase_returns.py` | تقارير المرتجعات: نوع المرتجع وفاتورته الأصلية وفلتر `return_mode` في `purchase-returns` (وحارس بقاء `purchase-invoices` بلا تغيير)، وتقرير مرتجعات الإرسالية بكمياته وكلفته وعزله وفلترَي مورده وتاريخه وثبات استعلاماته وسطر إجماليه |
-| `core/tests/test_scan_lookup.py` | حلّال المسح: IMEI مباع يفتح بطاقته (عميل · تاريخ بيع · كفالة)، والشكل يُرتّب ولا يُصفّي، والصلاحيات والعزل |
-| `core/tests/test_dashboard_isolation.py` | عزل الداشبورد بين الشركات |
-| `core/tests/test_platform_admin.py` | حارس السوبر أدمن على **كل** مسار منصة + ثبات عدّ استعلامات اللوحة |
-| `core/tests/test_media_upload.py` | الرفع الموحّد وكتابة سجلّ البايتات معه |
-| `core/tests/test_backfill_tenant_assets.py` | نسبة الأصول القديمة لشركاتها، وألّا يُكتب حجمٌ لم يُقَس |
-| `core/tests/test_demand_forecast.py` | #32: `holt_forecast` بالورقة والقلم على حالة المالك، أسبوع الصفر لا يُسقَط، الأسبوع الجاري لا يدخل السلسلة، `recompute_demand_forecast` معاوَد الاستدعاء بلا أثر ومعزول بين الشركات وثابت عدّ الاستعلامات |
+في `core/tests/`:
+- **العزل والصلاحيات:** `test_single_tenant_cache*` · `test_permissions_*` · `test_viewer_role.py`.
+- **الخطط والأسعار:** `test_plan_*` · `test_my_plan_usage.py` · `test_pricing_*`.
+- **المنصة والدعم:** `test_platform_*` · `test_support_access.py`.
+- **التقارير:** `test_reports*` · `test_demand_forecast.py`.
+- **الوسائط:** `test_media_upload.py` · `test_backfill_*`.
+- **المستندات والنشاط:** `test_active_guard.py` · `test_posted_text_edit.py`.
+- **المعجم والبيان والمسح:** `test_terminology*.py` · `test_shell_*` · `test_scan_lookup.py`.
+- **الكاش والحدود والداشبورد:** `test_cache_resilience.py` · `test_global_throttle.py` · `test_throttle*` · `test_dashboard_*`.
+- **الحُرّاس:** `test_docs_*` · `test_domain_*` · `test_date_ranges.py`.
