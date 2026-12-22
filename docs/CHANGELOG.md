@@ -11,7 +11,7 @@
 
 | التاريخ | Commit | التغيير |
 |---|---|---|
-| 2026-12-22 | `—` | **DOCS-6 (المحاسبة)**: تنحيف `docs/modules/accounting.md` من 92KB إلى 29KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/accounting.md`، ليقرأ الوكيل القاعدة لا قصتها. |
+| 2026-12-22 | `46ceabbd` | **DOCS-6 (المحاسبة)**: تنحيف `docs/modules/accounting.md` من 92KB إلى 29KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/accounting.md`، ليقرأ الوكيل القاعدة لا قصتها. |
 | 2026-12-22 | `e898b3ca` | **DOCS-6 (خدمة ما بعد البيع)**: تنحيف `docs/modules/after_sales.md` من 105KB إلى 29KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/after_sales.md`، ليقرأ الوكيل القاعدة لا قصتها. |
 | 2026-12-22 | `19d3e479` | **DOCS-3**: تنحيف `docs/modules/platform_ops.md` من 271KB إلى 58KB بقواعد مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/platform_ops.md`، ليقرأ الوكيل القاعدة لا قصتها. |
 | 2026-12-22 | `463da357` | **DOCS-2**: تنحيف `docs/modules/accounting_office.md` إلى 52KB: 95 قاعدةً مرقّمة بمراجعها، والنصّ الأصلي كاملاً في `docs/history/modules/accounting_office.md`، ليقرأ الوكيل القاعدة لا قصتها. |
