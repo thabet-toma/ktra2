@@ -11,16 +11,14 @@
   وDOCS-4 (1b656dcc)، وDOCS-5 (71e50b13)، وDOCS-6 كاملةً: المتجر (8daecdda)، و`after_sales` (e898b3ca)،
   و`accounting` (46ceabbd)، و`sales` (56a82c0c)، مع commits أرقامها.
 - **الجاري** (المخرجات في الـscratchpad، ونسخ ما قبل التصليح `pre_fix*_<m>.md`):
-  - **توقّف العمل عند حدّ الاستخدام (2026-12-22).** المراجعات الستّ أدناه أُطلقت ثم أُوقفت قبل أن تكتمل، فتُطلق من
-    جديد (Opus high، وكيلٌ لكلٍّ) بطلباتها المحفوظة كما هي: `review-prompt-<الاسم>.txt`، والتقرير في `review-<الاسم>.md`.
-  - DOCS-7 `accountant_portal`: تصليح 1 تمّ، وتلزمه إعادة مراجعة (`docs7-accountant_portal-2`).
-  - DOCS-7 `core` و`docshare` و`hr` و`employee_ops`: تلزمها المراجعة الأولى (`docs7-<m>`).
-  - DOCS-8 نصف `ARCHITECTURE.md`: تلزمه المراجعة (`docs8-arch`). ونصف `docs/CHANGELOG.md` موجزه جاهز
-    (`brief-docs8-changelog.txt`) ويُطلق بعد دخول أسطر كل التذاكر.
-  - DOCS-7 `tenants`: تصليح 1 أُطلق بـDeepSeek max (`fix-docs7-tenants.txt`)، ونتيجته في
-    `run-fix1-docs7-tenants/result.json`. يُقرأ فرقه مقابل `pre_fix1_tenants.md`، ثم إعادة مراجعة.
-- **التالي:** المراجعات ثم التصليح والإيداع لكل وثيقة، ثم صفوف `docs/CHANGELOG.md` الأقدم من 2026-12، ثم
-  `sync_docs` والبوّابة الكاملة وpush وCI حين تهدأ الشجرة.
+  - **المراجعة بالمجموعات** (مراجع Opus high واحد في كل وقت، يُطلق التالي بعد أن ينتهي سابقه). الموجزات
+    `grp1.txt` ثم `grp2.txt` ثم `grp3.txt` (مولّدها `mkgrp.py`)، والتقارير `rev2-<m>.md` و`rev2-arch.md`:
+    1. `tenants` و`accountant_portal` (كلاهما بعد تصليح 1) و`ARCHITECTURE.md`: **أُطلقت**.
+    2. `hr` و`employee_ops`: المراجعة الأولى.
+    3. `core` و`docshare`: المراجعة الأولى.
+  - DOCS-8 نصف `docs/CHANGELOG.md`: موجزه `brief-docs8-changelog.txt` يُطلق بعد دخول أسطر كل التذاكر.
+- **التالي:** بعد كل مجموعة: التصليح ثم الإيداع لكل وثيقة. ثم صفوف `docs/CHANGELOG.md` الأقدم من 2026-12، ثم
+  `sync_docs` والبوّابة الكاملة وpush وCI حين تهدأ الشجرة، ثم ACC-EXPIRY.
 - **`sync_docs`** يُشغَّل مرةً بعد انتهاء كل المنفّذين المتوازيين، لا أثناءهم.
 - **أدوات الفحص في الـscratchpad:** `lost.py` و`refcheck2.py <m>`، والأصول `old_<m>.md`.
 - **عطلٌ معروف في البوّابة المحلية:** `accounting_office/tests/test_documents_api.py` (`PaperAmountsPayloadTest`)
