@@ -82,6 +82,67 @@
 | SPLIT-6 | عالية | `accounting/services.py` ← حزمة: الترقيم، والنواة (`post_journal`)، والشيكات، وكشف البنك، والصندوق، وسندات الصرف والقبض، والباقي |
 | SPLIT-7 | عالية | `logistics/services.py` ← حزمة. بلا عناوين داخلية، فتسبقها خريطة دوالّ من القارئ تُكتب هنا قبل الموجز |
 
+#### خريطة SPLIT-6 (الأسطر من الملف قبل التقسيم، والاعتماد محسوبٌ بـ`ast` وبلا دوائر)
+
+| الوحدة | الأسطر |
+|---|---|
+| `numbering.py` | 21–83 و1504–1512 |
+| `currency.py` | 84–263 |
+| `named_accounts.py` | 264–433 |
+| `fiscal_periods.py` | 434–630 |
+| `journal.py` | 631–1101 (فيها `post_journal` و`create_audit_log`) |
+| `vat_periods.py` | 1102–1335 |
+| `unposting.py` | 1336–1503 |
+| `year_end.py` | 1513–1644 |
+| `cheque_states.py` | 1645–1859 |
+| `cash_accounts.py` | 1860–2010 |
+| `cheque_posting.py` | 2011–2389 |
+| `cheques.py` | 2390–2744 |
+| `document_cheques.py` | 2745–2868 |
+| `cheque_reports.py` | 2869–3064 |
+| `bank_accounts.py` | 3065–3214 |
+| `cash_boxes.py` | 3215–3712 |
+| `expense_vouchers.py` | 3713–3906 |
+| `revenue_vouchers.py` | 3907–4144 |
+| `voucher_batches.py` | 4145–4265 |
+| `bank_reconciliation.py` | 4266–4408 |
+| `partner_statement.py` | 4409–5056 |
+| `partner_balances.py` | 5057–5199 |
+
+- `journal` ← `fiscal_periods`، `vat_periods`، `currency`، `numbering`. و`unposting` ← `vat_periods`، `fiscal_periods`، `journal`، `numbering`. و`year_end` ← `journal`.
+- `cheque_posting` ← `cash_accounts`، `currency`، `journal`. و`cheque_states` ← `cheque_posting`. و`cheques` ← `cheque_states`، `cheque_posting`، `journal`.
+- `cash_boxes` ← `journal`، `currency`. و`revenue_vouchers` ← `currency`، `journal`، `named_accounts`، `numbering`، `cash_accounts`، `cash_boxes`، `unposting`. و`expense_vouchers` ← هذه كلها ومعها `revenue_vouchers`. و`voucher_batches` ← `expense_vouchers`، `revenue_vouchers`.
+- `bank_reconciliation` ← `bank_accounts`، `journal`، `expense_vouchers`، `revenue_vouchers`. و`partner_statement` ← `currency`.
+- الباقي لا يستورد شقيقة.
+
+#### خريطة SPLIT-7 (الأسطر من الملف قبل التقسيم، والاعتماد محسوبٌ بـ`ast` وبلا دوائر)
+
+| الوحدة | الأسطر |
+|---|---|
+| `common.py` | 18–41 (الثوابت المشتركة و`_fmt_qty`) |
+| `documents.py` | 42–765 و834–928 |
+| `rfq_sharing.py` | 766–833 |
+| `import_charges.py` | 929–1232 |
+| `purchase_payments_summary.py` | 1233–2083 و2380–2402 (`purchase_invoice_pending_payment_total`) |
+| `purchase_settings.py` | 2084–2141 |
+| `supplier_payments.py` | 2142–2379 و2403–2624 |
+| `warehouses.py` | 2625–2706 |
+| `goods_clearing.py` | 2707–2963 |
+| `receipt_status.py` | 2964–3122 |
+| `goods_receipts.py` | 3123–4036 |
+| `returnable_quantities.py` | 4037–4207 |
+| `return_guards.py` | 4208–4747 |
+| `purchase_returns.py` | 4748–5393 |
+| `purchase_return_posting.py` | 5394–6376 |
+| `price_board.py` | 6377–6471 |
+
+- `documents` ← `common`، `purchase_settings`. و`import_charges` ← `common`. و`purchase_payments_summary` ← `common`، `import_charges`. و`supplier_payments` ← `common`، `purchase_payments_summary`، `import_charges`.
+- `warehouses` ← `purchase_settings`. و`goods_clearing` ← `common`، `purchase_settings`، `import_charges`. و`receipt_status` ← `common`. و`goods_receipts` ← `common`، `receipt_status`، `goods_clearing`، `warehouses`، `purchase_settings`.
+- `return_guards` ← `common`، `goods_clearing`، `warehouses`. و`returnable_quantities` ← `common`، `return_guards`.
+- `purchase_return_posting` ← `common`، `warehouses`، `return_guards`، `purchase_settings`، `goods_clearing`، `import_charges`، `purchase_payments_summary`، `returnable_quantities`، `receipt_status`.
+- `purchase_returns` ← `common`، `return_guards`، `goods_clearing`، `warehouses`، `returnable_quantities`، `purchase_return_posting` (`_free_return_missing_warehouse_msg` و`_parse_exchange_rate`).
+- `rfq_sharing` و`price_board` لا تستوردان شقيقة.
+
 ### الدفعة 5: الروابط الثقيلة والواجهة
 
 لا تذاكر بعد، وتُفصَّل بعد القياس بقرارٍ من المالك:
