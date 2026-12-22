@@ -2,9 +2,11 @@
 
 الوحدات: foundation (الأساس المشترك)، office_settings (المحلّل والإعدادات والحارس)، alerts (التنبيهات
 الداخلية)، reminder_texts (نصوص التذكيرات وقوالبها)، reminders (حساب التذكيرات ورسائلها)،
-reminder_log (سجلّ التذكير وأفعاله)، reminder_alerts (تنبيهات التذكير)، و_remainder (وحدة مؤقتة
-تفرغها SPLIT-5). الاعتماد باتجاهٍ واحد: foundation ثم office_settings ثم ما يعتمد عليه، ولا وحدة
-تستورد من `_remainder` إلا هذه الحزمة.
+reminder_log (سجلّ التذكير وأفعاله)، reminder_alerts (تنبيهات التذكير)، clients (دورة حياة الزبون
+وبطاقته وجهاته)، service_catalog (كتالوج الخدمات والباقات)، client_services (خدمات الزبون ودوريتها)،
+office_calendar (لائحة المواعيد والتقويم)، obligations (الالتزامات والشغلات والتحديث)، today (شاشة
+اليوم والتنبيهات الداخلية)، rule_overrides (تعديل اللائحة والتمديدات وإعادة الحساب)، custom_rules
+(الالتزامات المخصّصة والأحداث)، وdocuments (قائمة الأوراق). الاعتماد باتجاهٍ واحد بلا دوائر.
 """
 
 from .foundation import (
@@ -183,7 +185,7 @@ from .reminder_alerts import (
     _live_fee_draft_refs,
 )
 
-from ._remainder import (
+from .clients import (
     tax_card_payload,
     _assert_member_of_tenant,
     create_office_client,
@@ -207,6 +209,9 @@ from ._remainder import (
     set_reminder_recipient,
     resolve_reminder_recipient,
     reminder_recipients_payload,
+)
+
+from .service_catalog import (
     ensure_default_services,
     office_service_row,
     services_catalog_payload,
@@ -227,10 +232,12 @@ from ._remainder import (
     create_service_package,
     update_service_package,
     delete_service_package,
+)
+
+from .client_services import (
     PAYROLL_FREQUENCY_ERROR,
     PAYROLL_FREQUENCIES,
     _assert_payroll_frequency,
-    frequency_on,
     frequency_label,
     frequency_choices,
     _frequency_row_payload,
@@ -244,11 +251,15 @@ from ._remainder import (
     apply_package,
     _vat_classification,
     _vat_label,
-    _threshold_for,
     _suggest_palestinian_vat,
     _suggest_israeli_vat,
     suggest_frequency,
     suggestion_payload,
+)
+
+from .office_calendar import (
+    frequency_on,
+    _threshold_for,
     DEADLINE_LOOKBACK_MONTHS,
     CALENDAR_MAX_SPAN_DAYS,
     INTERNAL_LEAD_SETTING_BY_CADENCE,
@@ -285,6 +296,11 @@ from ._remainder import (
     calendar_row,
     calendar_payload,
     deadline_rules_payload,
+    _override_row,
+    _based_on_matches,
+)
+
+from .obligations import (
     NEAR_WINDOW_DAYS,
     TODAY_FILTERS,
     TODAY_FILTER_HINT,
@@ -295,8 +311,6 @@ from ._remainder import (
     _obligation_defaults,
     _refresh_client,
     _save_due_for_clients,
-    refresh_office,
-    ensure_office_refreshed,
     _clean_obligation_amount,
     _assert_not_submitted,
     _assert_transition,
@@ -320,8 +334,14 @@ from ._remainder import (
     task_row,
     _visible_pending_obligations,
     _in_near_window,
-    today_payload,
     _effective_assignee_id,
+    client_obligations_payload,
+)
+
+from .today import (
+    refresh_office,
+    ensure_office_refreshed,
+    today_payload,
     RESOLVED_ALERT_KINDS,
     _live_override_alerts_q,
     visible_alerts,
@@ -329,15 +349,15 @@ from ._remainder import (
     alerts_payload,
     mark_alert_seen,
     mark_all_alerts_seen,
-    client_obligations_payload,
+)
+
+from .rule_overrides import (
     RECOMPUTED_OBLIGATION_FIELDS,
     PLATFORM_MISSING_LINE_WARNING,
     MAX_OVERRIDE_EXTENSION_DAYS,
     MAX_OVERRIDE_EVENT_DAYS,
-    _override_row,
     _latest_platform_rule,
     _override_based_on,
-    _based_on_matches,
     _clean_override_number,
     _dates_snapshot,
     _stream_obligation_result,
@@ -355,6 +375,10 @@ from ._remainder import (
     _log_obligation_change,
     extend_obligation,
     clear_obligation_extension,
+    _event_obligation_result,
+)
+
+from .custom_rules import (
     _custom_rule_row,
     custom_rules_payload,
     _clean_custom_rule_payload,
@@ -363,11 +387,13 @@ from ._remainder import (
     update_custom_rule,
     enabled_event_kinds,
     _active_client_services,
-    _event_obligation_result,
     _event_obligation,
     record_client_event,
     client_event_row,
     client_events_payload,
+)
+
+from .documents import (
     DOCUMENT_STATUS_KEYS,
     DOCUMENT_CHANNEL_KEYS,
     DOCUMENT_CADENCE_KEYS,

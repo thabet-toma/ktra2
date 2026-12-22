@@ -199,7 +199,7 @@ class DefaultServicesTest(OfficeTestCase):
         taken.hex = "aaaaaaaa11112222"
         free = mock.Mock()
         free.hex = "bbbbbbbb33334444"
-        with mock.patch.object(services._remainder, "uuid4", side_effect=[taken, free]):
+        with mock.patch.object(services.service_catalog, "uuid4", side_effect=[taken, free]):
             row = services.create_office_service(self.tenant, name="خدمة جديدة")
         self.assertEqual(row.code, "custom-bbbbbbbb")
 

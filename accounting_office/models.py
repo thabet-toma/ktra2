@@ -54,7 +54,7 @@ def is_tenant_member(tenant_id, user_id) -> bool:
     """هل هذا المستخدم عضوٌ في هذه الشركة؟ — **قاعدةٌ واحدة** يقرؤها الاثنان.
 
     يستهلكها حارسُ النموذج (`OfficeClient._assert_responsible_is_member`) وحارسُ
-    الخدمة (`accounting_office/services/_remainder.py` — `_assert_member_of_tenant`)، فيبقى
+    الخدمة (`accounting_office/services/clients.py` — `_assert_member_of_tenant`)، فيبقى
     معنى «عضو» واحداً. نسخةٌ ثانية من الشرط تفترق عن الأولى عند أوّل تعديل: حارسٌ
     يقبل مسؤولاً ويرفضه الآخر.
     """
@@ -1029,7 +1029,7 @@ class ClientAppointment(models.Model):
 class OfficeSettingValue(models.Model):
     """قيمة إعدادٍ على مستوى المكتب — `(tenant, key) → value`.
 
-    **لا يُقرأ هذا الجدول خارج `accounting_office/services/`**: المحلّل وحده
+    **لا يُقرأ هذا الجدول خارج `accounting_office/services/office_settings.py`**: المحلّل وحده
     يعرف ترتيب المستويات. يحرسه
     `accounting_office/tests/test_settings_guard.py`.
     """
