@@ -2,7 +2,7 @@
 
 ## الغرض
 يملك `inventory` المنتج (`Product`) وتصنيفاته ووحداته والمستودعات وسجلّ الحركة (`StockMovement`) **المصدر الوحيد** لـ`quantity_on_hand` و`avg_cost`، والطبقات (`StockLayer`) والوحدات المُرقَّمة (`ProductSerial`) والتحويل والجرد (`Stocktake`).
-كل حركة عبر `record_stock_movement()` ذرّياً مع لقطات قبل/بعد؛ ومرتجع الفاتورة `invoice` مالي بلا حركة مخزون (المخزني عبر GRR)، والقديم `legacy_combined` يُخرج `RETURN_OUT` في `logistics/services.py` (`post_purchase_return`).
+كل حركة عبر `record_stock_movement()` ذرّياً مع لقطات قبل/بعد؛ ومرتجع الفاتورة `invoice` مالي بلا حركة مخزون (المخزني عبر GRR)، والقديم `legacy_combined` يُخرج `RETURN_OUT` في `logistics/services/purchase_return_posting.py` (`post_purchase_return`).
 
 ## أهم الملفات
 - `inventory/models.py` — 21 modelاً.
@@ -100,7 +100,7 @@
 
 ## الاعتماديات
 **يعتمد على:** استيرادات كسولة داخل الدوال — على مستوى الوحدة `tenants` و`partners` فقط: `sales/models.py` (`SalesSettings`) للمخزون السالب ونمط التسلسل ونموذج التكلفة؛ `sales/services/` لـ`reserved_quantity_map` و`last_sale_price`؛ `logistics/models.py` لـ`PurchaseInvoice`/`PurchaseSettings`؛ `accounting/services/journal.py` (`post_journal`) للجرد وفرق التسوية؛ و`accounting/models.py` (`Account`) عبر FKs نصية.
-**يعتمد عليه:** `sales` (`sales/services/flow.py` (`deliver_invoice_lines`))؛ `logistics` (`logistics/services.py` (`receive_purchase_invoice`، `void_goods_receipt`))؛ `accounting`؛ `core` (`core/dashboard_api.py`، `core/reports/`، `core/pricing.py`)؛ `after_sales` (`after_sales/services.py` (`warranty_coverage`))؛ `bridge`.
+**يعتمد عليه:** `sales` (`sales/services/flow.py` (`deliver_invoice_lines`))؛ `logistics` (`logistics/services/goods_receipts.py` (`receive_purchase_invoice`، `void_goods_receipt`))؛ `accounting`؛ `core` (`core/dashboard_api.py`، `core/reports/`، `core/pricing.py`)؛ `after_sales` (`after_sales/services.py` (`warranty_coverage`))؛ `bridge`.
 
 ## قواعد لا يجوز كسرها
 1. **فرض الكفالة:** `inventory/serials.py` (`effective_serial_mode`) قارئه الوحيد عبر `core/hooks.py` (`serial_requirements`)، ولا يستورد `inventory` `after_sales` أبداً (`after_sales/hooks.py` يسجّل المزوّد في `ready()`)؛ منتجٌ عليه سياسة `serial` والوحدة مفعّلة يُفرض عليه `required` بيعاً و`optional` على الأقل شراءً (لا `required` إلا بنمط الشركة) بنداء واحد لكل مستند. (التفصيل: docs/history/modules/inventory.md §1)
@@ -127,7 +127,7 @@
 22. **إلغاء الترحيل يرأب أيضاً:** `inventory/services.py` (`_recompute_product_stock`) يرأب بـ`backfill_opening_layer`: اليتيم بـ`avg_cost` الملتقطة، ثم وحدات صرف أُلغي بلا صفوف استهلاك بكلفة حركتها (`_restore_outbound_layers`) لا بالمتوسط الجاري، ويقيس الفجوة بعد `restore_partial`؛ و`void_delivery_note` يردّ إلى الطبقات قبل الحذف؛ وعند هدف صفر بلا طبقة حقيقية تُبقى الكلفة السابقة. (التفصيل: docs/history/modules/inventory.md §22)
 23. **حذف وارد سبق FIFO يقصّ الافتتاحية:** `inventory/fifo.py` (`trim_opening_layers`) يقصّ الافتتاحي بحدّ كمية الوارد (و`RETURN_IN` مستثنى) ويُنقص `original_qty`؛ وقيمته تنقص بكلفة الوارد المحذوف لا بمتوسطها إلا إن كانت الطبقة مستهلَكة أو لم يبق منها شيء أو كانت الكلفة صفراً/الناتج سالباً؛ والفائض بعد القص يُحذَّر منه (`FIFO LAYERS EXCEED STOCK`) ولا يُقصّ. (التفصيل: docs/history/modules/inventory.md §23)
 24. **فحص الثابت:** `inventory/management/commands/check_fifo_layers.py` (`Command`) عبر `layer_balance_gaps` يطبع الفائض (لا يُصلَح آلياً) وغير المغطّى؛ معاينة افتراضياً، و`--apply` مع `--tenant` يرأب غير المغطّى بـ`backfill_opening_layer` بلا قيد ولا تغيير في الرصيد أو `avg_cost`؛ وهو غير `rebuild_fifo_layers` الذي يعيد التقييم من دفتر الحركات. (التفصيل: docs/history/modules/inventory.md §24)
-25. **حارس الطبقة المستهلكة من خارج المستند واحد:** `inventory/services.py` (`_assert_layers_not_consumed_elsewhere`) يمرّ به `reverse_stock_movements` و`logistics/services.py` (`void_goods_receipt`). (التفصيل: docs/history/modules/inventory.md §25)
+25. **حارس الطبقة المستهلكة من خارج المستند واحد:** `inventory/services.py` (`_assert_layers_not_consumed_elsewhere`) يمرّ به `reverse_stock_movements` و`logistics/services/goods_receipts.py` (`void_goods_receipt`). (التفصيل: docs/history/modules/inventory.md §25)
 26. **إلغاء وارد سدّ طبقات مؤقتة:** `inventory/services.py` (`_reverse_provisional_reconciliations`) ← `inventory/fifo.py` (`unreconcile`) قبل حذف الحركة: ينقص `reconciled_qty` على الطبقة التي سدّها من `StockLayerReconciliation` ويُحذف قيد `STOCK_PROVISIONAL_RECONCILE` بمرجع الحركة؛ وسدّ ما قبل السجل تُشتق كميته من طبقة الوارد. (التفصيل: docs/history/modules/inventory.md §26)
 27. **الطبقة على مستوى الشركة والمنتج لا المستودع:** `inventory/models.py` (`StockLayer`) — `quantity_on_hand` رقم واحد للشركة، والمستودع للأثر لا للتقسيم. (التفصيل: docs/history/modules/inventory.md §27)
 28. **المخزون السالب يُصحَّح بتاريخ وصول البضاعة دائماً:** البيع على السالب بآخر كلفة في طبقة مؤقتة، وعند الوصول يُطلع قيد فرق بتاريخ الورود بلا فحص لفترة البيعة أو فتح مقفولة، ولا يسقط إلا إذا كان الفرق الإجمالي وحصة الفروقات صفراً معاً؛ ويُقسَّم لكل طبقة عبر `inventory/fifo.py` (`reconcile_provisional`) حسب `cogs_method`: الثابتة إلى `cost_variance_account_id` وسواها إلى ت.ب.م والمخزون بالمجموع، وغيابه لفرق ثابت `ValidationError` يلغي الورود؛ و`WAREHOUSE_TRANSFER` مستثنى. (التفصيل: docs/history/modules/inventory.md §28)

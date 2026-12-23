@@ -27,7 +27,7 @@ def _resolve_vat_account_ids(tenant_id: int) -> tuple[set[int], set[int]]:
     المدخلات: `SalesSettings.vat_input_account` ∪ `TaxRate` باتجاه
     `purchase`/`both` **∪ سلسلة السقوط الحرفية** (الكود `1105`، ثم `Asset`
     باسمٍ يحوي «ضريبة») **لأن مسارات الترحيل الفعلية لا تقرأ الاشتقاق
-    أعلاه أصلاً**: `logistics/services.py` (`_resolve_vat_input_account`)
+    أعلاه أصلاً**: `logistics/services/warehouses.py` (`_resolve_vat_input_account`)
     و`accounting/views.py` (مسار استلام فاتورة شراء قديم) يجدان الحساب بالكود
     ثم بالاسم مباشرةً بلا مرورٍ بـ`SalesSettings` أو `TaxRate`؛
     `logistics/views/invoices.py` يقرأ `SalesSettings` أولاً لكنه **يسقط** إلى

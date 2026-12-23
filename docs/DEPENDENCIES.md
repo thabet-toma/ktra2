@@ -139,7 +139,7 @@
 | 3 | `logistics/views.py:2633-2660` | نفس النمط العكسي اليدوي — موضع ثانٍ | نفس ما سبق؛ نسخ-لصق يوحي بمواضع مستقبلية |
 | 4 | `logistics/accruals.py:155-174` | **موضع كتابة ثالث غير موثّق سابقاً**: ترحيل شحنة محلية بإنشاء قيد يدوي `is_posted=True` | يفحص الفترة ويسجّل audit يدوياً، لكنه يفوّت idempotency الـ`(reference_type, reference_id)` في `post_journal` — والمفارقة أن نفس الملف يستخدم `post_journal` في `:102` و`:226` |
 | 5 | `logistics/management/commands/purge_deals.py:81-82` | حذف `JournalLine`/`JournalHeader` جماعي مباشر | مسار الحذف الوحيد للقيود خارج accounting — أمر إدارة، لكنه يعمل على بيانات إنتاج |
-| 6 | `partners/signals.py` كـservice بحكم الواقع | `ensure_partner_linked_account` مستورد من `logistics/services.py`، `logistics/views/`، `logistics/accruals.py`، `sales/services/` | منطق أعمال يسكن في وحدة signals — 4 apps تعتمد على «أثر جانبي» كواجهة؛ مرشّح أول للانتقال لـ`accounting.api` (مرحلة 2-ج) |
+| 6 | `partners/signals.py` كـservice بحكم الواقع | `ensure_partner_linked_account` مستورد من `logistics/services/purchase_settings.py`، `logistics/views/`، `logistics/accruals.py`، `sales/services/` | منطق أعمال يسكن في وحدة signals — 4 apps تعتمد على «أثر جانبي» كواجهة؛ مرشّح أول للانتقال لـ`accounting.api` (مرحلة 2-ج) |
 | 7 | `inventory/services.py` | `record_stock_movement` (الدالة الحرجة) يستورد `sales.SalesSettings` كسولاً لقرار المخزون السالب | **اتجاه معكوس**: inventory (طبقة سفلى) يعتمد على sales؛ القرار يخص المخزون ومكانه الطبيعي inventory |
 | 8 | ~~`logistics/serializers/`~~ ✅ | ~~`from sales.serializers import CHEQUE_DUE_DATE_REQUIRED`~~ | **فُكّ 2026-09-17:** الثابت انتقل إلى `core/payments.py` (`CHEQUE_DUE_DATE_REQUIRED`) — يستورده جانبا البيع والشراء، ويبقى متاحاً من `sales.serializers` |
 | 9 | ~~`logistics/serializers/`~~ ✅ | ~~`from partners.serializers import PartnerSerializer`~~ | **فُكّ 2026-09-17:** كان استيراداً ميتاً في كل وحدات الحزمة العشر (لا استعمال ولا مستهلك عبر إعادة التصدير) — حُذف |
@@ -172,7 +172,7 @@
 | `partners/signals.py:104, 187` | `Account.objects.get_or_create/create` لحساب الشريك وحساب الرصيد الافتتاحي (أكواد hardcoded) |
 | `tenants/services.py:107, 151, 241` | زرع شجرة الحسابات عند إنشاء شركة (bootstrap مشروع، لكنه يثبّت الأكواد خارج accounting) |
 | `tenants/management/commands/heal_company_seed.py` | ترميم شجرة ناقصة |
-| `logistics/services.py` | `Account.objects.get_or_create` (حساب وسيط) |
+| `logistics/services/goods_clearing.py` | `Account.objects.get_or_create` (حساب وسيط) |
 | `sales/services.py:406, 1953` | `Account.objects.get_or_create` |
 | `hr/payroll.py:75, 129` | `Account.objects.create` لحسابات الرواتب/السلف |
 

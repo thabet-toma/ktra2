@@ -1963,7 +1963,7 @@ def test_35_n3_unpost_refuses_return_line_not_in_original_atomically(env):
 @pytest.mark.parametrize("negative_key", ["net_rev", "tax_rev", "clr_rev"])
 def test_36_spec_n1_negative_reversal_refuses_post_without_journal(env, monkeypatch, negative_key):
     from django.core.exceptions import ValidationError
-    import logistics.services as lsvc
+    from logistics.services import purchase_return_posting
 
     tenant, supplier, product, _ap, _inv, _cash = env
     orig = _post_std_local_invoice(tenant, supplier, product, number="PINV-M3B-NEG")
@@ -1984,14 +1984,14 @@ def test_36_spec_n1_negative_reversal_refuses_post_without_journal(env, monkeypa
         orig_item.returned_clearing_base,
     )
 
-    real = lsvc._compute_cumulative_item_reversal
+    real = purchase_return_posting._compute_cumulative_item_reversal
 
     def negative_reversal(*args, **kwargs):
         rev = dict(real(*args, **kwargs))
         rev[negative_key] = Decimal("-0.01")
         return rev
 
-    monkeypatch.setattr(lsvc, "_compute_cumulative_item_reversal", negative_reversal)
+    monkeypatch.setattr(purchase_return_posting, "_compute_cumulative_item_reversal", negative_reversal)
 
     with pytest.raises(ValidationError, match="عكسٌ سالب"):
         post_purchase_return(ret, user=tenant._owner)

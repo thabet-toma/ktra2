@@ -582,7 +582,7 @@ def returnable_lines_for_invoice(
 ) -> list[dict]:
     """بنود فاتورة البيع الأصلية مع (المفوتر · المرتجع سابقاً · المتبقّي القابل
     للإرجاع) لكل منتج — تغذّي منتقي بنود المرجع، ومصدرُ الحقيقة نفسه الذي يقيس به
-    الحارس. نظير `logistics/services.py` (`returnable_lines_for_invoice`) مع فرقٍ في
+    الحارس. نظير `logistics/services/returnable_quantities.py` (`returnable_lines_for_invoice`) مع فرقٍ في
     التجميع: المشتريات صفٌّ لكل بندٍ أصلي منذ PRET-M3b، والمبيعات هنا بالمنتج.
 
     التجميع **بالمنتج** لا بالسطر: منتجٌ تكرّر في سطرين من الفاتورة يُرجَع مجموعه،
@@ -647,7 +647,7 @@ def guard_sales_return_quantities(
     الجذر: `_enforce_return_party` كان يحرس **الطرف** ولا يحرس **الكمية** — فمرجعُ
     فاتورةٍ بها 10 يقبل 100: تُدائن ذمم العميل بما لم يُبَع وتدخل المخزنَ كميةٌ لم
     تخرج منه قطّ. الحارس على جانب الشراء موجود منذ البداية
-    (`logistics/services.py` — `create_purchase_return`)، وهذا نظيره.
+    (`logistics/services/purchase_returns.py` — `create_purchase_return`)، وهذا نظيره.
 
     الحارس خادميّ لأن كل مسارٍ يكتب عبر الـAPI محكومٌ به — لا شاشةَ «مرجع البيع»
     وحدها. والقياس بالمنتج لا بالسطر، من `returnable_lines_for_invoice` نفسها.

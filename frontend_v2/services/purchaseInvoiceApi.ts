@@ -195,7 +195,7 @@ export type PurchaseContextAttachment = {
 
 /**
  * PRET-M6b: سطر `returnable-lines/` — الخادم
- * (`logistics/services.py` (`returnable_lines_for_invoice`)) يعيد Q/R/C/U/returnable دائماً.
+ * (`logistics/services/returnable_quantities.py` (`returnable_lines_for_invoice`)) يعيد Q/R/C/U/returnable دائماً.
  */
 export interface PurchaseReturnableLineDto {
   return_of_item: number;

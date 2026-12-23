@@ -5,7 +5,7 @@
  * الـstub ذو حالة في الذاكرة لكل اختبار: الفاتورة الأصلية (100 × 4، ضريبة 16%،
  * إجمالي 464، مرحّلة ومدفوعة 464)، والمرتجع المنشأ، والإعدادات، والـGRR التلقائي.
  * أشكال الردود كما تستعملها specs القائمة (مرآة الخادم في
- * `logistics/serializers/invoices.py` و`logistics/services.py`)؛ وأي طلب كتابة
+ * `logistics/serializers/invoices.py` و`logistics/services/`)؛ وأي طلب كتابة
  * غير متوقّع ⇒ 405 وأي GET API غير متوقّع ⇒ 404.
  */
 import { expect, test, type Page } from '@playwright/test';

@@ -1,7 +1,7 @@
 /**
  * PRET-M6f2 — ملخّص مرتجعات فاتورة الشراء الأصلية (نقيّ بلا React يُختبر بـNode).
  *
- * الأرقام تصل من الخادم (`logistics/services.py` (`purchase_invoice_payment_summary`)):
+ * الأرقام تصل من الخادم (`logistics/services/purchase_payments_summary.py` (`purchase_invoice_payment_summary`)):
  * `returns_total` مجموع المرتجعات المرحّلة، و`returns_allocated` ما خُصّص منها على
  * هذه الفاتورة (داخلٌ في `amount_paid`)، و`due_from_supplier` رصيد المرتجعات المفتوح،
  * و`refunded_total` ما استُرد من المورد. `cents` يحكم `paid` والمقارنات

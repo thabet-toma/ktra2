@@ -19,7 +19,7 @@
 `{it.product}`، بأي منسّق تحويل (`!r`/`!s`/`!a`) أو تهيئة (`:...`) بعدها. هذا
 كان يُبلِّغ فوراً عن إحدى عشرة رسالة خطأ ورسالة سجلٍّ مخزَّنة واحدة —
 أُصلحت جميعها في #43 (`accounting/opening_balance.py` ×٣،
-`logistics/services.py` ×٢، `sales/services/flow.py` ×٥،
+`logistics/services/goods_receipts.py` ×٢، `sales/services/flow.py` ×٥،
 `sales/services/orders.py` ×١، و`after_sales/views.py` (`_log_part`) ×١).
 
 **الحدّ الفاصل بين الإقحام الممنوع والمشروع: أن يبدأ المسار بـ`self.`
@@ -129,7 +129,7 @@ class StrProductDisplayGuardTest(SimpleTestCase):
     # ── #42 جزء ٣: إثبات الشكلين اللذين وسّعهما الحارس فعلياً ─────────────
 
     def test_aliased_variable_str_prod_is_detected(self):
-        """الشكل الحرفي في `logistics/services.py` قبل إصلاح #42 (`str(prod)`)."""
+        """الشكل الحرفي في `logistics/services/purchase_returns.py` قبل إصلاح #42 (`str(prod)`)."""
         offenders = _line_offenders(
             "some/display_module.py",
             "name=getattr(prod, 'name_ar', None) or str(prod),",

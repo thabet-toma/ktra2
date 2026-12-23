@@ -2,7 +2,7 @@
  * PRET-M6f — منطق لوحة تسوية مرتجع الفاتورة (نقيّ بلا React يُختبر بـNode).
  *
  * حالة التسوية والمبالغ نصوص عشرية من الخادم
- * (`logistics/domain/return_allocations.py` و`logistics/services.py`
+ * (`logistics/domain/return_allocations.py` و`logistics/services/purchase_payments_summary.py`
  * (`purchase_return_settlement`))، والمقارنة هنا بالأغورات فلا يتسرّب كسر float.
  */
 

@@ -988,6 +988,7 @@ class ImportInvoiceSettlementTest(APITestCase):
             expense_account=misc, capitalize_to_inventory=False)
         # الترحيل القديم: بلا القاعدة.
         with mock.patch("logistics.services.import_invoice_capitalizes_all", return_value=False), \
+                mock.patch("logistics.services.import_charges.import_invoice_capitalizes_all", return_value=False), \
                 mock.patch("logistics.services.capitalize_import_fees"):
             inv = self._post(PurchaseInvoice.objects.get(pk=inv.pk))
         self.assertTrue(inv.journal.lines.filter(account__code="1105", debit__gt=0).exists())
@@ -1232,6 +1233,7 @@ class ImportInvoiceSettlementTest(APITestCase):
             expense_account=Account.objects.get(tenant=self.tenant, code="5307"),
             capitalize_to_inventory=False)
         with mock.patch("logistics.services.import_invoice_capitalizes_all", return_value=False), \
+                mock.patch("logistics.services.import_charges.import_invoice_capitalizes_all", return_value=False), \
                 mock.patch("logistics.services.capitalize_import_fees"):
             inv = self._post(PurchaseInvoice.objects.get(pk=inv.pk))
         vat_account = Account.objects.get(tenant=self.tenant, code="1105")

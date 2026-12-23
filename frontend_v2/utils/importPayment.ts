@@ -44,7 +44,7 @@ const ORDER: ImportPaymentComponentKey[] = ["supplier", "freight", "clearance", 
 /**
  * أساس الدفع في محرّر فاتورة الشراء («ادفع الكل» والتعبئة ولوحة الدفع).
  * المحلية: الإجمالي + الرسوم. الدولية المرحّلة: حصّة المورد التي دائنه بها الترحيل
- * (`payable_total` من الخادم — `logistics/services.py` `import_invoice_ap_credit`)،
+ * (`payable_total` من الخادم — `logistics/services/import_charges.py` `import_invoice_ap_credit`)،
  * لا الإجمالي المحمَّل الذي يضمّ حصص الوكيل والمخلّص والناقل — تلك تُدفع لأصحابها.
  */
 export function purchasePayableTotal(input: {

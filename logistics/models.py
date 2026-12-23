@@ -359,7 +359,7 @@ class PurchaseOrder(SoftDeleteMixin, models.Model):
     # من آخر) تحتاج أن ينتج عن عرضٍ واحدٍ أكثر من طلبية/فاتورة بنيوياً؛ التنفيذ
     # نفسه خارج هذه المرحلة لكن القيد يُرفع الآن لأن رفعه لاحقاً هجرةٌ على جدولٍ
     # ممتلئ. `related_name='local_order'` بقي كما هو — الاستدعاء صار `.first()`
-    # لا وصولاً مباشراً (`logistics/services.py`, `serializers/procurement.py`).
+    # لا وصولاً مباشراً (`logistics/services/`, `serializers/procurement.py`).
     quotation = models.ForeignKey(
         SupplierQuotation, on_delete=models.PROTECT, null=True, blank=True,
         db_column='SupplierQuotationID', related_name='local_order',

@@ -117,7 +117,11 @@ def _create_and_post_legacy_intl_return(
     tenant, *, original_invoice, partner, return_date, invoice_number, lines,
 ):
     """يحاكي مرتجعاً دولياً قديماً (`legacy_combined`) على أصلٍ بوسيط 2110 لاختبارات S3 التاريخية."""
-    with patch("logistics.services._international_invoice_mode_eligible", return_value=False):
+    with (
+        patch("logistics.services.returnable_quantities._international_invoice_mode_eligible", return_value=False),
+        patch("logistics.services.purchase_returns._international_invoice_mode_eligible", return_value=False),
+        patch("logistics.services.purchase_return_posting._international_invoice_mode_eligible", return_value=False),
+    ):
         ret = create_purchase_return(
             tenant,
             original_invoice=original_invoice,

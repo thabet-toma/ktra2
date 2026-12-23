@@ -763,7 +763,7 @@ class InternationalInvoiceModeReturnTest(_TwoItemInternationalMixin, _AccrualAdj
         self.assertEqual(res.status_code, 201, res.content)
         ret_id = res.json()["id"]
 
-        with patch("logistics.services._international_invoice_mode_eligible", return_value=False):
+        with patch("logistics.services.purchase_return_posting._international_invoice_mode_eligible", return_value=False):
             post_res = self._post_return_api(ret_id)
         self.assertEqual(post_res.status_code, 400, post_res.content)
         err = post_res.json()["error"]

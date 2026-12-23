@@ -2180,7 +2180,7 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({
   /* PRET-M6c: شريط هوية المرتجع — مكانه جسم المستند لا تبويب «بيانات
      الفاتورة»، لأن الفاتورة المرحّلة تُفتح في `viewMode` حيث لا تُركَّب تلك
      التبويبات. النصّ يتبع وضع المستند: مرتجع الفاتورة ماليّ لا يحرّك المخزون،
-     والقديم المجمّع يُخرج الكمية (`logistics/services.py`
+     والقديم المجمّع يُخرج الكمية (`logistics/services/purchase_return_posting.py`
      `_post_invoice_mode_return` و`_post_free_invoice_mode_return`). */
   const isInvoiceModeReturn = Boolean(formData.isReturn) && formData.returnMode === "invoice";
   const returnBanner = formData.isReturn ? (

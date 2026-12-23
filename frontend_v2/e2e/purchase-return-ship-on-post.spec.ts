@@ -9,7 +9,7 @@
  * الـstub يطابق الخادم شكلاً: مرتجع مسودّة (95) `return_mode: "invoice"`
  * بأصل 88، وبندٌ كميته 3 و`return_of_item: 501`، و`returnable-lines/` يعيد
  * U=2 لذلك البند ⇒ Y=1. وردّ الرفض نصّه الحرفي من
- * `logistics/services.py` (`_assert_invoice_return_availability`).
+ * `logistics/services/return_guards.py` (`_assert_invoice_return_availability`).
  */
 import { expect, test, type Page } from '@playwright/test';
 

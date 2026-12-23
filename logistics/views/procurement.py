@@ -1260,7 +1260,7 @@ class PurchaseOrderViewSet(BaseTenantViewSet):
 
     @action(detail=True, methods=['post'])
     def confirm(self, request, pk=None):
-        # القاعدة في `logistics/services.py` (`confirm_purchase_order`) لا هنا:
+        # القاعدة في `logistics/services/documents.py` (`confirm_purchase_order`) لا هنا:
         # المورّد صار يقدر أن يقبل الطلبية من رابط المشاركة العام، ونسخُ الشروط
         # في موضعين يعني قاعدتين تنحرفان عند أول تعديل.
         order_obj = self.get_object()

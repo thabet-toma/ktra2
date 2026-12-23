@@ -41,7 +41,7 @@ test('الإجمالي = الأساس + الضريبة أياً كان مسار 
   assert.equal(invoiceGrandTotalIls(11125.12, 0, meta, detailed), 11125.12);
 });
 
-// الطرف الدائن للرسم وأساس الضريبة — مرآة `logistics/services.py`
+// الطرف الدائن للرسم وأساس الضريبة — مرآة `logistics/services/import_charges.py`
 // (`purchase_invoice_fees_total`، `purchase_invoice_vat_base_fees_total`).
 const fee = (over: Record<string, unknown>) => ({
   amount: 0, calculationType: 'amount' as const, calculationValue: 0,

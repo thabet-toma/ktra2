@@ -429,7 +429,7 @@ def build_purchase_order(order) -> dict:
 def _apply_purchase_order_decision(order, accepted: bool) -> None:
     """قبولُ المورّد **يؤكّد** الطلبية؛ ورفضُه **لا يُلغيها**.
 
-    القبول يمرّ من `logistics/services.py` (`confirm_purchase_order`) — نفس
+    القبول يمرّ من `logistics/services/documents.py` (`confirm_purchase_order`) — نفس
     القاعدة التي يمرّ منها زرّ «تأكيد» في الشاشة، لا نسخةٌ ثانية منها.
 
     **ولماذا لا يُلغي الرفضُ الطلبيةَ** رغم أن Odoo يفعل: `cancelled` في هذا
@@ -1018,7 +1018,7 @@ def _rfq_quote_currency_options(rfq) -> list:
     مُستبعَدةٌ من القائمة لا معروضةٌ بلا حساب: لو دخلت الاختيار وسُجِّل سعرٌ
     ملفَّق (١) عند الحفظ لعاد العرض الأجنبيّ إلى بالضبط ما جاءت هذه التذكرة
     لمنعه — قيمةٌ لا تمثّل شيئاً حقيقياً تدخل مصفوفة المقارنة وكأنها تمثّل.
-    `submit_rfq_supplier_quote` (`logistics/services.py`) يرفض صراحةً أيّ
+    `submit_rfq_supplier_quote` (`logistics/services/documents.py`) يرفض صراحةً أيّ
     `currency_id` لا سعر له — هذا الاستبعاد هنا هو ما يجعل ذاك الرفض حالةً
     استثنائية (نموذجٌ مُتلاعَبٌ به، أو سعرٌ زال بين فتح الصفحة وإرسالها) لا
     مساراً يوميّاً.

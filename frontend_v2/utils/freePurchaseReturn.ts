@@ -1,7 +1,7 @@
 /**
  * PRET-FREE-RETURN-UI — منطق المرتجع الحرّ (بلا فاتورة أصلية) الخالص.
  *
- * يعكس عقد `logistics/services.py` (`_create_free_invoice_mode_return`) حرفياً:
+ * يعكس عقد `logistics/services/purchase_returns.py` (`_create_free_invoice_mode_return`) حرفياً:
  * الحساب والتقريب للعرض، والتحقّق المحلي برسائل عربية مكافئة لتحقّق الخادم، وبناء عناصر
  * `lines` للحمولة. لا React ولا DOM — يُختبر بـ`node --test`.
  */

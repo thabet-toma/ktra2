@@ -38,7 +38,7 @@ from partners.models import Partner, PartnerGroup
 
 logger = logging.getLogger(__name__)
 
-# أنواع قيود الشراء التي يكتبها الكود (logistics/services.py، logistics/views/invoices.py،
+# أنواع قيود الشراء التي يكتبها الكود (logistics/services/، logistics/views/invoices.py،
 # accounting/views.py (`PurchaseReceiptViewSet`)).
 TYPES_WITH_CONTROL_LINE = (
     "PURCHASE_INVOICE", "PURCHASE_RECEIPT", "PURCHASE_RETURN",

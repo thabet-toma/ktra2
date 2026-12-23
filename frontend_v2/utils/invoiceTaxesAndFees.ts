@@ -94,7 +94,7 @@ export function feeHasCreditParty(fee: Pick<PurchaseInvoiceFeeLine, "creditPartn
     return Boolean(fee.creditPartnerId || fee.creditAccountId);
 }
 
-/** رسوم **المورد** فوق إجمالي الفاتورة — مرآة `logistics/services.py` (`purchase_invoice_fees_total`). */
+/** رسوم **المورد** فوق إجمالي الفاتورة — مرآة `logistics/services/import_charges.py` (`purchase_invoice_fees_total`). */
 export function supplierFeesTotalIls(fees: FeeForTotals[] | null | undefined): number {
     const total = (fees || []).reduce(
         (sum, fee) => sum + (feeHasCreditParty(fee) ? 0 : Number(fee.amount) || 0), 0,
@@ -104,7 +104,7 @@ export function supplierFeesTotalIls(fees: FeeForTotals[] | null | undefined): n
 
 /**
  * مبالغ الرسوم «ضمن أساس الضريبة» (`isTaxable`) — تُضاف لأساس ضريبة الفاتورة وحده، لا لإجماليها
- * ولا لأساس النسب. مرآة `logistics/services.py` (`purchase_invoice_vat_base_fees_total`) و
+ * ولا لأساس النسب. مرآة `logistics/services/import_charges.py` (`purchase_invoice_vat_base_fees_total`) و
  * `landed_cost.recalculate_landed_for_shipment`: النسبة على البضاعة تُحلّ أولاً، ونسبةُ «بعد
  * الضريبة» لا تدخل الأساس (تُحسب منه) — يرفضها الخادم.
  */

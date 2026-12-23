@@ -192,7 +192,8 @@ ignore_imports =
     logistics.payment_posting_diagnostics -> accounting.models
     # المرحلة 3: logistics/serializers.py صار حزمة — نفس الاستيراد موزّع على وحداتها
     logistics.serializers.* -> accounting.models
-    logistics.services -> accounting.models
+    # SPLIT-7: حزمة logistics/services/ — نفس الاستيراد موزّع على وحداتها
+    logistics.services.* -> accounting.models
     # المرحلة 3: logistics/views.py صار حزمة — نفس الاستيراد موزّع على وحداتها
     logistics.views.* -> accounting.models
     logistics.management.commands.audit_freight_accruals -> accounting.models
