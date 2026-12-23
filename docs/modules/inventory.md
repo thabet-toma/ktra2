@@ -100,7 +100,7 @@
 
 ## الاعتماديات
 **يعتمد على:** استيرادات كسولة داخل الدوال — على مستوى الوحدة `tenants` و`partners` فقط: `sales/models.py` (`SalesSettings`) للمخزون السالب ونمط التسلسل ونموذج التكلفة؛ `sales/services/` لـ`reserved_quantity_map` و`last_sale_price`؛ `logistics/models.py` لـ`PurchaseInvoice`/`PurchaseSettings`؛ `accounting/services/journal.py` (`post_journal`) للجرد وفرق التسوية؛ و`accounting/models.py` (`Account`) عبر FKs نصية.
-**يعتمد عليه:** `sales` (`sales/services/flow.py` (`deliver_invoice_lines`))؛ `logistics` (`logistics/services/goods_receipts.py` (`receive_purchase_invoice`، `void_goods_receipt`))؛ `accounting`؛ `core` (`core/dashboard_api.py`، `core/reports/`، `core/pricing.py`)؛ `after_sales` (`after_sales/services.py` (`warranty_coverage`))؛ `bridge`.
+**يعتمد عليه:** `sales` (`sales/services/delivery.py` (`deliver_invoice_lines`))؛ `logistics` (`logistics/services/goods_receipts.py` (`receive_purchase_invoice`، `void_goods_receipt`))؛ `accounting`؛ `core` (`core/dashboard_api.py`، `core/reports/`، `core/pricing.py`)؛ `after_sales` (`after_sales/services.py` (`warranty_coverage`))؛ `bridge`.
 
 ## قواعد لا يجوز كسرها
 1. **فرض الكفالة:** `inventory/serials.py` (`effective_serial_mode`) قارئه الوحيد عبر `core/hooks.py` (`serial_requirements`)، ولا يستورد `inventory` `after_sales` أبداً (`after_sales/hooks.py` يسجّل المزوّد في `ready()`)؛ منتجٌ عليه سياسة `serial` والوحدة مفعّلة يُفرض عليه `required` بيعاً و`optional` على الأقل شراءً (لا `required` إلا بنمط الشركة) بنداء واحد لكل مستند. (التفصيل: docs/history/modules/inventory.md §1)

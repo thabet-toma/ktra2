@@ -1,6 +1,8 @@
 """حزمة sales.services — المرحلة 3: تفكيك services.py (4,087 سطراً) حسب الدومين.
 صفر تغيير سلوك (تحقّق byte-for-byte). الرسم لا-دوري:
-foundation ← {pricing, numbering, calc} ← flow ← {orders, supplier_vat, note_allocation, party_surplus}.
+foundation ← {pricing, numbering, calc} ← {journal_text, allocation_guards, returnable_quantities, settlement_checks, delivery} ← customer_payments ← cash_settlement ← sales_return_refunds ← invoice_posting ← invoice_collection؛
+وcustomer_payments ← {orders, supplier_vat}، وallocation_guards ← note_allocation؛
+وparty_surplus ← {customer_payments, note_allocation, supplier_vat} باستيرادٍ داخل الدوال.
 كل الأسماء العامة تُعاد تصديرها فيبقى `from sales.services import X` شغّالاً.
 """
 # الترويسة (imports) كانت مُعاد تصديرها من services.py الأصلي (مثل
@@ -66,27 +68,24 @@ from .calc import (
     resolve_cheques_under_collection_account,
     resolve_cheques_payable_account,
 )
-from .flow import (
-    attach_payment_voucher,
-    attach_voucher_and_post,
-    _auto_settlement_note,
+from .allocation_guards import (
     posted_allocations_total,
     invoice_pending_payment_total,
     guard_invoice_allocation_total,
-    invoice_journal_debits_ar,
-    invoice_journal_settlement_credit,
+    calculate_sales_return_refund_caps,
+)
+from .returnable_quantities import (
     returnable_lines_for_invoice,
     guard_sales_return_quantities,
+)
+from .settlement_checks import (
+    _auto_settlement_note,
+    invoice_journal_debits_ar,
+    invoice_journal_settlement_credit,
     is_auto_cash_settlement,
     guard_invoice_payments_before_unpost,
-    release_auto_cash_settlement,
-    release_auto_sales_return_refund,
-    calculate_sales_return_refund_caps,
-    unpost_customer_payment,
-    _auto_settle_cash_sale,
-    _settle_attached_cheques,
-    post_sales_invoice,
-    collect_invoice_payment,
+)
+from .delivery import (
     _post_stock_out_for_invoice,
     issue_stock_from_invoice,
     _create_auto_delivery_document,
@@ -100,11 +99,30 @@ from .flow import (
     void_delivery_note,
     remaining_delivery_lines,
     deliver_delivery_order,
+)
+from .customer_payments import (
+    unpost_customer_payment,
     _resolve_ar_account_for_partner,
     post_customer_payment,
     allocate_customer_payment,
     deallocate_customer_payment,
     credit_preview_for_sale,
+)
+from .cash_settlement import (
+    release_auto_cash_settlement,
+    _auto_settle_cash_sale,
+    _settle_attached_cheques,
+)
+from .sales_return_refunds import (
+    release_auto_sales_return_refund,
+)
+from .invoice_posting import (
+    post_sales_invoice,
+)
+from .invoice_collection import (
+    attach_payment_voucher,
+    attach_voucher_and_post,
+    collect_invoice_payment,
 )
 from .orders import (
     _recalculate_order_totals,

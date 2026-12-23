@@ -11,7 +11,7 @@ from .cash_accounts import resolve_default_cash_account
 
 #: CHQ-1 — كودا حسابَي الشيكات الواردة. 1109 لا 1108: **1108 مأخوذ إنتاجياً**
 #: لحساب «بضاعة مسلَّمة لم تُفوتَر» الذي يُنشئه
-#: `sales/services/flow.py` (`resolve_goods_delivered_unbilled_account`) تلقائياً
+#: `sales/services/delivery.py` (`resolve_goods_delivered_unbilled_account`) تلقائياً
 #: لأي شركة سلّمت بضاعة قبل فوترتها.
 CHEQUES_UNDER_COLLECTION_CODE = "1107"
 CHEQUES_IN_HAND_CODE = "1109"

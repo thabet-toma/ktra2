@@ -151,7 +151,7 @@ def _attached_purchase_settlement_note(invoice) -> str:
 def settle_attached_purchase_intent(invoice, *, user=None) -> Decimal:
     """T-INTENT: يجسّد نيّة الدفع المرفقة بفاتورة الشراء في **سند صرف واحد**.
 
-    مرآة `sales/services/flow.py` (`_settle_attached_cheques`). يُستدعى داخل
+    مرآة `sales/services/cash_settlement.py` (`_settle_attached_cheques`). يُستدعى داخل
     معاملة الترحيل بعد القيد وقبل التسوية النقدية التلقائية، فيجد الأخيرُ
     الفاتورةَ مسوّاةً جزئياً ويكمل الباقي وحده بدل أن يخرج سندان.
 
@@ -314,7 +314,7 @@ def pay_purchase_invoice(
 ):
     """T-APPAY: دفع فاتورة الشراء من نقطة واحدة — نقد + شيكات + سلف المورّد، ذرّياً.
 
-    مرآة `sales/services/flow.py` (`collect_invoice_payment`). كان الدفع على جانب
+    مرآة `sales/services/invoice_collection.py` (`collect_invoice_payment`). كان الدفع على جانب
     الشراء خطوتين منفصلتين في الواجهة: «رحّل» ثم «افتح سند الصرف» — نداءان
     مستقلّان، فانقطاعُ الثاني يترك فاتورةً مرحّلة بلا سند ومورّداً دائناً بلا سبب
     ظاهر للمستخدم الذي ظنّ أنه دفع.

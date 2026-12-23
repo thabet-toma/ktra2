@@ -173,7 +173,7 @@
 | `tenants/services.py:107, 151, 241` | زرع شجرة الحسابات عند إنشاء شركة (bootstrap مشروع، لكنه يثبّت الأكواد خارج accounting) |
 | `tenants/management/commands/heal_company_seed.py` | ترميم شجرة ناقصة |
 | `logistics/services/goods_clearing.py` | `Account.objects.get_or_create` (حساب وسيط) |
-| `sales/services.py:406, 1953` | `Account.objects.get_or_create` |
+| `sales/services/foundation.py`، `sales/services/calc.py`، `sales/services/delivery.py` | `Account.objects.get_or_create` |
 | `hr/payroll.py:75, 129` | `Account.objects.create` لحسابات الرواتب/السلف |
 
 ### 👁 قراءة فقط (كل البقية)
@@ -183,7 +183,7 @@
 - **`hr`**: `payroll.py` (`JournalLine` قراءة؛ الترحيل نفسه عبر `post_journal` — `payroll.py:277,355` ✅).
 - **`inventory`**: `services.py` (`Account` قراءة).
 - **`logistics`**: `serializers.py:10,2444` · `landed_cost.py` (`ExchangeRate`) · `services.py:13,884,1409` (قراءة — الترحيل عبر `post_journal`: `services.py:1190,1360,1770` ✅) · `payment_posting_diagnostics.py` · `models.py` (FKs) · `signals.py` (**ميت**) · `views.py:40,45,889` (قراءة + المواضع الكاتبة المذكورة أعلاه) · `management/commands/audit_freight_accruals.py`.
-- **`sales`**: `models.py` (FKs) · `serializers.py` · `services.py:14,201,784,1072,1513,2128,2519,3881` (قراءة `Cheque`/`TaxRate`/`JournalLine`؛ الترحيل عبر `post_journal`: `services.py:1482,1897,2102,2457,2479,3779,3856` ✅) · `views.py` · `management/commands/fix_legacy_cash_partner_tags.py`.
+- **`sales`**: `models.py` (FKs) · `serializers.py` · `services/` (قراءة `Cheque`/`TaxRate`/`JournalLine`؛ الترحيل عبر `post_journal` ✅) · `views.py` · `management/commands/fix_legacy_cash_partner_tags.py`.
 - **`tenants`**: `services.py` (`Account`, `Currency` — للزرع أعلاه).
 
 > **خلاصة للمرحلة 2:** المسار الصحيح (`post_journal`) مستخدم فعلاً في sales وhr

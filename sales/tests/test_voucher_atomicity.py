@@ -78,12 +78,12 @@ class VoucherAtomicityTest(TestCase):
         )
 
     def test_post_failure_removes_cheques(self):
-        # Patch where post_journal is *used*: بعد تفكيك sales/services إلى حزمة
-        # (المرحلة 3) صارت attach_voucher_and_post في sales.services.flow، وهي
-        # تربط post_journal في فضاء اسمها هناك — فالـpatch على موضع الاستخدام.
+        # Patch where post_journal is *used*: بعد تفكيك flow صار post_sales_invoice
+        # في sales.services.invoice_posting، وهو يربط post_journal في فضاء اسمه
+        # هناك — فالـpatch على موضع الاستخدام.
         # (patching accounting.services.post_journal لا يعترض لأنه مستورد مباشرة.)
         with patch(
-            "sales.services.flow.post_journal",
+            "sales.services.invoice_posting.post_journal",
             side_effect=ValueError("فشل الترحيل"),
         ):
             with self.assertRaises(ValueError):

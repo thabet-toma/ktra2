@@ -51,7 +51,7 @@ DEC = Decimal("0.01")
 
 # المرحلة 3: مراجع عبر وحدات الحزمة (نفس الملف سابقاً) — الرسم البياني لا-دوري.
 from .calc import resolve_cheques_payable_account
-from .flow import allocate_customer_payment
+from .customer_payments import allocate_customer_payment
 
 def post_supplier_payment(payment: 'SupplierPayment', *, user=None) -> 'SupplierPayment':
     """ترحيل سند صرف لمورد: Dr AP / Cr Cash."""

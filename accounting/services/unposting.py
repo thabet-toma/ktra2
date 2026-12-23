@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 def assert_dates_open_for_unpost(tenant_id, dates, document_label=""):
     """حارسا الفترة والإقرار الضريبيّ النهائيّ على كلّ تاريخٍ سيُحذف منه شيء — **قبل**
     أن يُمسّ صفّ. مصدرٌ واحدٌ لـ`unpost_document` ولإلغاء الإرساليّات
-    (`logistics.services.void_goods_receipt` · `sales.services.flow.void_delivery_note`)
+    (`logistics.services.void_goods_receipt` · `sales.services.delivery.void_delivery_note`)
     اللذين يحذفان قيدَهما وحركاتهما مباشرةً فكانا يتجاوزان القفل."""
     for txn_date in sorted(d for d in dates if d):
         assert_period_open_for_unpost(tenant_id, txn_date, document_label)

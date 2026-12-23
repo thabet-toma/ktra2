@@ -190,7 +190,7 @@ class SalesInvoiceViewSet(
         return [instance.customer_id]
 
     def sync_posted_text(self, instance, before) -> None:
-        from sales.services.flow import sync_sales_invoice_journal_text
+        from sales.services.journal_text import sync_sales_invoice_journal_text
 
         sync_sales_invoice_journal_text(instance, before, user=self.request.user)
 
@@ -1554,7 +1554,7 @@ class CustomerPaymentViewSet(OptimisticConcurrencyMixin, PostedTextEditMixin, vi
         return getattr(instance, "payment_number", "") or f"#{instance.pk}"
 
     def sync_posted_text(self, instance, before) -> None:
-        from sales.services.flow import sync_customer_payment_journal_text
+        from sales.services.journal_text import sync_customer_payment_journal_text
 
         sync_customer_payment_journal_text(instance, before, user=self.request.user)
 

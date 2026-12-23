@@ -19,7 +19,7 @@
 `{it.product}`، بأي منسّق تحويل (`!r`/`!s`/`!a`) أو تهيئة (`:...`) بعدها. هذا
 كان يُبلِّغ فوراً عن إحدى عشرة رسالة خطأ ورسالة سجلٍّ مخزَّنة واحدة —
 أُصلحت جميعها في #43 (`accounting/opening_balance.py` ×٣،
-`logistics/services/goods_receipts.py` ×٢، `sales/services/flow.py` ×٥،
+`logistics/services/goods_receipts.py` ×٢، `sales/services/returnable_quantities.py` ×٢، `sales/services/delivery.py` ×٣،
 `sales/services/orders.py` ×١، و`after_sales/views.py` (`_log_part`) ×١).
 
 **الحدّ الفاصل بين الإقحام الممنوع والمشروع: أن يبدأ المسار بـ`self.`

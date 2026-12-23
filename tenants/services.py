@@ -61,7 +61,7 @@ COA_DATA = [
     # CHQ-1: الورقة في اليد أصلٌ آخر غير الورقة في البنك — الفصل بينهما هو ما
     # يجعل «قيد الإيداع» ممكناً (1107 ÷ 1109) كما في دفترة والأصيل.
     # الكود 1109 لا 1108: **1108 مأخوذ إنتاجياً** لـ«بضاعة مسلَّمة لم تُفوتَر»
-    # (`sales/services/flow.py` (`resolve_goods_delivered_unbilled_account`))
+    # (`sales/services/delivery.py` (`resolve_goods_delivered_unbilled_account`))
     # يُنشأ تلقائياً لأي شركة سلّمت بضاعة قبل فوترتها.
     ('1109', 'شيكات في المحفظة (Cheques in Hand)', 'Asset', '11'),
     ('1110', 'صناديق النقدية (Cash Boxes)', 'Asset', '11'),

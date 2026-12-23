@@ -242,7 +242,7 @@ def test_backfill_tenant_flag_leaves_other_companies_untouched(env):
 
 
 # ── #42 جزء ٢ (العمود الثالث): `SalesInvoiceLine.name_snapshot` لا يفيض ٢٥٥ —
-# لا عند الترحيل (`sales/services/flow.py`) ولا عند التعبئة (أمر backfill) ──
+# لا عند الترحيل (`sales/services/invoice_posting.py`) ولا عند التعبئة (أمر backfill) ──
 
 def test_posted_name_snapshot_column_never_overflows_and_is_persisted(env):
     tenant, owner, cur, customer, _plain_product = env

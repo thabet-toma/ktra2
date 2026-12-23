@@ -100,7 +100,7 @@ def create_revenue_voucher(
 
     `kind` (issue #80): `KIND_NORMAL` (افتراضي) أو `KIND_RETURN` — الأخير يقلب
     اتجاه كل أسطر القيد (مدين↔دائن) بعد بنائها بالمبلغ الموجب نفسه، مرآة عكس
-    إشارات فروع `SalesInvoice.invoice_kind` الأربعة في `sales/services/flow.py`.
+    إشارات فروع `SalesInvoice.invoice_kind` الأربعة في `sales/services/invoice_posting.py`.
     """
     from ..models import RevenueVoucher
 
@@ -146,7 +146,7 @@ def create_revenue_voucher(
         if payer_partner is not None:
             if payer_partner.tenant_id != tenant_id:
                 raise ValidationError("الدافع لا يتبع هذه الشركة.")
-            from sales.services.flow import _resolve_ar_account_for_partner
+            from sales.services.customer_payments import _resolve_ar_account_for_partner
             debit_account = _resolve_ar_account_for_partner(payer_partner)
             debit_partner_id = payer_partner.id
         else:
@@ -190,7 +190,7 @@ def create_revenue_voucher(
         *credit_lines,
     ]
     # issue #80: المرتجع يقلب مدين↔دائن بعد بناء الأسطر بالمبلغ الموجب نفسه —
-    # مرآة عكس إشارات القيد للمراجيع في `sales/services/flow.py`.
+    # مرآة عكس إشارات القيد للمراجيع في `sales/services/invoice_posting.py`.
     if kind == RevenueVoucher.KIND_RETURN:
         for jl in journal_lines:
             jl["debit"], jl["credit"] = jl["credit"], jl["debit"]

@@ -22,7 +22,7 @@ def purchase_journal_settlement_debit(invoice) -> Decimal:
     فالقيمة صفرٌ لكل فاتورة جديدة وتبقى القاعدة واحدة للزمنين.
 
     المرجع مستثنى: هو يدين الذمم **بحكم تعريفه** لا تسويةً. مرآة
-    `sales/services/flow.py` (`invoice_journal_settlement_credit`).
+    `sales/services/settlement_checks.py` (`invoice_journal_settlement_credit`).
     """
     from django.db.models import Sum
 

@@ -52,7 +52,7 @@ def create_expense_voucher(
 
     `kind` (issue #80): `KIND_NORMAL` (افتراضي) أو `KIND_RETURN` — الأخير يقلب
     اتجاه كل أسطر القيد (مدين↔دائن) بعد بنائها بالمبلغ الموجب نفسه، مرآة عكس
-    إشارات فروع `SalesInvoice.invoice_kind` الأربعة في `sales/services/flow.py`.
+    إشارات فروع `SalesInvoice.invoice_kind` الأربعة في `sales/services/invoice_posting.py`.
     """
     from ..models import ExpenseVoucher
 
@@ -144,7 +144,7 @@ def create_expense_voucher(
         },
     ]
     # issue #80: المرتجع يقلب مدين↔دائن بعد بناء الأسطر بالمبلغ الموجب نفسه —
-    # مرآة عكس إشارات القيد للمراجيع في `sales/services/flow.py`.
+    # مرآة عكس إشارات القيد للمراجيع في `sales/services/invoice_posting.py`.
     if kind == ExpenseVoucher.KIND_RETURN:
         for jl in journal_lines:
             jl["debit"], jl["credit"] = jl["credit"], jl["debit"]

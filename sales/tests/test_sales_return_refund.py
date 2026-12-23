@@ -44,7 +44,7 @@ from sales.services import (
     release_auto_sales_return_refund,
     suggest_fifo_allocations,
 )
-from sales.services import flow as sales_flow
+from sales.services import customer_payments, sales_return_refunds
 from tenants.models import Currency
 from tenants.services import create_company
 
@@ -628,8 +628,8 @@ def test_release_auto_refund_locks_payment_before_linked_invoices(env, monkeypat
     post_sales_invoice(ret)
     refund = CustomerPayment.objects.get(refund_for_invoice=ret)
     order = []
-    lock_payments = sales_flow._lock_customer_payments
-    lock_invoices = sales_flow._lock_invoices_with_linked_originals
+    lock_payments = sales_return_refunds._lock_customer_payments
+    lock_invoices = sales_return_refunds._lock_invoices_with_linked_originals
 
     def record_payments(*args, **kwargs):
         order.append("payments")
@@ -639,8 +639,9 @@ def test_release_auto_refund_locks_payment_before_linked_invoices(env, monkeypat
         order.append("invoices")
         return lock_invoices(*args, **kwargs)
 
-    monkeypatch.setattr(sales_flow, "_lock_customer_payments", record_payments)
-    monkeypatch.setattr(sales_flow, "_lock_invoices_with_linked_originals", record_invoices)
+    for module in (sales_return_refunds, customer_payments):
+        monkeypatch.setattr(module, "_lock_customer_payments", record_payments)
+        monkeypatch.setattr(module, "_lock_invoices_with_linked_originals", record_invoices)
     release_auto_sales_return_refund(ret)
 
     assert order == ["payments", "invoices"]

@@ -344,7 +344,7 @@ def is_auto_cash_purchase_settlement(payment, invoice) -> bool:
     العلامة الصريحة (`auto_settled_invoice`) هي المرجع. البيانات السابقة لها
     تُطابَق بتوقيع صارم: نصّ الملاحظات الذي يولّده الكود + ارتباطٌ بهذه الفاتورة
     وحدها بلا توزيع — فلا يُلتقط سند مستخدم بالخطأ. مرآة
-    `sales/services/flow.py` (`is_auto_cash_settlement`).
+    `sales/services/settlement_checks.py` (`is_auto_cash_settlement`).
     """
     if payment.auto_settled_invoice_id == invoice.pk:
         return True

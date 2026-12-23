@@ -85,7 +85,7 @@ def posted_note_allocations_total(invoice_id: int) -> Decimal:
 
 def posted_invoice_settled_total(invoice_id: int) -> Decimal:
     """كل ما أطفأ فاتورة البيع: توزيعات السندات المرحّلة + توزيعات الإشعارات المرحّلة."""
-    from .flow import posted_allocations_total
+    from .allocation_guards import posted_allocations_total
 
     return (posted_allocations_total(invoice_id) + posted_note_allocations_total(invoice_id)).quantize(DEC)
 
@@ -112,7 +112,7 @@ def _to_invoice_currency(note, inv, amount: Decimal, stated=None) -> Decimal:
 
 
 def _allocate_to_sales_invoice(note, inv_id: int, amount: Decimal, stated=None) -> str:
-    from .flow import guard_invoice_allocation_total
+    from .allocation_guards import guard_invoice_allocation_total
 
     inv = SalesInvoice.objects.select_for_update().filter(pk=inv_id, tenant_id=note.tenant_id).first()
     if inv is None:

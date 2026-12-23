@@ -6,8 +6,8 @@
 ## ▶ الآن بالضبط — 2026-12-23
 
 - **جارية بموافقة المالك («اه … اشتغل عملف البيع ابو ٣٠٠٠»): SPLIT-8**، تقسيم `sales/services/flow.py` (خادم، نقلٌ بحت، عالية).
-  الخريطة والبطاقة في `docs/decisions/big_files_and_cycles.md`. الخطوة التالية: الموجز ثم المنفّذ، فقراءة الفرق، فمراجعان،
-  فالبوّابة الكاملة، فـpush وCI ونشر.
+  الخريطة والبطاقة في `docs/decisions/big_files_and_cycles.md`. التنفيذ وجولتا التصليح والمراجعان تمّت بلا ملاحظة على الكود.
+  الخطوة التالية: الـcommit بعد البوّابة الكاملة، ثم push، فـCI أخضر، فنشر الخادم وحده (بلا هجرات ولا واجهة).
 - **قاعدة جديدة في `CLAUDE.md`: «فحص التنظيف: قبل خطة كل فيتشر».** ومرتجع البيع لم تُطلب له خطة ولا تنفيذ.
 - **تنحيف وثائق الموديولات** (`docs/decisions/module_docs_slimming.md`): DOCS-1..8 مكتملة وفي origin، وثائق فقط بلا نشر.
 - **ACC-EXPIRY** (`c95e025c`): مكتملة ومنشورة 2026-12-22.
@@ -55,7 +55,10 @@
   - `platform_ops`: القاعدة 147 لا تذكر الفرق بين `>=` و`>`.
   - `DRF_NUM_PROXIES` غير مضبوط محلياً، والإنتاج لم يُفحص.
 - **لم يُجرَّب في ACC-EXPIRY:** شركةٌ منتهية على الإنتاج مباشرةً، والتزامن على MySQL.
-- **نصوص تُصحَّح مع أول تذكرة تمسّ ملفها:** القاعدة 12 في `docs/modules/tenants.md` وتعليق `TenantSerializer` («من لوحة
+- **نصوص تُصحَّح مع أول تذكرة تمسّ ملفها:** (SPLIT-8) docstring `inventory/tests/test_str_product_display_guard.py` يوزّع
+  المواضع على `returnable_quantities.py` ×٢ و`delivery.py` ×٣ والصحيح `sales/services/delivery.py` ×٥، وdocstring
+  `sales/services/__init__.py` لا يذكر الاستيراد المتبادل داخل الدوال بين `allocation_guards` و`note_allocation`؛
+  القاعدة 12 في `docs/modules/tenants.md` وتعليق `TenantSerializer` («من لوحة
   المنصة وحدها» يستثني الإنشاء والقبول)، وسطر `handover-requests/` لا يذكر 403 القبول، وتعليق يشير إلى
   `TenantViewSet.managed_books` المحذوف؛ وdocstring `_resolve_vat_account_ids`؛ وتعليق `employee_ops/views.py`
   (`PublicJobApplyView`).

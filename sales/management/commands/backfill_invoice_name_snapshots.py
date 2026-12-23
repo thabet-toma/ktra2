@@ -55,7 +55,7 @@ class Command(BaseCommand):
 
         updated = 0
         batch = []
-        # #42: نفس العمود الذي يكتبه الترحيل (`sales/services/flow.py`) — نفس الحدّ.
+        # #42: نفس العمود الذي يكتبه الترحيل (`sales/services/invoice_posting.py`) — نفس الحدّ.
         name_max_length = SalesInvoiceLine._meta.get_field('name_snapshot').max_length
         for line in lines.iterator(chunk_size=2000):
             # #22: `product_display_name` لا `str(product)` — يتفق مع الترحيل

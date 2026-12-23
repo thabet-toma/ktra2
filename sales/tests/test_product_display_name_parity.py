@@ -21,11 +21,13 @@ from sales.serializers import (
     SalesQuotationLineSerializer,
 )
 from sales.services import get_or_create_sales_settings
-from sales.services.flow import (
+from sales.services.delivery import (
     create_standalone_delivery_note,
     deliver_invoice_lines,
-    guard_sales_return_quantities,
     remaining_delivery_lines,
+)
+from sales.services.returnable_quantities import (
+    guard_sales_return_quantities,
     returnable_lines_for_invoice,
 )
 from tenants.models import Currency
@@ -183,7 +185,7 @@ class SalesProductDisplayNameParityTest(APITestCase):
         line = SalesOrderLine(product=None)
         self.assertIsNone(SalesOrderLineSerializer().get_product_name(line))
 
-    # ── 4) sales/services/flow.py — returnable_lines_for_invoice (شاشة المرتجع) ──
+    # ── 4) sales/services/returnable_quantities.py — returnable_lines_for_invoice (شاشة المرتجع) ──
 
     def test_return_rows_show_distinct_brand_names_for_siblings(self):
         p1, p2 = self._siblings("225/55/17", "يوكوهاما", "تويو")
@@ -198,7 +200,7 @@ class SalesProductDisplayNameParityTest(APITestCase):
         self.assertIn("يوكوهاما", names[p1.pk])
         self.assertIn("تويو", names[p2.pk])
 
-    # ── 5) sales/services/flow.py — remaining_delivery_lines (شاشة التسليم) ──
+    # ── 5) sales/services/delivery.py — remaining_delivery_lines (شاشة التسليم) ──
 
     def test_delivery_lines_endpoint_shows_distinct_brand_names_for_siblings(self):
         p1, p2 = self._siblings("175/70/13", "أبولو", "سيلرون")
@@ -244,7 +246,7 @@ class SalesProductDisplayNameParityTest(APITestCase):
         message = str(res.data)
         self.assertIn("دبليو دبليو", message)
 
-    # ── 8) #43 — sales/services/flow.py: تسليم بنود الفاتورة (deliver_invoice_lines) ──
+    # ── 8) #43 — sales/services/delivery.py: تسليم بنود الفاتورة (deliver_invoice_lines) ──
 
     def test_deliver_invoice_lines_invalid_quantity_message_shows_sibling_brand(self):
         p1, p2 = self._siblings("305/70/20", "غودير", "هانكوك")
@@ -271,7 +273,7 @@ class SalesProductDisplayNameParityTest(APITestCase):
             deliver_invoice_lines(inv, lines=[{"line_id": l2.id, "quantity": 999}])
         self.assertIn("نكسن2", str(ctx.exception))
 
-    # ── 9) #43 — sales/services/flow.py: سند التسليم المستقل (create_standalone_delivery_note) ──
+    # ── 9) #43 — sales/services/delivery.py: سند التسليم المستقل (create_standalone_delivery_note) ──
 
     def test_standalone_delivery_note_service_message_shows_sibling_brand(self):
         p1, p2 = self._siblings("305/70/23", "بيريلي2", "فالكن2")

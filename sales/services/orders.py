@@ -55,7 +55,7 @@ DEC = Decimal("0.01")
 # المرحلة 3: مراجع عبر وحدات الحزمة (نفس الملف سابقاً) — الرسم البياني لا-دوري.
 from .numbering import default_order_reserved_until, next_invoice_number, next_order_number, reserved_quantity_map
 from .calc import _default_revenue_account, _resolve_ar_account
-from .flow import post_customer_payment
+from .customer_payments import post_customer_payment
 from django.utils import timezone
 
 
@@ -587,7 +587,7 @@ def _note_party_account(note) -> Account:
         return _resolve_ap_account(note.partner)
     if note.related_invoice_id and note.related_invoice.accounts_receivable_account_id:
         return note.related_invoice.accounts_receivable_account
-    from .flow import _resolve_ar_account_for_partner
+    from .customer_payments import _resolve_ar_account_for_partner
 
     return _resolve_ar_account_for_partner(note.partner)
 

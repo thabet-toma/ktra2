@@ -35,7 +35,7 @@ export interface Tip {
  * الكود لا مخمَّن، والدليل مذكور فوقه. الترتيب هو ترتيب الترجيح عند التساوي.
  */
 export const TIPS: readonly Tip[] = [
-  // sales/services/flow.py (`collect_sales_invoice`) — الفائض غير الموزَّع يُقيَّد
+  // sales/services/invoice_collection.py (`collect_invoice_payment`) — الفائض غير الموزَّع يُقيَّد
   // «على الحساب»، واللوحة تقولها في SalesInvoiceEditor.tsx (لوحة التحصيل).
   {
     key: 'sales.collect-overflow',

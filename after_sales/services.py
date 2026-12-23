@@ -812,7 +812,7 @@ def _apply_invoice_card_return(return_invoice, original_id, *, reverse: bool) ->
     سارية.
 
     #234-review (٢): لا قصّ (`min`) على الزيادة — الحارس الخادميّ
-    `guard_sales_return_quantities` (`sales/services/flow.py`، T-RETQTY) يمنع
+    `guard_sales_return_quantities` (`sales/services/returnable_quantities.py`، T-RETQTY) يمنع
     أي مرجعٍ من تجاوز القابل للإرجاع من الفاتورة الأصلية **عند كل حفظ لبنوده**،
     عبر كل مراجيعها الشقيقة معاً (مسودةً أو مرحّلة)، فتجاوز `returned_quantity`
     لـ`quantity` هنا مستحيلٌ بالبناء لا حالةٌ تُقاس. القصّ كان يخفي عدم تناظرٍ

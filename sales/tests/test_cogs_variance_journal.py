@@ -146,7 +146,7 @@ def test_partial_delivery_passes_effective_cogs(env):
         tenant=tenant, code='5100-V', name='variance', account_type='Expense', is_active=True)
     ss.cost_variance_account = variance
     ss.save(update_fields=['cost_variance_account'])
-    with patch('sales.services.flow._build_cogs_journal_line_dicts',
+    with patch('sales.services.delivery._build_cogs_journal_line_dicts',
                wraps=_build_cogs_journal_line_dicts) as builder, patch(
         'inventory.models.StockMovement.effective_cogs', new_callable=PropertyMock,
         return_value=Decimal('18'),

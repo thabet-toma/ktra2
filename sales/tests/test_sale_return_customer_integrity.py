@@ -22,7 +22,7 @@ from inventory.models import Product
 from partners.models import Partner
 from sales.models import SalesInvoice, SalesInvoiceLine
 from sales.services import post_sales_invoice
-from sales.services import flow as sales_flow
+from sales.services import allocation_guards
 from tenants.models import Currency
 from tenants.services import create_company
 
@@ -247,12 +247,12 @@ def test_lock_retries_if_linked_original_changes_after_discovery(env, monkeypatc
     returned.original_invoice = replacement
     returned.save(update_fields=["original_invoice"])
     monkeypatch.setattr(
-        sales_flow,
+        allocation_guards,
         "_discover_linked_original_ids",
         lambda *_args, **_kwargs: {returned.id: original.id},
     )
 
     with transaction.atomic(), pytest.raises(ValidationError) as exc:
-        sales_flow._lock_invoices_with_linked_originals([returned.id])
+        allocation_guards._lock_invoices_with_linked_originals([returned.id])
     assert returned.invoice_number in str(exc.value)
     assert "أعد المحاولة" in str(exc.value)
