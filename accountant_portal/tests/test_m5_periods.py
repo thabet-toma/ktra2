@@ -473,7 +473,7 @@ class TaxPeriodLockGuardTest(TaxPeriodBaseTest):
         )
 
     def _post(self, day):
-        with patch("accounting.services.validate_fiscal_period"):
+        with patch("accounting.services.journal.validate_fiscal_period"):
             return self._post_journal(day)
 
     def _post_journal(self, day):

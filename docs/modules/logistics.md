@@ -116,7 +116,7 @@
 
 ## الاعتماديات
 **يعتمد على:** `tenants`؛ `accounting` (models وservices: `post_journal`, `unpost_document`, `validate_fiscal_period`, `next_document_number`, `get_exchange_rate`, `create_audit_log`)؛ `sales` (models فقط بلا داخليات `sales.serializers`/`partners.serializers`)؛ `partners`؛ `inventory`؛ `core`. رسالة استحقاق الشيك في `core/payments.py` (`CHEQUE_DUE_DATE_REQUIRED`).
-**يعتمد عليه:** `sales/services/`، `accounting/services.py`، `inventory/services.py`، `partners/views.py`، `after_sales` (اختبارات)، و`import_file` (وحدة مرخّصة أحادية الاتجاه).
+**يعتمد عليه:** `sales/services/`، `accounting/services/`، `inventory/services.py`، `partners/views.py`، `after_sales` (اختبارات)، و`import_file` (وحدة مرخّصة أحادية الاتجاه).
 **الإثراء عبر خطّاف:** `logistics/views/reports.py` (`ImportJourneyViewSet.list`) ينادي `core/hooks.py` (`run_import_journey_enrichers`) بلا شرط؛ و`import_file/hooks.py` (`import_journey_enricher`) يفحص الترخيص أولاً ويستورد `attach_file_progress` كسولاً داخل الدالّة، ويسجّله `ImportFileConfig.ready()`، فيُثري `file_progress` للشركة المرخّصة وحدها؛ التفصيل في `docs/modules/import_file.md`.
 
 ## قواعد لا يجوز كسرها

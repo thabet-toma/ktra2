@@ -118,7 +118,7 @@ def _iter_production_files():
 # ── الملفات المُرحَّلة فعلياً — تحقّقٌ إيجابي: كلّ عبارة استدعاءٍ يجب أن تبقى ──
 WATCHED_TERM_CALLS: dict[str, list[str]] = {
     "accounting/serializers.py": ["tenant_term("],
-    "accounting/services.py": ["tenant_term(cheque.tenant"],
+    "accounting/services/cheque_posting.py": ["tenant_term(cheque.tenant"],
     "sales/views.py": ["tenant_term(invoice.tenant"],
     "frontend_v2/components/settings/GroupConstantsPage.tsx": ["term(`doc."],
     "frontend_v2/components/sales/SalesInvoicePrintView.tsx": ["term('doc.sales_invoice')"],

@@ -104,8 +104,8 @@
   `accounting ↔ sales` · `accounting ↔ logistics` · `accounting ↔ inventory` ·
   `accounting ↔ partners` · `inventory ↔ sales` · `inventory ↔ logistics` ·
   `sales ↔ logistics` · `core ↔` (الجميع تقريباً).
-  الدورة الأخطر: `accounting/services.py` نفسه يستورد `sales.models`/`logistics.models`
-  (`accounting/services.py:930-931`, `:1498-1525`) — الطبقة السفلى تنظر للأعلى.
+  الدورة الأخطر: `accounting/services/` نفسه يستورد `sales.models`/`logistics.models`
+  — الطبقة السفلى تنظر للأعلى.
 
 ## §2 — الاختبارات (مذكورة منفصلة — غير محسوبة أعلاه)
 
@@ -144,7 +144,7 @@
 | 8 | ~~`logistics/serializers/`~~ ✅ | ~~`from sales.serializers import CHEQUE_DUE_DATE_REQUIRED`~~ | **فُكّ 2026-09-17:** الثابت انتقل إلى `core/payments.py` (`CHEQUE_DUE_DATE_REQUIRED`) — يستورده جانبا البيع والشراء، ويبقى متاحاً من `sales.serializers` |
 | 9 | ~~`logistics/serializers/`~~ ✅ | ~~`from partners.serializers import PartnerSerializer`~~ | **فُكّ 2026-09-17:** كان استيراداً ميتاً في كل وحدات الحزمة العشر (لا استعمال ولا مستهلك عبر إعادة التصدير) — حُذف |
 | 10 | `sales/models.py` + `logistics/models.py` | FKs على مستوى الوحدة إلى `Account`/`JournalHeader`/`TaxRate` | ربط سكيمة: أي تغيير في accounting.models يموّج migrations في 4 apps (موثّق في ARCHITECTURE.md) |
-| 11 | `accounting/services.py:930-1013, 1498-1525` | accounting يستورد `sales.models`/`logistics.models`/`sales.services`/`logistics.services` | **دورة كاملة**: الطبقة التي يفترض أنها الأساس تستدعي من فوقها — تمنع أي فصل مستقبلي لـaccounting كحزمة مستقلة |
+| 11 | `accounting/services/` | accounting يستورد `sales.models`/`logistics.models`/`sales.services`/`logistics.services` | **دورة كاملة**: الطبقة التي يفترض أنها الأساس تستدعي من فوقها — تمنع أي فصل مستقبلي لـaccounting كحزمة مستقلة |
 | 12 | `accounting/serializers.py:75-167` + `accounting/views.py:313-365, 1355` | accounting يقرأ `LogisticsPayment`/`SalesInvoice`/`CustomerPayment` لعرض مراجع القيود | نفس الدورة من جهة العرض — فكّها يحتاج reference-resolver عام بدل استيراد مباشر |
 | 13 | `inventory/services.py:447,681,941,997` + `inventory/serials.py:150,162` | inventory يقرأ `logistics.models` و`sales.models` في مسارات التقارير والتسلسلات | اتجاه معكوس إضافي — inventory يعرف تفاصيل فواتير الشراء والبيع |
 | 14 | `core/reports/` + `core/dashboard_api.py` | قراءة `JournalLine`/`JournalHeader`/`Cheque` مباشرة للتقارير | قراءة فقط، لكنها تربط التقارير بسكيمة القيود — أي تعديل سكيمة يكسر التقارير بصمت |
@@ -207,7 +207,7 @@
 4. **قرار المخزون السالب من `sales.SalesSettings` إلى inventory**
    (`inventory/services.py`) — يفكّ أخطر اتجاه معكوس. يحتاج قرار منتج:
    نقل الحقل بـmigration أو واجهة قراءة — خارج نطاق المرحلة 2، وثّق فيها فقط.
-5. **دورة `accounting → sales/logistics`** (`accounting/services.py:930-1525`,
+5. **دورة `accounting → sales/logistics`** (`accounting/services/`,
    `accounting/serializers.py:75-167`) — الأصعب: يحتاج نمط resolver/registry
    للمراجع بدل الاستيراد المباشر. يؤجَّل لما بعد استقرار `accounting.api`.
 6. **قراءات التقارير** (`core/reports/`، `accountant_portal/services.py`) —

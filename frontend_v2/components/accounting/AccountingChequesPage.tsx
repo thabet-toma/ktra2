@@ -43,7 +43,7 @@ const DIRECTIONS = [
 
 /**
  * CHQ-4: الحالات التي ما تزال الورقة فيها «مفتوحة» — لها استحقاق ينتظر.
- * مرآة `CHEQUE_OPEN_STATUSES` في `accounting/services.py`؛ تُستعمل للتلوين
+ * مرآة `CHEQUE_OPEN_STATUSES` في `accounting/services/cheque_reports.py`؛ تُستعمل للتلوين
  * وحده (لا لقرار مالي) فبقاؤها هنا لا يخلق مصدر حقيقة ثانياً للقيود.
  */
 const OPEN_CHEQUE_STATUSES = new Set([

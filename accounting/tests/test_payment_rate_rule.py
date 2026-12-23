@@ -1,4 +1,4 @@
-"""القاعدة الواحدة لسعر صرف الدفعة (`accounting/services.py` — `require_payment_rate`).
+"""القاعدة الواحدة لسعر صرف الدفعة (`accounting/services/currency.py` — `require_payment_rate`).
 
 الشيكل: 1 بلا سؤال. غيره: السعر من الطلب إلزامي، و1 أو صفر أو غيابه مرفوض.
 """

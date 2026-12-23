@@ -16,7 +16,7 @@
 و**التكميليةُ تُرحَّل بقيد الفاتورة نفسِه** (`post_invoice_journal`) لا بقيدٍ منفصل
 لها: هي مطالبةٌ صادرةٌ كالأصل في بنودها، وتفترق عنه في المرجع وحده.
 
-**ووسمُ الطرف على سطر الذمّم وحده** — `accounting/services.py` (`post_journal`)
+**ووسمُ الطرف على سطر الذمّم وحده** — `accounting/services/journal.py` (`post_journal`)
 يرفض وسمَ طرفٍ على حسابٍ ليس ذمّته، لأن سطرَ صندوقٍ أو إيرادٍ موسومٍ بالطرف يُلغي
 سطرَ ذمّته في كشف حسابه (رصيدٌ يقرأ صفراً وقيدٌ متوازن).
 
@@ -44,7 +44,7 @@
 **ولا استيرادَ من `accounting.models`** (عقد `importlinter`
 `no-direct-accounting-models`): القراءةُ بالكود عبر `accounting.api.py`
 (`get_account_by_code`، `posted_journal_ids_by_reference`)، والكتابةُ عبر
-`accounting.services.py` (`post_journal`)، وإنشاءُ الشيك عبر واجهةٍ عامةٍ
+`accounting/services/journal.py` (`post_journal`)، وإنشاءُ الشيك عبر واجهةٍ عامةٍ
 أُضيفت لهذا الغرض (`accounting/api.py` — `ensure_incoming_cheque`).
 """
 from decimal import Decimal

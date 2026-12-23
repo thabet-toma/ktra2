@@ -99,7 +99,7 @@
 الشجرة في `GroupedItemsTable.tsx` تنتهي عند المنتج: صفوف `family_id` تتجمّع بمجموع أرصدة برانداتها في `frontend_v2/utils/familyGrouping.ts`؛ و`ProductSerializer` يكسب `family_id`/`family_name` و`family_brand_count`؛ `_complete_families` يجلب إخوة عائلات الصفحة في استعلام واحد بطلب `complete_families=1` وترتيب `-id`؛ فلتر البراند لا يكمل ولا يجمّع، وبحث الواجهة وحده يُسقط التجميع؛ صف البراند الواحد كإخوته، ومربّع الضم وتحرير الاسم على صف البراند؛ والكرت يعرض براندات المنتج عبر محدِّد `family`، و`category` حقل عائلة واحد ينقله `sync_family_from_product`.
 
 ## الاعتماديات
-**يعتمد على:** استيرادات كسولة داخل الدوال — على مستوى الوحدة `tenants` و`partners` فقط: `sales/models.py` (`SalesSettings`) للمخزون السالب ونمط التسلسل ونموذج التكلفة؛ `sales/services/` لـ`reserved_quantity_map` و`last_sale_price`؛ `logistics/models.py` لـ`PurchaseInvoice`/`PurchaseSettings`؛ `accounting/services.py` (`post_journal`) للجرد وفرق التسوية؛ و`accounting/models.py` (`Account`) عبر FKs نصية.
+**يعتمد على:** استيرادات كسولة داخل الدوال — على مستوى الوحدة `tenants` و`partners` فقط: `sales/models.py` (`SalesSettings`) للمخزون السالب ونمط التسلسل ونموذج التكلفة؛ `sales/services/` لـ`reserved_quantity_map` و`last_sale_price`؛ `logistics/models.py` لـ`PurchaseInvoice`/`PurchaseSettings`؛ `accounting/services/journal.py` (`post_journal`) للجرد وفرق التسوية؛ و`accounting/models.py` (`Account`) عبر FKs نصية.
 **يعتمد عليه:** `sales` (`sales/services/flow.py` (`deliver_invoice_lines`))؛ `logistics` (`logistics/services.py` (`receive_purchase_invoice`، `void_goods_receipt`))؛ `accounting`؛ `core` (`core/dashboard_api.py`، `core/reports/`، `core/pricing.py`)؛ `after_sales` (`after_sales/services.py` (`warranty_coverage`))؛ `bridge`.
 
 ## قواعد لا يجوز كسرها

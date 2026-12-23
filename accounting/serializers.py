@@ -489,7 +489,7 @@ class ChequeSerializer(serializers.ModelSerializer):
     bank_branch_display = serializers.SerializerMethodField(read_only=True)
     deposit_bank_account_name = serializers.SerializerMethodField(read_only=True)
     # CHQ-3: الحالة بتسميتها الصحيحة حسب الاتجاه، والحركات المتاحة الآن —
-    # من جدولَي الانتقالات في `accounting/services.py`. كانت الواجهة تحمل
+    # من جدولَي الانتقالات في `accounting/services/cheque_states.py`. كانت الواجهة تحمل
     # نسختها من الجدول والتسميات، فتفترق النسختان بلا أن يشعر أحد.
     status_label = serializers.SerializerMethodField(read_only=True)
     allowed_movements = serializers.SerializerMethodField(read_only=True)

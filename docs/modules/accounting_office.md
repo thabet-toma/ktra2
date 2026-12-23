@@ -294,7 +294,7 @@
 - `official_invoicing`/`auto_send` مقفلان و`data_export_reminder` يولّد `data_export_due` شهرياً بمفتاح شهر.
 
 ## الاعتماديات
-**يعتمد على:** `tenants` (`Tenant` و`UserCompanyMembership` و`COMPANY_TEMPLATES` و`TenantBook`)؛ `core` (`require_module` و`core.access` و`ApiAuthAndUser` و`core.activity` و`core.terminology`)؛ `partners` (الطرف وحساب ذمته)؛ `accounting` عبر واجهته العامة (`accounting/api.py` و`accounting/services.py` لا `accounting.models`)؛ `docshare` (`docs/modules/docshare.md`)؛ `frontend_v2` (`frontend_v2/services/restApi.ts` و`frontend_v2/utils/printReport.ts`).
+**يعتمد على:** `tenants` (`Tenant` و`UserCompanyMembership` و`COMPANY_TEMPLATES` و`TenantBook`)؛ `core` (`require_module` و`core.access` و`ApiAuthAndUser` و`core.activity` و`core.terminology`)؛ `partners` (الطرف وحساب ذمته)؛ `accounting` عبر واجهته العامة (`accounting/api.py` و`accounting/services/` لا `accounting.models`)؛ `docshare` (`docs/modules/docshare.md`)؛ `frontend_v2` (`frontend_v2/services/restApi.ts` و`frontend_v2/utils/printReport.ts`).
 **يعتمد عليه:** لا شيء بعد؛ لا استيراد من الموديول خارج شاشته ووثيقته، وكل ما يأخذه من `core` واجهة عامة بلا داخليات فلا سطر `ignore_imports` في `.importlinter`.
 
 ## قواعد لا يجوز كسرها

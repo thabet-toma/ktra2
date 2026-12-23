@@ -12,6 +12,7 @@
 
 | التاريخ | Commit | التغيير |
 |---|---|---|
+| 2026-12-23 | `—` | **SPLIT-6**: حُوّل `accounting/services.py` إلى حزمة `accounting/services/` باثنتين وعشرين وحدة بنقلٍ خالص بلا تغيير سلوك، مع إعادة تصدير الأسماء وإعادة توجيه الـpatch والمراجع؛ لتقليص الملف الضخم (5,199 سطراً) وتفكيكه باتجاه اعتمادٍ واحد (خطة `docs/decisions/big_files_and_cycles.md`). |
 | 2026-12-23 | `3a109c29` | **CYCLE-3**: قُطعت روابط `core` و`sales` بـ`after_sales` — مزوّدا المسح (الكفالة وأوامر الصيانة) وتقارير الوحدة (`after_sales/reports.py`) وأحداث فاتورة البيع الخمسة تُسجَّل في `AfterSalesConfig.ready()` عبر `core/hooks.py`، مع عقدَي forbidden في `.importlinter` يمنعان رجوعها، بلا تغيير سلوك ولا هجرات. |
 | 2026-12-23 | `3bc9ad62` | **CYCLE-2**: قُطعت روابط الاستيراد المعكوسة الأربعة (`core` ⊬ `bridge`/`device_registry`، و`hr.notify` ⊬ `bridge`، و`tenants` ⊬ `inventory`) عبر سجلّات خطّافات في `core/hooks.py` يسجّلها أصحابها في `AppConfig.ready()`، مع عقود forbidden في `.importlinter` تمنع رجوعها، بلا تغيير سلوك ولا هجرات. |
 | 2026-12-23 | `bd5d5824` | **CYCLE-1**: قُطعت روابط الاستيراد المعكوسة الأربعة (`inventory` ⊬ `store` بنقل مخبأ المتجر إلى `core/store_cache.py`، و`logistics` ⊬ `import_file` بسجلّ خطّاف إثراء رحلة الاستيراد، و`tenants` ⊬ `sales`/`partners` بنقل أمر `seed_load_test_data` إلى تطبيق `load_tests`) مع عقود forbidden في `.importlinter` تمنع رجوعها، بلا تغيير سلوك ولا هجرات. |

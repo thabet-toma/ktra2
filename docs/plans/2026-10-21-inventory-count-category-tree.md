@@ -227,7 +227,7 @@
 TASK-ID: S1
 TIER: T3 deep
 EXECUTOR: sonnet-implementer (Sonnet 5.5) — مسار مخزون+قيود
-CONTEXT: inventory/services.py (post_stocktake, _next_doc_number) · accounting/services.py (next_document_number) ·
+CONTEXT: inventory/services.py (post_stocktake, _next_doc_number) · accounting/services/numbering.py (next_document_number) ·
   tenants/models.py (TenantBook.get_next_number) · inventory/views.py (StocktakeViewSet.post_doc) ·
   inventory/tests/test_inventory_documents.py · ARCHITECTURE.md §5 · docs/modules/inventory.md (الجرد)
 GOAL: ترحيل الجرد آمنٌ تحت التزامن ويُرقَّم من TenantBook.

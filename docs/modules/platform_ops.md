@@ -174,7 +174,7 @@
 29. `policy_snapshot` وقت الإنشاء و`content_snapshot` وقت التقديم ولا تُعدَّلان خارجياً. `platform_ops/models.py` (`WorkOrderDeliverable`)
 30. `visibility` إلزامي على `WorkOrderComment` والداخلي لا يظهر لأي استعلام زبون. `platform_ops/models.py` (`WorkOrderComment`)
 31. لا `__date` على أعمدة الوقت؛ الفلترة عبر `core/date_ranges.py`. `core/date_ranges.py` (`filter_local_date_range`)
-32. كل قيد محاسبي عبر `post_journal` وكل حركة مخزون عبر `record_stock_movement`. `accounting/services.py` (`post_journal`) · `inventory/services.py` (`record_stock_movement`)
+32. كل قيد محاسبي عبر `post_journal` وكل حركة مخزون عبر `record_stock_movement`. `accounting/services/journal.py` (`post_journal`) · `inventory/services.py` (`record_stock_movement`)
 33. المفتاح مهشّر SHA-256 فقط؛ الرمز الخام يظهر مرة واحدة ولا يُحفظ. `platform_ops/services/integration_keys.py` (`generate_integration_key`)
 34. الاستقبال ليس `AllowAny` ويُصادق بالمفتاح لا بجلسة/توكن. `platform_ops/authentication.py` (`HasValidIntegrationKey`)
 35. الشركة من المفتاح لا الحمولة. `platform_ops/services/integration_keys.py` (`authenticate_integration_key`)

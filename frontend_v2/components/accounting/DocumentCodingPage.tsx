@@ -11,7 +11,7 @@
  * اسمٍ رُمِّز من قبل، وتجاوز الاقتراح مجرّد كتابةٍ فوقه — بلا سؤال ولا تحذير.
  *
  * **متابعة #85 — عمود «طريقة الدفع»**: الافتراضي `cash` (`utils/codingRowPaymentMethod.ts`)
- * بعد تحقّق — `resolve_cash_account` (`accounting/services.py`) يحلّ صندوقاً
+ * بعد تحقّق — `resolve_cash_account` (`accounting/services/cash_accounts.py`) يحلّ صندوقاً
  * (1101 المزروع في `client_book`) لدفترٍ طازج بلا رمي، ولا حارس رصيدٍ سالبٍ
  * يمنع الترحيل في هذه الوحدة، فـ«نقد» يعمل من اليوم الأول. صفّ «نقد» يُرفق
  * بصندوق الشركة الافتراضي إن عُرف (`utils/cashBox.ts` — `pickDefaultCashAccount`،

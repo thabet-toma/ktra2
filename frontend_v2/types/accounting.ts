@@ -59,7 +59,7 @@ export interface AccountingPartner {
 
 /**
  * CHQ-3: حركة متاحة الآن على الشيك — رمزها وتسميتها وما تطلبه من مدخلات.
- * تأتي جاهزةً من `allowed_movement_options` في `accounting/services.py`:
+ * تأتي جاهزةً من `allowed_movement_options` في `accounting/services/cheque_states.py`:
  * الواجهة لا تملك جدول انتقالات ولا تعرف أي حركة تحتاج حساباً بنكياً.
  */
 export interface ChequeMovementOption {

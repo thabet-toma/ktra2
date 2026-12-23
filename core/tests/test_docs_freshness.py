@@ -79,11 +79,11 @@ MODULE_DOC_EXEMPTIONS = {
 
 # ── أنماط الالتقاط (نمط واحد لكل شيء — لا تُعقّدها) ──────────────────────────
 #: مسار ملف داخل backticks، مع رقم سطر اختياري: `core/tenant_utils.py` أو
-#: `accounting/services.py:479`
+#: `accounting/services/journal.py:479`
 PATH_RE = re.compile(r"`([A-Za-z_][\w./-]*\.(?:py|ts|tsx|md|cfg|ini|yml|json|txt))(?::(\d+))?`")
 #: مجلد/حزمة داخل backticks: `logistics/views/`
 DIR_RE = re.compile(r"`([A-Za-z_][\w./-]*/)`")
-#: رمز يتبع مساراً مباشرةً: `accounting/services.py` (`post_journal`)
+#: رمز يتبع مساراً مباشرةً: `accounting/services/journal.py` (`post_journal`)
 SYMBOL_RE = re.compile(
     r"`([A-Za-z_][\w./-]*\.py)(?::\d+)?`\s*\(`([A-Za-z_]\w*)`\)"
 )
@@ -154,7 +154,7 @@ class DocsFreshnessTest(SimpleTestCase):
 
         «يظهر» لا «معرَّف» عمداً: الوثائق توثّق مواضع **الاستعمال** أيضاً
         (`partners/views.py` يستدعي `partner_account_statement` المعرَّف في
-        `accounting/services.py`). ما يهمّ الحارسَ أن الرمز لم يُحذَف أو
+        `accounting/services/partner_statement.py`). ما يهمّ الحارسَ أن الرمز لم يُحذَف أو
         يُعَد تسميته — وحينها يختفي من الملف كلياً.
         """
         roots = _known_roots()

@@ -9,7 +9,7 @@
  *   إعداد الشركة ← صندوق المستخدم الافتراضي ← صندوق مطابق للعملة ←
  *   افتراضي الشركة ← لا شيء (يحلّه الخادم بسلّمه نفسه).
  *
- * الرجوع بـ`null` مقصود: الخادم (`accounting/services.py` (`resolve_cash_account`))
+ * الرجوع بـ`null` مقصود: الخادم (`accounting/services/cash_accounts.py` (`resolve_cash_account`))
  * يحلّ الفارغ بالسلّم ذاته ويرمي خطأً إرشادياً إن عجز — أفضل من تخمينٍ صامت.
  */
 import type { CashBoxLedgerLink } from "../services/accountingApi";

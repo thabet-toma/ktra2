@@ -110,7 +110,7 @@ export const TIPS: readonly Tip[] = [
       'الربط بلا قيدٍ جديد — الرصيد ينزل والفاتورة تُقفل.',
     ],
   },
-  // accounting/services.py (`INCOMING_TRANSITIONS` / `OUTGOING_TRANSITIONS`)
+  // accounting/services/cheque_states.py (`INCOMING_TRANSITIONS` / `OUTGOING_TRANSITIONS`)
   {
     key: 'accounting.cheque-lifecycle',
     view: 'accounting-cheques',

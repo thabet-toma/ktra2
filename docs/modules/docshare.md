@@ -122,7 +122,7 @@ location /s/ { proxy_pass http://127.0.0.1:8000; proxy_set_header Host $host;
 **وإن رُفض هذا السطر**: `DOCSHARE_PUBLIC_PATH=/api/share` في البيئة يكفي (الافتراضي `/s`)؛ وأساس الرابط يُقرأ من `DOCSHARE_PUBLIC_BASE_URL` في `core/settings.py` لا من ترويسة `Host`.
 
 ## الاعتماديات
-**يعتمد على:** `core`؛ `tenants` (`models`، `letterhead`)؛ `sales` و`logistics` و`inventory` (`models`، `services`)؛ `after_sales` (`models`، `services`، `certificates`)؛ و`accounting_office` (`models` أعلى الملف، والباقي كسولاً)، و`accounting/services.py` (`get_exchange_rate`) كسولاً. `.importlinter` يمنعه من `sales.serializers`/`sales.views`/`logistics.views`/`accounting.models`.
+**يعتمد على:** `core`؛ `tenants` (`models`، `letterhead`)؛ `sales` و`logistics` و`inventory` (`models`، `services`)؛ `after_sales` (`models`، `services`، `certificates`)؛ و`accounting_office` (`models` أعلى الملف، والباقي كسولاً)، و`accounting/services/currency.py` (`get_exchange_rate`) كسولاً. `.importlinter` يمنعه من `sales.serializers`/`sales.views`/`logistics.views`/`accounting.models`.
 **يعتمد عليه:** `accounting_office` (روابط المكتب وأوراقه)؛ `logistics` (`logistics/services.py`، `logistics/serializers/procurement.py`، `logistics/views/procurement.py`)؛ `inventory` (`inventory/services.py`، `inventory/views.py`)؛ `store/views.py` (`is_crawler`)؛ و`core/urls.py` (المسارات)؛ و`logistics/models.py` في وصف عطل `doc_type`/`ActivityLog.action`.
 
 ## قواعد لا يجوز كسرها

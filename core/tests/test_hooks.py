@@ -28,8 +28,8 @@ class TaxPeriodHookRegistryTest(TestCase):
         self.assertEqual(calls, [(7, "2026-08-01")])
 
     def test_post_journal_runs_guard_before_creating_a_journal(self):
-        with patch("accounting.services.validate_fiscal_period"), patch(
-            "accounting.services.run_tax_period_guards",
+        with patch("accounting.services.journal.validate_fiscal_period"), patch(
+            "accounting.services.journal.run_tax_period_guards",
             side_effect=ValidationError("الفترة مقفلة"),
         ) as guard:
             with self.assertRaisesMessage(ValidationError, "الفترة مقفلة"):

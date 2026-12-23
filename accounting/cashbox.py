@@ -43,7 +43,7 @@ def resolve_default_cash_box_account(tenant):
     كان محلّاً ثانياً لا يتحادث مع محلّ المستندات: دفعات الاستيراد تسقط على
     «أول صندوق USD» بينما السندات تسقط على «1101 النقدية» — صندوقان مختلفان
     لشركةٍ واحدة بلا سبب. المحلّ الواحد الآن
-    `accounting/services.py` (`resolve_cash_account`).
+    `accounting/services/cash_accounts.py` (`resolve_cash_account`).
 
     الترتيب (كما كان):
     1) DEFAULT_CASH_BOX_EXTERNAL_ID من الإعدادات → CashBoxLedgerAccount

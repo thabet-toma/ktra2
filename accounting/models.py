@@ -439,7 +439,7 @@ class Cheque(models.Model):
     # الخدمات لا)، وميتَين إنتاجياً: لا مستدعي لهما خارج اختبارهما، لأن الحالة
     # تتغير حصراً عبر `accounting.services.transfer_cheque` التي ترحّل القيد
     # وتكتب الحركة. المصدر الواحد الآن: `INCOMING_TRANSITIONS` /
-    # `OUTGOING_TRANSITIONS` في `accounting/services.py`.
+    # `OUTGOING_TRANSITIONS` في `accounting/services/cheque_states.py`.
 
     def __str__(self):
         return f"Cheque {self.cheque_number} - {self.amount}"
@@ -533,7 +533,7 @@ class CashBoxLedgerAccount(models.Model):
 
     T-CASHBOX M2: كان مجرّد «جسر ربط» لصندوق خارجي (مستند مرآة
     `cashBoxes/{id}`)، فصار هو الصندوق نفسه: يُنشأ خادمياً بمعاملة واحدة
-    (`accounting/services.py` (`create_cash_box`)) تكتب الحساب والربط ووثيقة
+    (`accounting/services/cash_boxes.py` (`create_cash_box`)) تكتب الحساب والربط ووثيقة
     المرآة معاً. `external_id` يبقى مفتاح التوافق مع قرّاء المرآة القدامى
     ويولّده الخادم إن لم يُمرَّر.
     """

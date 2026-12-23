@@ -391,7 +391,7 @@ python manage.py test --settings=core.test_settings
      ensure_partner_account(tenant, partner, account_type) -> Account
      get_account_by_code(tenant, code) -> Account
    أضف docstring لكل دالة يوضح الاستدعاء وضمانات الـatomicity.
-   أعد استخدام accounting/services.py الموجود — لا تعيد كتابة منطق الترحيل.
+   أعد استخدام accounting/services/ الموجود — لا تعيد كتابة منطق الترحيل.
 
 2. رحّل نقاط الاستدعاء **واحدة واحدة**، بهذا الترتيب، وبـcommit منفصل لكل وحدة:
    أ. logistics/views.py:1223-1265 (إنشاء/عكس القيود يدوياً) — الأخطر والأوضح
