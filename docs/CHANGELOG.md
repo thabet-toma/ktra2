@@ -12,7 +12,7 @@
 
 | التاريخ | Commit | التغيير |
 |---|---|---|
-| 2026-12-23 | `—` | **SPLIT-7**: حُوّل `logistics/services.py` (6,471 سطراً) إلى حزمة `logistics/services/` بست عشرة وحدة مع `__init__.py` يعيد تصدير الأسماء الـ138، بنقلٍ خالص بلا تغيير سلوك، وإعادة توجيه الـpatch والمراجع و`.importlinter`؛ لتقليص الملف الضخم وفكّ اعتماده باتجاهٍ واحد (خطة `docs/decisions/big_files_and_cycles.md`). |
+| 2026-12-23 | `a99b3e29` | **SPLIT-7**: حُوّل `logistics/services.py` (6,471 سطراً) إلى حزمة `logistics/services/` بست عشرة وحدة مع `__init__.py` يعيد تصدير الأسماء الـ138، بنقلٍ خالص بلا تغيير سلوك، وإعادة توجيه الـpatch والمراجع و`.importlinter`؛ لتقليص الملف الضخم وفكّ اعتماده باتجاهٍ واحد (خطة `docs/decisions/big_files_and_cycles.md`). |
 | 2026-12-23 | `6ed3e5f6` | **SPLIT-6**: حُوّل `accounting/services.py` إلى حزمة `accounting/services/` باثنتين وعشرين وحدة بنقلٍ خالص بلا تغيير سلوك، مع إعادة تصدير الأسماء وإعادة توجيه الـpatch والمراجع؛ لتقليص الملف الضخم (5,199 سطراً) وتفكيكه باتجاه اعتمادٍ واحد (خطة `docs/decisions/big_files_and_cycles.md`). |
 | 2026-12-23 | `3a109c29` | **CYCLE-3**: قُطعت روابط `core` و`sales` بـ`after_sales` — مزوّدا المسح (الكفالة وأوامر الصيانة) وتقارير الوحدة (`after_sales/reports.py`) وأحداث فاتورة البيع الخمسة تُسجَّل في `AfterSalesConfig.ready()` عبر `core/hooks.py`، مع عقدَي forbidden في `.importlinter` يمنعان رجوعها، بلا تغيير سلوك ولا هجرات. |
 | 2026-12-23 | `3bc9ad62` | **CYCLE-2**: قُطعت روابط الاستيراد المعكوسة الأربعة (`core` ⊬ `bridge`/`device_registry`، و`hr.notify` ⊬ `bridge`، و`tenants` ⊬ `inventory`) عبر سجلّات خطّافات في `core/hooks.py` يسجّلها أصحابها في `AppConfig.ready()`، مع عقود forbidden في `.importlinter` تمنع رجوعها، بلا تغيير سلوك ولا هجرات. |
