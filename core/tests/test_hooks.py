@@ -264,3 +264,153 @@ class NewCompanySeederRegistryTest(TestCase):
                 run_new_company_seeders(
                     tenant="t", services=[], account_map={},
                 )
+
+
+class ScanWarrantyProviderRegistryTest(TestCase):
+    def test_non_callable_provider_is_rejected(self):
+        from core.hooks import register_scan_warranty_provider
+
+        with patch("core.hooks._scan_warranty_providers", []):
+            with self.assertRaisesRegex(
+                TypeError, "scan warranty provider must be callable",
+            ):
+                register_scan_warranty_provider("not callable")
+
+    def test_registration_is_idempotent(self):
+        from core.hooks import register_scan_warranty_provider, scan_warranty
+
+        def provider(tenant_id, term):
+            return {"covered": True, "tenant_id": tenant_id, "term": term}
+
+        with patch("core.hooks._scan_warranty_providers", []) as registry:
+            register_scan_warranty_provider(provider)
+            register_scan_warranty_provider(provider)
+            self.assertEqual(registry, [provider])
+            self.assertEqual(
+                scan_warranty(7, "SN-1"),
+                {"covered": True, "tenant_id": 7, "term": "SN-1"},
+            )
+
+    def test_empty_registry_returns_none(self):
+        from core.hooks import scan_warranty
+
+        with patch("core.hooks._scan_warranty_providers", []):
+            self.assertIsNone(scan_warranty(7, "SN-1"))
+
+
+class ScanServiceOrderProviderRegistryTest(TestCase):
+    def test_non_callable_provider_is_rejected(self):
+        from core.hooks import register_scan_service_order_provider
+
+        with patch("core.hooks._scan_service_order_providers", []):
+            with self.assertRaisesRegex(
+                TypeError, "scan service order provider must be callable",
+            ):
+                register_scan_service_order_provider("not callable")
+
+    def test_registration_is_idempotent(self):
+        from core.hooks import (
+            register_scan_service_order_provider,
+            scan_service_orders,
+        )
+
+        def provider(tenant_id, term, limit):
+            return [{"id": 1, "tenant_id": tenant_id, "term": term, "limit": limit}]
+
+        with patch("core.hooks._scan_service_order_providers", []) as registry:
+            register_scan_service_order_provider(provider)
+            register_scan_service_order_provider(provider)
+            self.assertEqual(registry, [provider])
+            self.assertEqual(
+                scan_service_orders(7, "SN-1", 5),
+                [{"id": 1, "tenant_id": 7, "term": "SN-1", "limit": 5}],
+            )
+
+    def test_empty_registry_returns_empty_list(self):
+        from core.hooks import scan_service_orders
+
+        with patch("core.hooks._scan_service_order_providers", []):
+            self.assertEqual(scan_service_orders(7, "SN-1", 5), [])
+
+
+class SaleEventHookRegistryTest(TestCase):
+    def test_non_callable_handler_is_rejected(self):
+        from core.hooks import SALE_POSTED, register_sale_event_handler
+
+        with patch("core.hooks._sale_event_handlers", {}):
+            with self.assertRaisesRegex(
+                TypeError, "sale event handler must be callable",
+            ):
+                register_sale_event_handler(SALE_POSTED, "not callable")
+
+    def test_registration_is_idempotent(self):
+        from core.hooks import (
+            SALE_POSTED,
+            register_sale_event_handler,
+            run_sale_event,
+        )
+
+        calls = []
+
+        def handler(invoice):
+            calls.append(invoice)
+
+        with patch("core.hooks._sale_event_handlers", {}) as registry:
+            register_sale_event_handler(SALE_POSTED, handler)
+            register_sale_event_handler(SALE_POSTED, handler)
+            self.assertEqual(registry, {SALE_POSTED: [handler]})
+            run_sale_event(SALE_POSTED, "invoice")
+            self.assertEqual(calls, ["invoice"])
+
+    def test_every_known_event_is_accepted(self):
+        from core.hooks import (
+            SALE_CANCELLED,
+            SALE_POSTED,
+            SALE_RETURN_POSTED,
+            SALE_RETURN_UNPOSTED,
+            SALE_UNPOSTED,
+            register_sale_event_handler,
+        )
+
+        events = (
+            SALE_POSTED, SALE_RETURN_POSTED, SALE_CANCELLED,
+            SALE_UNPOSTED, SALE_RETURN_UNPOSTED,
+        )
+
+        def handler(invoice):
+            pass
+
+        with patch("core.hooks._sale_event_handlers", {}) as registry:
+            for event in events:
+                register_sale_event_handler(event, handler)
+            self.assertEqual(set(registry), set(events))
+
+    def test_unknown_event_is_rejected_at_registration_and_dispatch(self):
+        from core.hooks import register_sale_event_handler, run_sale_event
+
+        with patch("core.hooks._sale_event_handlers", {}):
+            with self.assertRaisesRegex(ValueError, "unknown sale event"):
+                register_sale_event_handler("not_an_event", lambda invoice: None)
+            with self.assertRaisesRegex(ValueError, "unknown sale event"):
+                run_sale_event("not_an_event", object())
+
+    def test_empty_registry_is_a_noop(self):
+        from core.hooks import SALE_POSTED, run_sale_event
+
+        with patch("core.hooks._sale_event_handlers", {}):
+            self.assertIsNone(run_sale_event(SALE_POSTED, object()))
+
+    def test_handler_exception_propagates(self):
+        from core.hooks import (
+            SALE_POSTED,
+            register_sale_event_handler,
+            run_sale_event,
+        )
+
+        def handler(invoice):
+            raise ValidationError("فشل إنشاء البطاقة")
+
+        with patch("core.hooks._sale_event_handlers", {}):
+            register_sale_event_handler(SALE_POSTED, handler)
+            with self.assertRaisesMessage(ValidationError, "فشل إنشاء البطاقة"):
+                run_sale_event(SALE_POSTED, object())

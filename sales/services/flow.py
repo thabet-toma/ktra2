@@ -36,6 +36,7 @@ from inventory.services import product_display_name, record_stock_movement
 from partners.models import Partner, PartnerGroup
 from accounting.api import ensure_partner_account
 from core.active_guard import assert_active_for_posting
+from core.hooks import SALE_POSTED, SALE_RETURN_POSTED, run_sale_event
 from tenants.models import Tenant
 
 from sales.models import (
@@ -1917,17 +1918,13 @@ def post_sales_invoice(
             consume_sales_serials(invoice, lines)
             # THA-24: بطاقة الكفالة نسخةٌ تُصرف للوحدة التي ذهبت للزبون، فلا
             # تُنشأ إلا بعد استهلاك الوحدات أعلاه. صفر أثر لشركة غير مرخّصة.
-            from after_sales.services import create_auto_warranty_cards
-
-            create_auto_warranty_cards(invoice)
+            run_sale_event(SALE_POSTED, invoice)
         elif kind == SalesInvoice.INVOICE_KIND_SALE_RETURN:
             restore_returned_sales_serials(invoice, lines)
             # #222: البضاعة رجعت ⇒ بطاقة كفالتها تنتهي بواقعةٍ مؤرَّخة بتاريخ
             # المرجع. **بعد** الاستعادة لا قبلها: هي التي تكتب `return_line`
             # الذي يُسمّي الوحدة المرتجعة بعينها.
-            from after_sales.services import on_sales_return_posted
-
-            on_sales_return_posted(invoice)
+            run_sale_event(SALE_RETURN_POSTED, invoice)
 
         create_audit_log(
             tenant=invoice.tenant,

@@ -22,9 +22,10 @@
 
 هذا الملف يسكن في `core` لأنه يجمع مصادر من وحداتٍ لا يجوز لبعضها أن يعرف
 بعضاً: `inventory` ممنوع من استيراد `sales`/`logistics` (`.importlinter`)،
-و`after_sales` يستورد `inventory` فعكسُه دورة. والأجهزة الحسّاسة تأتيه عبر
-`core/hooks.py` (`scan_devices` و`imei_is_valid`) لا باستيراد. كل استيراداته
-كسولة داخل الدوال كنمط المستودع.
+و`after_sales` يستورد `inventory` فعكسُه دورة. والأجهزة الحسّاسة والكفالة
+وأوامر الصيانة تأتيه عبر `core/hooks.py` (`scan_devices` و`imei_is_valid`
+و`scan_warranty` و`scan_service_orders`) لا باستيراد. كل استيراداته كسولة داخل
+الدوال كنمط المستودع.
 """
 from __future__ import annotations
 
@@ -151,18 +152,9 @@ def _warranty_for(tenant_id: int, term: str, scope: dict) -> dict | None:
     """
     if not (scope["warranty"] and term):
         return None
-    from after_sales.services import warranty_coverage
+    from core.hooks import scan_warranty
 
-    coverage = warranty_coverage(tenant_id, term)
-    # `unit` داخل التغطية يكرّر ما في البطاقة أصلاً — نُسقطه كي لا يحمل الردّ
-    # رقمَي «العميل» من مصدرين قد يتباعدان على الشاشة.
-    return {
-        "covered": coverage["covered"],
-        "repair_covered": coverage["repair_covered"],
-        "supplier_covered": coverage.get("supplier_covered", False),
-        "cards": coverage["cards"],
-        "replaced_by": coverage["replaced_by"],
-    }
+    return scan_warranty(tenant_id, term)
 
 
 def _service_orders_for(tenant_id: int, term: str, scope: dict) -> list[dict]:
@@ -174,21 +166,9 @@ def _service_orders_for(tenant_id: int, term: str, scope: dict) -> list[dict]:
     """
     if not (scope["orders"] and term):
         return []
-    from after_sales.models import ServiceOrder
+    from core.hooks import scan_service_orders
 
-    return [
-        {
-            "id": order.pk,
-            "order_number": order.order_number,
-            "order_date": order.order_date.isoformat() if order.order_date else None,
-            "status": order.status,
-            "status_display": order.get_status_display(),
-            "complaint": (order.complaint or "")[:200],
-        }
-        for order in ServiceOrder.objects
-        .filter(tenant_id=tenant_id, serial=term)
-        .order_by("-order_date", "-id")[:EXACT_LIMIT]
-    ]
+    return scan_service_orders(tenant_id, term, EXACT_LIMIT)
 
 
 def _units(tenant_id: int, term: str, scope: dict) -> list[dict]:

@@ -154,7 +154,7 @@ class AfterSalesProductDisplayNameParityTest(APITestCase):
         self.assertEqual(
             ServiceOrderListSerializer().get_product_name(order), "جهازٌ حرّ")
 
-    # ── 4) core/reports/after_sales.py — التقارير الثلاثة ──
+    # ── 4) after_sales/reports.py — التقارير الثلاثة ──
 
     def test_warranties_expiring_report_shows_distinct_brand_names_for_siblings(self):
         p1, p2 = self._siblings("جهاز إنذار", "هانيويل", "بوش")
@@ -170,7 +170,7 @@ class AfterSalesProductDisplayNameParityTest(APITestCase):
             duration_months=12, end_date=end, source=WarrantyCard.SOURCE_MANUAL)
 
         from unittest import mock
-        with mock.patch("core.reports.after_sales.timezone.localdate", return_value=today):
+        with mock.patch("after_sales.reports.timezone.localdate", return_value=today):
             result = run_report(
                 "after-sales-warranties-expiring", self.tenant.TenantID, {"days": 30})
         names = {r["serial"]: r["device"] for r in result["rows"]}
@@ -186,7 +186,7 @@ class AfterSalesProductDisplayNameParityTest(APITestCase):
             source=WarrantyCard.SOURCE_MANUAL)
         from unittest import mock
         with mock.patch(
-            "core.reports.after_sales.timezone.localdate", return_value=date(2026, 6, 15),
+            "after_sales.reports.timezone.localdate", return_value=date(2026, 6, 15),
         ):
             result = run_report(
                 "after-sales-warranties-expiring", self.tenant.TenantID, {"days": 60})

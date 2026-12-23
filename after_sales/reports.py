@@ -17,7 +17,7 @@ from decimal import Decimal
 
 from django.utils import timezone
 
-from ._framework import (
+from core.reports._framework import (
     KIND_DATE,
     KIND_INT,
     KIND_MONEY,

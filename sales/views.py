@@ -23,6 +23,12 @@ from core.activity import (
     snapshot_fields,
 )
 from core.concurrency import OptimisticConcurrencyMixin
+from core.hooks import (
+    SALE_CANCELLED,
+    SALE_RETURN_UNPOSTED,
+    SALE_UNPOSTED,
+    run_sale_event,
+)
 from core.pagination import EnforcedPageNumberPagination
 from core.api_defaults import ApiAuthAndUser, PagePartnerBalanceMixin, POSTED_DOC_WARNING
 from core.plans import enforce_limits
@@ -465,9 +471,7 @@ class SalesInvoiceViewSet(
         # #222: بطاقات هذه الفاتورة معلَّقة (المسودّة لا تُنشئ بطاقة) — وبحذفها
         # لم يعد لها بيعٌ يعود. تبقى صفوفاً مؤرَّخة لا تُحذف: سجلُّ الجهاز عند
         # الزبون لا يختفي لأن ورقةً حُذفت عندنا.
-        from after_sales.services import on_sale_cancelled
-
-        on_sale_cancelled(instance)
+        run_sale_event(SALE_CANCELLED, instance)
         response = super().destroy(request, *args, **kwargs)
         deleted_details = describe_activity_changes(deleted_changes)
         log_activity(
@@ -515,15 +519,10 @@ class SalesInvoiceViewSet(
                 # THA-24 × #222: بطاقة الكفالة **تُعلَّق ولا تُحذف** — هويّتها
                 # مرساةُ أوامر الصيانة ورمزِ الشهادة، وإعادة الترحيل تُحييها
                 # بنفس الـ`id`. ومرجعُ البيع يعكس ما أنهاه هو. اليدوية لا تُمَسّ.
-                from after_sales.services import (
-                    on_sale_unposted,
-                    on_sales_return_unposted,
-                )
-
                 if invoice.invoice_kind == SalesInvoice.INVOICE_KIND_SALE_RETURN:
-                    on_sales_return_unposted(invoice)
+                    run_sale_event(SALE_RETURN_UNPOSTED, invoice)
                 else:
-                    on_sale_unposted(invoice)
+                    run_sale_event(SALE_UNPOSTED, invoice)
                 result = unpost_document(
                     tenant_id=invoice.tenant_id,
                     reference_id=invoice.id,

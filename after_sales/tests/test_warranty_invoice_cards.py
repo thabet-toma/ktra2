@@ -10,8 +10,9 @@
 from datetime import date
 from decimal import Decimal
 
+from accounting.models import JournalHeader
 from after_sales.models import WarrantyCard, WarrantyCardEvent, WarrantyPolicy
-from inventory.models import Product
+from inventory.models import Product, StockMovement
 from sales.models import SalesInvoice, SalesInvoiceLine
 
 from .test_warranty import SALE_DATE
@@ -285,7 +286,11 @@ class FractionalQuantityRefusedTest(InvoiceCardTestBase):
         self.assertEqual(response.status_code, 400, response.content)
         invoice.refresh_from_db()
         self.assertEqual(invoice.status, SalesInvoice.STATUS_DRAFT)
+        self.assertIsNone(invoice.journal_id)
         self.assertEqual(self.cards(product=self.plain).count(), 0)
+        # الاستثناء من إنشاء البطاقة يُلغي الترحيل كلَّه: لا قيد ولا حركة مخزون.
+        self.assertFalse(JournalHeader.objects.filter(tenant=self.tenant).exists())
+        self.assertFalse(StockMovement.objects.filter(tenant=self.tenant).exists())
 
 
 class InvoiceCardTenantIsolationTest(InvoiceCardTestBase):

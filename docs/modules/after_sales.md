@@ -14,7 +14,8 @@
 - `after_sales/public_views.py` · `after_sales/public_urls.py` — العامة `AllowAny` (`/api/w/<token>`).
 - `after_sales/urls.py` — `SimpleRouter` لا `DefaultRouter`: جذر الأخير لا يحرسه `require_module` فيكشف الوحدة.
 - `after_sales/management/commands/repair_warranty_lifecycle.py` — إصلاح ما قبل #222، بلا كتابة إلا بـ`--apply`.
-- `after_sales/hooks.py` — جسور `core.hooks` للرقم التسلسلي والشراء.
+- `after_sales/hooks.py` — جسور `core.hooks`: الرقم التسلسلي والشراء، ومزوّدا المسح (الكفالة وأوامر الصيانة)، ومعالجات أحداث فاتورة البيع الخمسة.
+- `after_sales/reports.py` — تقارير الوحدة الثلاثة (تُسجَّل عند الإقلاع في `AfterSalesConfig.ready()`).
 
 ## الـModels
 - `WarrantyCard` — حالة مشتقّة بـ`status_on`، شروط ومصنع مجمّدان إلا بداية المصنع، بطاقة فاتورة (`method=invoice`) بلا `product_serial`، `verify_token` فريد لا يدور.
@@ -33,7 +34,7 @@
 **`after_sales/service_orders.py`** — `transition_status` البوابة (`delivered`: `apply_shop_days_extension` ثم `apply_repair_warranty` ثم `complete_replacement`)؛ `delivery_effects`؛ `intake_lookup`/`intake_card_lookup`/`intake_verdict`/`find_duplicate_open_order`.
 `repair_warranty_decision`، `replacement_blocker`، `validate_replacement_line`، `replacement_effects`، `post_covered_parts`، `unpost_covered_parts`، `returned_unit_serial`، `set_returned_unit_state`، `generate_service_invoice`، `detach_service_invoice`، `resolve_warranty_expense_account`، `resolve_labour_product`، `card_service_history`.
 **`after_sales/verify.py`** — `new_verify_token`، `mask_serial`، `public_view_model`، `verify_url`، `qr_svg`، `resolve_scan`.
-**`after_sales/hooks.py`** — `serial_requirement_provider`، `purchase_line_warranty_read`/`purchase_line_warranty_write`، `register_hooks`.
+**`after_sales/hooks.py`** — `serial_requirement_provider`، `purchase_line_warranty_read`/`purchase_line_warranty_write`، `scan_warranty_provider`، `scan_service_order_provider`، `register_hooks` (يسجّل معالجات الأحداث الخمسة من `after_sales/services.py`).
 
 ## الـendpoints
 الجرد في `docs/API_INDEX.md`؛ تحت `/api/after-sales/` عدا `/api/w/<token>`:
@@ -45,7 +46,7 @@
 - `/api/w/<token>` `AllowAny` بلا JS، `noindex`/`no-store`/`no-referrer`، خنق 30/دقيقة؛ مجهول/مشوَّه/مطفأة ⇒ 404، ونصّ المطفأة لا يحمل اسم الشركة؛ لا بحث بالرقم التسلسلي ولا عدّاد مشاهدات ولا كتابة.
 
 ## التقارير
-ثلاثة في `core/reports/after_sales.py` (فئة «خدمة ما بعد البيع») بلا شاشة خاصة:
+ثلاثة في `after_sales/reports.py` (فئة «خدمة ما بعد البيع»، تُسجَّل في `AfterSalesConfig.ready()`) بلا شاشة خاصة:
 - `after-sales-warranties-expiring` — تنتهي خلال `days` (30 افتراضاً، بلا المنتهية بواقعة)، `aftersales.warranty.view`.
 - `after-sales-open-orders` — عندنا بعمرها وما ينقص لإغلاقها، `aftersales.order.view`.
 - `after-sales-warranty-cost` — `SERVICE_ISSUE` بالتكلفة التاريخية وعمود «مصدر الكفالة» و`SERVICE_RESTOCK` سالبة بعمود «استبدال»، `aftersales.order.view`.
@@ -56,7 +57,7 @@
 
 ## الاعتماديات
 **يعتمد على:** `accounting` — api فقط (`post_document`، `unpost_document`، `ensure_account`) لا `accounting.models` (`.importlinter`)؛ `inventory` — services (`record_stock_movement`، `inventory/serials.py`، `inventory/services.py`)؛ `sales` — services (`get_or_create_sales_settings`، `next_invoice_number`، `recalculate_invoice_amounts`) وmodels؛ `core` — `modules`/`access`/`api_defaults` و`core/hooks.py`؛ `device_registry` — models قراءة فقط بلا FK، خلف فحص ترخيص الوحدة.
-**يعتمد عليه:** `sales` (#222 — كسول محروس بـ`module_enabled` في `sales/services/flow.py` و`sales/views.py`: `unpost_invoice` و`destroy`)؛ و`docshare/documents/aftersales_docs.py` (`build_warranty_card`).
+**يعتمد عليه:** `docshare/documents/aftersales_docs.py` (`build_warranty_card`)؛ و`sales` ينادي أحداث فاتورة البيع الخمسة عبر `core/hooks.py` (`run_sale_event`) التي يسجّلها `after_sales/hooks.py` في `AfterSalesConfig.ready()`، و`core/scan.py` يقرأ الكفالة وأوامر الصيانة عبر `core/hooks.py` (`scan_warranty`/`scan_service_orders`) — فلا يستورد `core` ولا `sales` `after_sales`.
 
 ## قواعد لا يجوز كسرها
 تفصيل كل قاعدةٍ ونصّها الكامل في `docs/history/modules/after_sales.md` تحت الرقم نفسه.
@@ -109,7 +110,7 @@
 47. **`phone_key` مشتق لا يكتب من الخارج:** `editable=False` يحفظه الحفظ والـbulk_create؛ وأي إنشاء آخر يمر `phone_key_of`؛ وهجرة `0019` تحمل نسخة تطبيع مستقلة لا يغيّرها تعديل `phone_key_of`، وتعديلهما معاً يستلزم هجرة ملء جديدة؛ والبحث بالهاتف لـ9–14 رقماً فقط. `after_sales/models.py` (`phone_key_of`).
 48. **المعطوب لا يعود بأعلى من كلفة دخوله:** كلفة `SERVICE_RESTOCK` الأصغر من صرف البديل وكلفة الوحدة التاريخية، وغياب إحداهما يحكم للأخرى وإلا فلا قيد؛ و`SERVICE_RESTOCK` و`SERVICE_WARRANTY_RECOVERY` خارج `sales_cogs_map`، والتراجع عنهما بـ`unpost_document` بهذين النوعين وحدهما؛ و«أتلف» لا يمس مخزوناً ولا قيداً وتبقى `defective`. `after_sales/service_orders.py` (`set_returned_unit_state`).
 49. **الأمر المفتوح المكرر يحتاج سبباً:** `perform_create` غير محصّن ضد السباق، و`duplicate_open_reason` يكتب حدثاً بالسبب وإلا 409. `after_sales/views.py` (`ServiceOrderViewSet`).
-50. **تقارير الوحدة محروسة بالترخيص:** الثلاثة تحمل `module="after_sales"` فيرد `report_run` **404 لا 403** وتختفي من الفهرس. `core/reports_api.py` (`report_run`). (التفصيل: docs/history/modules/after_sales.md §التقارير)
+50. **تقارير الوحدة محروسة بالترخيص:** الثلاثة في `after_sales/reports.py` تحمل `module="after_sales"` فيرد `report_run` **404 لا 403** وتختفي من الفهرس. `core/reports_api.py` (`report_run`). (التفصيل: docs/history/modules/after_sales.md §التقارير)
 51. **حالة الكفالة مشتقّة لا مخزّنة:** `status_on` يقدّم الانتهاء بواقعة (`ended_on`) ثم الإلغاء (`voided_at`، طبقة التاجر وحدها) ثم `end_date`؛ وكل فلترة على `end_date` تمرّ من `active_on`/`expired_on`، وهما تستثنيان المنتهية بواقعة والملغاة، ولا مقارنة حرّة في مكان آخر. `after_sales/models.py` (`WarrantyCardQuerySet`). (التفصيل: docs/history/modules/after_sales.md §الغرض)
 
 ## الاختبارات

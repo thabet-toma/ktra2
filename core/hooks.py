@@ -132,6 +132,8 @@ _mirror_role_providers = []
 _notification_writers = []
 _imei_validators = []
 _scan_device_providers = []
+_scan_warranty_providers = []
+_scan_service_order_providers = []
 _new_company_seeders = []
 
 
@@ -215,6 +217,46 @@ def scan_devices(tenant_id, term, limit) -> list:
     return []
 
 
+def register_scan_warranty_provider(provider) -> None:
+    """سجّل مزوّد تغطية الكفالة — `provider(tenant_id, term) -> dict | None`.
+
+    يسجّله `after_sales` عند الإقلاع (`AfterSalesConfig.ready`)، ويناديه
+    `core.scan` (`_warranty_for`) بعد فحص `scope["warranty"]` وصلاحية الوحدة.
+    بلا مسجَّلٍ يعيد `scan_warranty` القيمة `None` (كغياب الصلاحية).
+    """
+    if not callable(provider):
+        raise TypeError("scan warranty provider must be callable")
+    if provider not in _scan_warranty_providers:
+        _scan_warranty_providers.append(provider)
+
+
+def scan_warranty(tenant_id, term):
+    """تغطية الكفالة عبر أول مزوّدٍ مسجَّلٍ وحده؛ بلا مسجَّلٍ يعيد `None`."""
+    for provider in tuple(_scan_warranty_providers):
+        return provider(tenant_id, term)
+    return None
+
+
+def register_scan_service_order_provider(provider) -> None:
+    """سجّل مزوّد سجلّ الصيانات — `provider(tenant_id, term, limit) -> list[dict]`.
+
+    يسجّله `after_sales` عند الإقلاع (`AfterSalesConfig.ready`)، ويناديه
+    `core.scan` (`_service_orders_for`) بعد فحص `scope["orders"]` وصلاحية الوحدة.
+    بلا مسجَّلٍ يعيد `scan_service_orders` القائمة الفارغة `[]` (كغياب الصلاحية).
+    """
+    if not callable(provider):
+        raise TypeError("scan service order provider must be callable")
+    if provider not in _scan_service_order_providers:
+        _scan_service_order_providers.append(provider)
+
+
+def scan_service_orders(tenant_id, term, limit) -> list:
+    """أوامر الصيانة عبر أول مزوّدٍ مسجَّلٍ وحده؛ بلا مسجَّلٍ يعيد `[]`."""
+    for provider in tuple(_scan_service_order_providers):
+        return provider(tenant_id, term, limit)
+    return []
+
+
 def register_new_company_seeder(seeder) -> None:
     """سجّل باذر الشركة الجديدة — `seeder(*, tenant, services, account_map)`.
 
@@ -234,3 +276,47 @@ def run_new_company_seeders(*, tenant, services, account_map) -> None:
         raise RuntimeError("No new-company seeder is registered")
     for seeder in tuple(_new_company_seeders):
         seeder(tenant=tenant, services=services, account_map=account_map)
+
+
+SALE_POSTED = "sale_posted"
+SALE_RETURN_POSTED = "sale_return_posted"
+SALE_CANCELLED = "sale_cancelled"
+SALE_UNPOSTED = "sale_unposted"
+SALE_RETURN_UNPOSTED = "sale_return_unposted"
+
+_SALE_EVENTS = frozenset({
+    SALE_POSTED,
+    SALE_RETURN_POSTED,
+    SALE_CANCELLED,
+    SALE_UNPOSTED,
+    SALE_RETURN_UNPOSTED,
+})
+_sale_event_handlers = {}
+
+
+def register_sale_event_handler(event, handler) -> None:
+    """سجّل معالج حدث فاتورة بيع — `handler(invoice) -> None`.
+
+    الأحداث الخمسة وحدها تُقبل؛ حدثٌ خارجها يرفع `ValueError`. يسجّلها
+    `after_sales` عند الإقلاع (`AfterSalesConfig.ready`)، ويناديها `sales` في
+    موضع النداء نفسه عبر `run_sale_event`. بلا مسجَّلٍ يكون التشغيل no-op.
+    """
+    if event not in _SALE_EVENTS:
+        raise ValueError(f"unknown sale event: {event!r}")
+    if not callable(handler):
+        raise TypeError("sale event handler must be callable")
+    handlers = _sale_event_handlers.setdefault(event, [])
+    if handler not in handlers:
+        handlers.append(handler)
+
+
+def run_sale_event(event, invoice) -> None:
+    """شغّل معالجات حدث فاتورة البيع على `invoice` داخل معاملة النداء نفسها.
+
+    حدثٌ خارج الخمسة يرفع `ValueError`. بلا معالجٍ مسجَّلٍ لا يفعل شيئاً،
+    واستثناء المعالج ينتشر كما هو فلا يُبتلع فشلٌ يُبقي الترحيل نصف منفَّذ.
+    """
+    if event not in _SALE_EVENTS:
+        raise ValueError(f"unknown sale event: {event!r}")
+    for handler in tuple(_sale_event_handlers.get(event, ())):
+        handler(invoice)

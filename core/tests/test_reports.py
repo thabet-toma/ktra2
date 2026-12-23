@@ -36,7 +36,8 @@ class ReportEngineTest(APITestCase):
         # تقارير الوحدات المرخّصة تُردّ 404 بلا ترخيصها. تُرخَّص كلها هنا كي يبقى
         # «كل تقرير في السجل يُنفَّذ» حارساً شاملاً فعلاً — استثناؤها من الحارس
         # كان سيترك تقارير بلا أي تغطية. (بوابة الترخيص نفسها تُختبر في
-        # `after_sales/tests/test_reports.py`.)
+        # `after_sales/tests/test_reports.py`، وتقارير `after_sales` تُسجَّل من
+        # `after_sales/reports.py` عند `AfterSalesConfig.ready()`.)
         for module_key in {
             spec.module for spec in REPORTS.values() if spec.module
         }:

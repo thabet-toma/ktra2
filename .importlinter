@@ -293,12 +293,13 @@ ignore_imports =
     tenants.tests.* -> sales.services
 
 # ─────────────────────────────────────────────────────────────────────────────
-# العقد 7 — الاتجاه المعكوس: core لا يعتمد على bridge أو device_registry
-# دور المرآة وفحص IMEI وبحث الأجهزة خطّافات يسجّلها التطبيق الأعلى عند الإقلاع.
+# العقد 7 — الاتجاه المعكوس: core لا يعتمد على bridge أو device_registry أو after_sales
+# دور المرآة وفحص IMEI وبحث الأجهزة ومزوّدا المسح وتقارير after_sales خطّافات
+# يسجّلها التطبيق الأعلى عند الإقلاع.
 # ─────────────────────────────────────────────────────────────────────────────
 
 [importlinter:contract:core-independent-of-bridge-device-registry]
-name = core لا يستورد bridge أو device_registry (اتجاه معكوس)
+name = core لا يستورد bridge أو device_registry أو after_sales (اتجاه معكوس)
 type = forbidden
 source_modules =
     core
@@ -306,10 +307,12 @@ allow_indirect_imports = True
 forbidden_modules =
     bridge
     device_registry
+    after_sales
 # الاختبارات تستورد النماذج لإعداد بياناتها أو تأكيدها — كما في عقد inventory.
 ignore_imports =
     core.tests.* -> bridge.models
     core.tests.* -> device_registry.models
+    core.tests.* -> after_sales.models
 
 # ─────────────────────────────────────────────────────────────────────────────
 # العقد 8 — الاتجاه المعكوس: hr.notify لا يعتمد على bridge
@@ -324,3 +327,17 @@ source_modules =
 allow_indirect_imports = True
 forbidden_modules =
     bridge
+
+# ─────────────────────────────────────────────────────────────────────────────
+# العقد 9 — الاتجاه المعاكس: sales لا يعتمد على after_sales
+# أحداث فاتورة البيع الخمسة خطّافات يسجّلها after_sales عند الإقلاع.
+# ─────────────────────────────────────────────────────────────────────────────
+
+[importlinter:contract:sales-independent-of-after-sales]
+name = sales لا يستورد after_sales (اتجاه معكوس)
+type = forbidden
+source_modules =
+    sales
+allow_indirect_imports = True
+forbidden_modules =
+    after_sales

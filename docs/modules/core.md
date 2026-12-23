@@ -12,11 +12,11 @@
 - `core/modules.py` — ترخيص الوحدات.
 - `core/plans.py` — حدود الخطط وأسعارها وعمر الاشتراك.
 - `core/public_pricing.py` و`core/plan_usage_api.py` — الأسعار العامة و«خطّتي».
-- `core/reports/` — حزمة التقارير: `core/reports/_framework.py` ووحدات الدومين.
+- `core/reports/` — حزمة التقارير: `core/reports/_framework.py` ووحدات الدومين (وتقارير `after_sales` تسكن `after_sales/reports.py` وتُسجَّل في `AfterSalesConfig.ready()`).
 - `core/reports_api.py` — نقاط التقارير وكاشها.
 - `core/replenishment.py` — تجديد المخزون والتنبّؤ.
 - `core/scan.py` — T-SCAN حلّال «ما في يدي؟».
-- `core/hooks.py` — سجلّات الخطّافات التي تسجّلها التطبيقات العليا في `AppConfig.ready()`: حارس الفترة الضريبية، ومتطلّب الرقم التسلسلي، وامتداد سطر فاتورة الشراء، ودور المرآة، وكتابة إشعارات HR، وIMEI وبحث الأجهزة، وباذر الشركة الجديدة، وتكلفة بنود الشراء، وإثراء رحلة الاستيراد.
+- `core/hooks.py` — سجلّات الخطّافات التي تسجّلها التطبيقات العليا في `AppConfig.ready()`: حارس الفترة الضريبية، ومتطلّب الرقم التسلسلي، وامتداد سطر فاتورة الشراء، ودور المرآة، وكتابة إشعارات HR، وIMEI وبحث الأجهزة، ومزوّدا المسح (الكفالة وأوامر الصيانة)، ومعالجات أحداث فاتورة البيع، وباذر الشركة الجديدة، وتكلفة بنود الشراء، وإثراء رحلة الاستيراد.
 - `core/payments.py` — الدفع المشترك.
 - `core/active_guard.py` — حارس «غير نشط».
 - `core/concurrency.py` — التزامن المتفائل.
@@ -120,7 +120,7 @@
 3.2. تجاوزات السعر تُقرأ مرة واحدة للطلب لا لكل خطة، ويحرسه `assertNumQueries` مطلقاً؛ `core/plans.py` (`plan_price`).
 4. الكاش مسرّع لا مصدر حقيقة: تعثّره لا يُسقط طلباً أبداً وكل مفتاح كاش يحمل الشركة؛ `core/cache_backends.py` (`ResilientFileBasedCache`).
 4.1. كاش «الشركة الواحدة» بالهوية لا بالعدد: `get_tenant` يحتفظ بالوحيدة، و`count() == 1` لا يحدد أيّ شركة؛ والتحقق يعيد الصف مرة في الطلب؛ `core/tenant_utils.py` (`_resolve_the_only_tenant`).
-5. تقرير جديد = `ReportSpec` واحد يُسجَّل في وحدة الدومين داخل `core/reports/` ولا يُلمس `core/reports_api.py`؛ `core/reports/_framework.py` (`register`).
+5. تقرير جديد = `ReportSpec` واحد يُسجَّل في وحدة الدومين داخل `core/reports/` (أو في `reports.py` للتطبيق الأعلى المسجَّل في `AppConfig.ready()`، مثل `after_sales/reports.py`) ولا يُلمس `core/reports_api.py`؛ `core/reports/_framework.py` (`register`).
 6. سقف صفوف التقرير يُقصّ بعد حساب الإجماليات كي لا يكذب المجموع؛ `core/reports/_framework.py` (`run_report`).
 6.1. أعمدة التقرير الديناميكي من ناتج التشغيل لا الفهرس؛ `columns_for` يُعلن ملخصه الثابت وكل مستهلك يقرأ `ReportResultDto.columns`؛ `core/reports/_framework.py` (`ReportSpec`).
 6.1.1. التنقيب من مجموعة التقرير نفسها: صفوفه وتفاصيله من دالة فلترة واحدة، ونقطته بحارس التشغيل وبلا كاش؛ `core/reports/inventory.py` (`_stock_dimension_queryset`), `core/reports_api.py` (`_authorize`).
@@ -131,7 +131,7 @@
 8. كل مسار تحت `/api/platform/` محروس بـ`IsPlatformAdmin` بلا استثناء (`PlatformRouter` للجذر) ويحرسه اختبار؛ و`PlatformAuditLog` append-only عبر `record_platform_event` بكتالوج مغلق (`PLATFORM_EVENTS`) وفشل كتابة السجلّ يُرجع الفعل نفسه إلا مع `record_platform_event_safely`، وحفظة بلا فرق لا تكتب حدثاً، وفعل السوبر أدمن بالشركة في `ActivityLog` و`AccountingAuditLog` معاً؛ `core/platform_admin_api.py` (`IsPlatformAdmin`).
 9. «اليوم» = `timezone.localdate()` لا `date.today()`، وللمدى المحلي `local_day_start` بديلاً عن `__date`؛ يحرسه `core/tests/test_docs_freshness.py`؛ `core/date_ranges.py` (`local_day_start`).
 10. حلّال المسح يُرتّب بالشكل ولا يُصفّي: `guess_kind` (Luhn للـIMEI وEAN-13 للباركود) لافتة لا مصفاة؛ Luhn يُنادى عبر `core/hooks.py` (`imei_is_valid`) ويسجّله `device_registry/hooks.py` فلا يستورده `core`، وEAN-13 من `inventory.serials` لا نسخة ثالثة؛ `core/scan.py` (`guess_kind`).
-11. كل مصدر في المسح بصلاحيته ومن لا يملك شيئاً يُرفض 403: المنتجات والوحدات بـ`inventory.item.view` والأجهزة والكفالة والصيانة بترخيص وحدتها ثم صلاحيتها، ويعود `scope`؛ وبحث الأجهزة يُنادى عبر `core/hooks.py` (`scan_devices`) بعد فحص `scope["devices"]` ويسجّله `device_registry/hooks.py`؛ `core/scan.py` (`resolve_scan`).
+11. كل مصدر في المسح بصلاحيته ومن لا يملك شيئاً يُرفض 403: المنتجات والوحدات بـ`inventory.item.view` والأجهزة والكفالة والصيانة بترخيص وحدتها ثم صلاحيتها، ويعود `scope`؛ وبحث الأجهزة يُنادى عبر `core/hooks.py` (`scan_devices`) بعد فحص `scope["devices"]` ويسجّله `device_registry/hooks.py`، والكفالة وأوامر الصيانة عبر `scan_warranty`/`scan_service_orders` بعد فحص `scope["warranty"]`/`scope["orders"]` ويسجّلها `after_sales/hooks.py`؛ `core/scan.py` (`resolve_scan`).
 12. المعجم مصدر خادمي وحيد: لا يُكتب مصطلح أو كلمة قالب محسومة خارج `core/terminology.py` (`term`)، ويُسلَّم `terms` على `/api/permissions/me/`. ويحرسه `core/tests/test_terminology_guard.py` على العبارات المركّبة خارج `ALLOWLIST`، ولا يفحص الكلمة المفردة ولا أوصاف النشاط المخزّنة ولا `verbose_name` في الهجرات.
 13. بيان الشريط عرض لا تصريح: `shell_manifest` قد يذكر شاشة يرفضها القناع (`TEMPLATE_HIDDEN_VIEWS`) أو وحدة غير مرخّصة فتقصيها الواجهة (`filterShellGroups`) بلا نسخة مقنَّعة خادمية؛ `general` بلا بيان فيبقى `Sidebar.tsx`؛ و`TemplateSurfacePermission` يخفي مسارات القالب بـ404 بلا اشتراط `X-Tenant-Id`؛ `core/shell_manifest.py` (`shell_manifest`).
 14. رسالة الحدّ تدلّ على المخرج: `plan_limit` يعرض رسالة الخادم وزرّ «عرض خطّتي»، والحارس (`PlanLimitReachedGuard`) مركّب في `AppLayout` وفي قشرة مكتب المحاسب معاً، ولكل قشرة وجهتها: `/settings#my-plan` في الرئيسة، و`/pricing` عبر `onViewPlan` في قشرة المكتب لأن الأولى لا تُصيَّر لحسابه. وحدود المكتب هي المفروضة على دفاتر زبائنه (`_billing_tenant`)؛ `core/plans.py` (`enforce_limits`).

@@ -7,7 +7,8 @@ class AfterSalesConfig(AppConfig):
     verbose_name = "خدمة ما بعد البيع"
 
     def ready(self):
-        """التحام واحد: تسجيل مزوّد فرض الرقم التسلسلي (#233) — بلا إشارات ولا مهام دورية."""
+        """التحام واحد: تسجيل خطّافات الوحدة وتقاريرها — بلا إشارات ولا مهام دورية."""
+        from after_sales import reports  # noqa: F401
         from after_sales.hooks import register_hooks
 
         register_hooks()
