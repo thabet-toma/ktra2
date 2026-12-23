@@ -2,7 +2,7 @@
 
 - **التاريخ:** 2026-12-22
 - **الطلب:** المالك بعد تشخيص بطء التطوير: «بدي تحل المشكلتين بحذر بلش شو بدك تعمل ؟».
-- **الحالة:** البطاقة موافَقٌ عليها من المالك (2026-12-22). الدفعات 1–4 مكتملة ومنشورة (2026-12-23). الدفعة 5 مخطّطة ومتوقّفة حتى يقرّر المالك (2026-12-23).
+- **الحالة:** البطاقة موافَقٌ عليها من المالك (2026-12-22). الدفعات 1–4 مكتملة ومنشورة (2026-12-23). SPLIT-8 (`sales/services/flow.py`) جارية بموافقة المالك (2026-12-23). والدفعة 5 مؤجّلة: تُقترح مع أول فيتشر يمسّها (`CLAUDE.md`، «فحص التنظيف»).
 
 ## بطاقة الأدوار (موافَق عليها 2026-12-22)
 
@@ -143,7 +143,37 @@
 - `purchase_returns` ← `common`، `return_guards`، `goods_clearing`، `warehouses`، `returnable_quantities`، `purchase_return_posting` (`_free_return_missing_warehouse_msg` و`_parse_exchange_rate`).
 - `rfq_sharing` و`price_board` لا تستوردان شقيقة.
 
-### الدفعة 5: شاشة فاتورة البيع (نقطة نشر بعدها)
+### SPLIT-8: خدمة فاتورة البيع (عالية، نقطة نشر بعدها)
+
+بموافقة المالك 2026-12-23: «اه … حاليا اشتغل عملف البيع ابو ٣٠٠٠». خادمٌ فقط، ونقلٌ بحت بقواعد SPLIT أعلاه. عالية لأن
+الملف يحمل الترحيل والقبض والتسليم، ومراجعان وبوّابة كاملة.
+
+`sales/services/flow.py` (3,653 سطراً) يُحذف، ووحداته شقيقاتٌ مباشرة في `sales/services/`. والأسماء التي تصدّرها
+`sales/services/__init__.py` تبقى كما هي. الأسطر من `1f1067d8`، والاعتماد محسوبٌ بـ`ast` وبلا دوائر:
+
+| الوحدة | الأسطر | تستورد من الشقيقات الجديدة |
+|---|---|---|
+| `journal_text.py` | 67–69 و87–130 | — |
+| `allocation_guards.py` | 300–569 | — |
+| `returnable_quantities.py` | 570–687 | — |
+| `settlement_checks.py` | 295–299 و688–800 | — |
+| `delivery.py` | 70–86 و2221–2915 | — |
+| `customer_payments.py` | 957–1040 و2916–3653 | `allocation_guards`، `journal_text`، `settlement_checks` |
+| `cash_settlement.py` | 801–847 و1041–1272 | `allocation_guards`، `settlement_checks`، `customer_payments` |
+| `sales_return_refunds.py` | 848–956 و1273–1497 | `allocation_guards`، `cash_settlement`، `customer_payments` |
+| `invoice_posting.py` | 1498–1957 | `journal_text`، `allocation_guards`، `delivery`، `cash_settlement`، `sales_return_refunds` |
+| `invoice_collection.py` | 131–294 و1958–2220 | `settlement_checks`، `customer_payments`، `cash_settlement`، `invoice_posting` |
+
+### مؤجَّل حتى يمسّه فيتشر
+
+لا يُبدأ شيءٌ منها وحده. تُفحص مع كل خطة فيتشر (`CLAUDE.md`، «فحص التنظيف»)، وتُقترح بوقتها إن مسّها. الأرقام من 2026-12-23 وتُقاس من جديد:
+
+- **شاشة فاتورة البيع** `frontend_v2/components/sales/SalesInvoiceEditor.tsx` (4,966 سطراً): خطتها جاهزة في «الدفعة 5» أدناه.
+- **شاشة فاتورة الشراء** `InvoiceForm.tsx` (4,629 سطراً): بلا خطة بعد.
+- **الروابط الثقيلة:** `accounting` ← `sales` (36 موضعاً) و`accounting` ← `logistics` (26 موضعاً).
+- **المكتب المحاسبي:** `accounting_office/models.py` (5,003 أسطر) و`accounting_office/views.py` (3,528 سطراً).
+
+### الدفعة 5: شاشة فاتورة البيع (مؤجّلة، نقطة نشر بعدها)
 
 بطلب المالك 2026-12-23: «اعملي خطه للبيع بحذر شديد ونفذ وفهمني كيف التقسم لانو في شغل جاي حاليا عالبيع».
 `frontend_v2/components/sales/SalesInvoiceEditor.tsx` (4,966 سطراً، منها مكوّنٌ واحد من 4,500) يبقى المدخل، والقطع في
